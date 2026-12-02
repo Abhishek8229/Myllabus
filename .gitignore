@@ -1,0 +1,19 @@
+node_modules/
+.pnpm-store/
+.turbo/
+.next/
+dist/
+coverage/
+playwright-report/
+test-results/
+
+# Generated Prisma client
+packages/db/src/generated/
+
+# Secrets
+.env
+.env.*
+!.env.example
+
+*.log
+.DS_Store

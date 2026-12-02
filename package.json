@@ -1,0 +1,23 @@
+{
+  "name": "myllabus",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Myllabus: free courses, built around you. Open-source AI course generator.",
+  "type": "module",
+  "packageManager": "pnpm@12.16.1",
+  "engines": {
+    "node": ">=24.0.0 <25.0.0"
+  },
+  "scripts": {
+    "db:format": "prisma format",
+    "db:validate": "prisma validate",
+    "db:diff:init": "prisma migrate diff --from-empty --to-schema prisma/schema.prisma --script",
+    "db:generate": "prisma generate",
+    "db:migrate:new": "prisma migrate dev --create-only",
+    "db:migrate:deploy": "prisma migrate deploy"
+  },
+  "devDependencies": {
+    "dotenv": "18.0.10",
+    "prisma": "7.10.1"
+  }
+}

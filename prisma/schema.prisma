@@ -1,0 +1,842 @@
+// =============================================================================
+// Myllabus: locked relational + pgvector schema (Stage 1)
+// "Free courses. Built around you."
+//
+// Source of truth for the data model. Read AGENTS.md section "Database rules"
+// before editing. Invariants that Prisma cannot express (HNSW vector indexes,
+// CHECK constraints, the DAG cycle guard, counter triggers) live in
+// prisma/migrations/*_db_invariants/migration.sql and use the `x_` name prefix.
+//
+// Conventions
+//   - Tables and columns are snake_case via @@map / @map (raw SQL stays readable).
+//   - App-owned primary keys are UUIDv7 (time-ordered, index-friendly).
+//   - Auth tables (users, sessions, accounts, verifications) are owned by
+//     Better Auth and keep its text ID strategy. FKs to users.id are text.
+//   - All timestamps are timestamptz(3). Calendar days are `date`.
+//   - Vector columns are vector(1024) and are read/written ONLY through the
+//     typed raw-SQL helpers in packages/db/src/vector/*. Every vector column has
+//     a sibling *_model column so a model change can trigger a re-embed.
+// =============================================================================
+
+generator client {
+  provider        = "prisma-client"
+  output          = "../packages/db/src/generated/prisma"
+  previewFeatures = ["postgresqlExtensions", "partialIndexes"]
+}
+
+// The connection URL lives in prisma.config.ts (Prisma 7 removed `url` here).
+datasource db {
+  provider   = "postgresql"
+  extensions = [vector]
+}
+
+// =============================================================================
+// Enums
+// =============================================================================
+
+enum UserRole {
+  USER
+  ADMIN
+
+  @@map("user_role")
+}
+
+/// CANONICAL = immutable, system-generated, shared via the cache.
+/// FORK      = user-owned copy created by "Fork & Improve"; editable, never a cache hit.
+enum CourseKind {
+  CANONICAL
+  FORK
+
+  @@map("course_kind")
+}
+
+enum CourseStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+
+  @@map("course_status")
+}
+
+enum CourseVisibility {
+  PUBLIC
+  UNLISTED
+  PRIVATE
+
+  @@map("course_visibility")
+}
+
+enum CourseLevel {
+  BEGINNER
+  INTERMEDIATE
+  ADVANCED
+
+  @@map("course_level")
+}
+
+enum SourceType {
+  YOUTUBE_VIDEO
+  WEB_ARTICLE
+  GITHUB_README
+
+  @@map("source_type")
+}
+
+/// Which adapter produced the cached content.
+enum ContentFetcher {
+  YOUTUBE_DATA_API
+  FIRECRAWL
+  JINA_READER
+  GITHUB_REST
+
+  @@map("content_fetcher")
+}
+
+enum UrlCacheStatus {
+  OK
+  FAILED
+  BLOCKED
+
+  @@map("url_cache_status")
+}
+
+/// FULL_TEXT     = transcript or article body available; notes, quiz and tutor are grounded in it.
+/// METADATA_ONLY = e.g. a YouTube video without an extractable transcript; only title,
+///                 description and chapters are available, so AI features run in a reduced mode.
+enum ContentCompleteness {
+  FULL_TEXT
+  METADATA_ONLY
+
+  @@map("content_completeness")
+}
+
+enum SearchProvider {
+  YOUTUBE_SEARCH
+  GITHUB_SEARCH
+  FIRECRAWL_SEARCH
+
+  @@map("search_provider")
+}
+
+enum CourseRequestResolution {
+  EXACT_CACHE_HIT
+  SEMANTIC_CACHE_HIT
+  JOINED_IN_FLIGHT
+  GENERATED
+  FAILED
+
+  @@map("course_request_resolution")
+}
+
+enum GenerationJobStatus {
+  QUEUED
+  RUNNING
+  SUCCEEDED
+  FAILED
+  CANCELLED
+
+  @@map("generation_job_status")
+}
+
+enum GenerationStage {
+  PLANNING
+  VALIDATING_DAG
+  DISCOVERING
+  INGESTING
+  RANKING
+  ASSEMBLING
+  EMBEDDING
+
+  @@map("generation_stage")
+}
+
+enum LessonProgressStatus {
+  NOT_STARTED
+  IN_PROGRESS
+  COMPLETED
+  SKIPPED
+
+  @@map("lesson_progress_status")
+}
+
+enum SkipReason {
+  USER_MARKED_KNOWN
+  PRIOR_KNOWLEDGE_MATCH
+
+  @@map("skip_reason")
+}
+
+enum PracticeProvider {
+  EXERCISM
+  LEETCODE
+  HACKERRANK
+  CODEWARS
+  FREECODECAMP
+  KAGGLE
+  GITHUB
+  OTHER
+
+  @@map("practice_provider")
+}
+
+enum TutorMessageRole {
+  USER
+  ASSISTANT
+
+  @@map("tutor_message_role")
+}
+
+enum LlmOperation {
+  INTAKE_NORMALIZE
+  COURSE_PLAN
+  SOURCE_RANK
+  LESSON_NOTES
+  LESSON_QUIZ
+  TUTOR_REPLY
+  EMBEDDING
+
+  @@map("llm_operation")
+}
+
+// =============================================================================
+// Identity (Better Auth core tables + app profile fields)
+// Better Auth config must declare username, role and timezone as
+// `user.additionalFields` so its adapter reads and writes them.
+// =============================================================================
+
+model User {
+  id            String   @id
+  name          String
+  email         String   @unique
+  emailVerified Boolean  @default(false) @map("email_verified")
+  image         String?
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  /// Public handle used for fork attribution, e.g. /u/ada/rust-for-embedded.
+  username String?  @unique @db.VarChar(39)
+  role     UserRole @default(USER)
+  /// IANA zone. Streak days and calendar exports are computed in this zone.
+  timezone String   @default("UTC") @db.VarChar(64)
+
+  sessions       Session[]
+  accounts       Account[]
+  ownedCourses   Course[]          @relation("CourseOwner")
+  courseRequests CourseRequest[]
+  enrollments    Enrollment[]
+  quizAttempts   QuizAttempt[]
+  upvotes        CourseUpvote[]
+  streak         UserStreak?
+  activityDays   UserActivityDay[]
+  tutorThreads   TutorThread[]
+  llmUsage       LlmUsage[]
+
+  @@map("users")
+}
+
+model Session {
+  id        String   @id
+  token     String   @unique
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(3)
+  ipAddress String?  @map("ip_address")
+  userAgent String?  @map("user_agent")
+  userId    String   @map("user_id")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("sessions")
+}
+
+model Account {
+  id                    String    @id
+  accountId             String    @map("account_id")
+  providerId            String    @map("provider_id")
+  userId                String    @map("user_id")
+  accessToken           String?   @map("access_token")
+  refreshToken          String?   @map("refresh_token")
+  idToken               String?   @map("id_token")
+  accessTokenExpiresAt  DateTime? @map("access_token_expires_at") @db.Timestamptz(3)
+  refreshTokenExpiresAt DateTime? @map("refresh_token_expires_at") @db.Timestamptz(3)
+  scope                 String?
+  password              String?
+  createdAt             DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt             DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([providerId, accountId])
+  @@index([userId])
+  @@map("accounts")
+}
+
+model Verification {
+  id         String   @id
+  identifier String
+  value      String
+  expiresAt  DateTime @map("expires_at") @db.Timestamptz(3)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([identifier])
+  @@map("verifications")
+}
+
+// =============================================================================
+// Courses, modules, lessons and the skill-tree DAG
+// =============================================================================
+
+/// A course is either CANONICAL (cache-eligible, immutable, owner_id NULL) or a
+/// FORK (owned, editable, parent_course_id points at what it was forked from).
+/// x_courses_kind_shape_chk enforces that shape in SQL.
+model Course {
+  id               String           @id @default(uuid(7)) @db.Uuid
+  slug             String           @unique @db.VarChar(120)
+  kind             CourseKind
+  status           CourseStatus     @default(DRAFT)
+  visibility       CourseVisibility @default(PUBLIC)
+  title            String           @db.VarChar(200)
+  summary          String
+  /// Normalized topic label, e.g. "Rust for embedded systems".
+  topic            String           @db.VarChar(200)
+  level            CourseLevel
+  /// Normalized "Steer Direction" text this course was built for (part of the cache key).
+  steerDirection   String?          @map("steer_direction") @db.VarChar(500)
+  language         String           @default("en") @db.VarChar(10)
+  tags             String[]         @default([])
+  estimatedMinutes Int              @default(0) @map("estimated_minutes")
+
+  /// sha256 hex of the normalized (topic, level, steer) tuple. CANONICAL only.
+  cacheKey       String?                      @map("cache_key") @db.Char(64)
+  /// Embedding of "topic + level + steer" used for the semantic cache lookup.
+  topicEmbedding Unsupported("vector(1024)")? @map("topic_embedding")
+  embeddingModel String?                      @map("embedding_model") @db.VarChar(100)
+
+  // Fork & Improve lineage (GitHub-style).
+  ownerId        String?   @map("owner_id")
+  parentCourseId String?   @map("parent_course_id") @db.Uuid
+  /// Root of the fork network; NULL for canonical courses. Lets "all forks of X" be one index scan.
+  rootCourseId   String?   @map("root_course_id") @db.Uuid
+  forkedAt       DateTime? @map("forked_at") @db.Timestamptz(3)
+
+  // Denormalized counters, maintained by x_* triggers (never written by app code).
+  upvoteCount     Int @default(0) @map("upvote_count")
+  forkCount       Int @default(0) @map("fork_count")
+  enrollmentCount Int @default(0) @map("enrollment_count")
+
+  /// Optimistic-concurrency token for fork edits: UPDATE ... WHERE version = $expected.
+  version     Int       @default(1)
+  publishedAt DateTime? @map("published_at") @db.Timestamptz(3)
+  deletedAt   DateTime? @map("deleted_at") @db.Timestamptz(3)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  owner           User?    @relation("CourseOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  parentCourse    Course?  @relation("CourseForks", fields: [parentCourseId], references: [id], onDelete: SetNull)
+  forks           Course[] @relation("CourseForks")
+  rootCourse      Course?  @relation("CourseForkRoot", fields: [rootCourseId], references: [id], onDelete: SetNull)
+  forkDescendants Course[] @relation("CourseForkRoot")
+
+  modules        Module[]
+  lessons        Lesson[]
+  skillTreeEdges SkillTreeEdge[]
+  upvotes        CourseUpvote[]
+  enrollments    Enrollment[]
+  requests       CourseRequest[]
+  generationJob  GenerationJob?
+
+  /// One live canonical course per cache key. Regeneration archives the old row first.
+  @@unique([cacheKey], map: "courses_cache_key_live_key", where: raw("kind = 'CANONICAL' AND status <> 'ARCHIVED' AND deleted_at IS NULL"))
+  @@index([status, visibility, upvoteCount(sort: Desc)], map: "courses_browse_idx")
+  @@index([parentCourseId])
+  @@index([rootCourseId])
+  @@index([ownerId])
+  @@index([tags], type: Gin)
+  @@map("courses")
+}
+
+model Module {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  courseId  String   @map("course_id") @db.Uuid
+  /// Gap-spaced (1024, 2048, ...) so inserts between neighbours do not renumber.
+  position  Int
+  title     String   @db.VarChar(200)
+  summary   String?
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  course  Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  lessons Lesson[]
+
+  /// Target of the composite FK from lessons: a lesson's module must be in the lesson's course.
+  @@unique([courseId, id])
+  @@unique([courseId, position])
+  @@map("modules")
+}
+
+/// A lesson is one node of the skill tree and has exactly one verified primary
+/// source. `transcriptOrMarkdown` is a pinned snapshot of the source content
+/// (deliberate denormalization from url_cache): the notes, quiz and tutor stay
+/// consistent with what the learner studied even after the cache refreshes.
+model Lesson {
+  id               String   @id @default(uuid(7)) @db.Uuid
+  courseId         String   @map("course_id") @db.Uuid
+  moduleId         String   @map("module_id") @db.Uuid
+  position         Int
+  slug             String   @db.VarChar(120)
+  title            String   @db.VarChar(200)
+  summary          String
+  objectives       String[] @default([])
+  estimatedMinutes Int      @map("estimated_minutes")
+
+  // Verified source. sourceUrl always comes from an API response, never from LLM output.
+  sourceType         SourceType @map("source_type")
+  sourceUrl          String     @map("source_url")
+  sourceTitle        String     @map("source_title") @db.VarChar(300)
+  /// YouTube channel, site name, or GitHub owner.
+  sourceAuthor       String?    @map("source_author") @db.VarChar(200)
+  sourcePublishedAt  DateTime?  @map("source_published_at") @db.Timestamptz(3)
+  /// SPDX id when known (GitHub repos), shown next to "Open Original Source".
+  sourceLicense      String?    @map("source_license") @db.VarChar(64)
+  sourceVerifiedAt   DateTime   @map("source_verified_at") @db.Timestamptz(3)
+  youtubeVideoId     String?    @map("youtube_video_id") @db.VarChar(11)
+  videoStartSeconds  Int?       @map("video_start_seconds")
+  videoEndSeconds    Int?       @map("video_end_seconds")
+  githubRepoFullName String?    @map("github_repo_full_name") @db.VarChar(140)
+  /// Provenance link to the fetch that produced the snapshot.
+  urlCacheId         String?    @map("url_cache_id") @db.Uuid
+
+  transcriptOrMarkdown String              @map("transcript_or_markdown")
+  contentCompleteness  ContentCompleteness @map("content_completeness")
+  contentHash          String              @map("content_hash") @db.Char(64)
+  contentTokenCount    Int                 @map("content_token_count")
+
+  // Generate-once AI artifacts (single-flight: Redis lock + UPDATE ... WHERE col IS NULL).
+  aiNotesMarkdown    String?   @map("ai_notes_markdown")
+  aiNotesModel       String?   @map("ai_notes_model") @db.VarChar(100)
+  aiNotesGeneratedAt DateTime? @map("ai_notes_generated_at") @db.Timestamptz(3)
+  /// Validated by the Zod QuizV1 schema in packages/ai. Answers never leave the server.
+  cachedQuizJson     Json?     @map("cached_quiz_json")
+  quizSchemaVersion  Int?      @map("quiz_schema_version")
+  quizModel          String?   @map("quiz_model") @db.VarChar(100)
+  quizGeneratedAt    DateTime? @map("quiz_generated_at") @db.Timestamptz(3)
+
+  /// Embedding of title + objectives; matched against "What Have You Learned So Far?" to auto-skip nodes.
+  embedding      Unsupported("vector(1024)")? @map("embedding")
+  embeddingModel String?                      @map("embedding_model") @db.VarChar(100)
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  course   Course    @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  module   Module    @relation(fields: [courseId, moduleId], references: [courseId, id], onDelete: Cascade)
+  urlCache UrlCache? @relation(fields: [urlCacheId], references: [id], onDelete: SetNull)
+
+  /// Edges where this lesson is the prerequisite.
+  unlocksEdges      SkillTreeEdge[]  @relation("EdgeFromLesson")
+  /// Edges where this lesson is the dependent.
+  prerequisiteEdges SkillTreeEdge[]  @relation("EdgeToLesson")
+  practiceLinks     PracticeLink[]
+  chunks            LessonChunk[]
+  progress          LessonProgress[]
+  quizAttempts      QuizAttempt[]
+  tutorThreads      TutorThread[]
+
+  /// Composite FK target so edges and progress rows cannot cross courses.
+  @@unique([courseId, id])
+  @@unique([courseId, slug])
+  @@unique([moduleId, position])
+  @@index([urlCacheId])
+  @@map("lessons")
+}
+
+/// Directed prerequisite edge: from_lesson must be known before to_lesson.
+/// Acyclicity is enforced by trigger x_skill_tree_edges_prevent_cycle.
+model SkillTreeEdge {
+  courseId     String   @map("course_id") @db.Uuid
+  fromLessonId String   @map("from_lesson_id") @db.Uuid
+  toLessonId   String   @map("to_lesson_id") @db.Uuid
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  course     Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  fromLesson Lesson @relation("EdgeFromLesson", fields: [courseId, fromLessonId], references: [courseId, id], onDelete: Cascade)
+  toLesson   Lesson @relation("EdgeToLesson", fields: [courseId, toLessonId], references: [courseId, id], onDelete: Cascade)
+
+  @@id([fromLessonId, toLessonId])
+  @@index([courseId])
+  @@index([toLessonId])
+  @@map("skill_tree_edges")
+}
+
+/// External coding practice. URLs come from allowlisted provider APIs or
+/// search results and are HTTP-verified before insert.
+model PracticeLink {
+  id         String           @id @default(uuid(7)) @db.Uuid
+  lessonId   String           @map("lesson_id") @db.Uuid
+  provider   PracticeProvider
+  title      String           @db.VarChar(200)
+  url        String
+  difficulty String?          @db.VarChar(32)
+  position   Int
+  verifiedAt DateTime         @map("verified_at") @db.Timestamptz(3)
+  createdAt  DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  lesson Lesson @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+
+  @@unique([lessonId, url])
+  @@unique([lessonId, position])
+  @@map("practice_links")
+}
+
+/// Retrieval units for the Lesson Tutor. Per-lesson KNN is an exact scan over
+/// a few hundred rows filtered by lesson_id, so there is deliberately no HNSW index.
+model LessonChunk {
+  id             String                       @id @default(uuid(7)) @db.Uuid
+  lessonId       String                       @map("lesson_id") @db.Uuid
+  ordinal        Int
+  text           String
+  tokenCount     Int                          @map("token_count")
+  /// Video timestamps let the tutor cite "see 12:34".
+  startSeconds   Int?                         @map("start_seconds")
+  endSeconds     Int?                         @map("end_seconds")
+  /// Markdown heading breadcrumb, e.g. "Ownership > Borrowing".
+  headingPath    String?                      @map("heading_path") @db.VarChar(500)
+  embedding      Unsupported("vector(1024)")? @map("embedding")
+  embeddingModel String?                      @map("embedding_model") @db.VarChar(100)
+  createdAt      DateTime                     @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  lesson Lesson @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+
+  @@unique([lessonId, ordinal])
+  @@map("lesson_chunks")
+}
+
+// =============================================================================
+// Ingestion caches
+// =============================================================================
+
+/// One row per normalized URL. Exact dedup by content_hash, semantic dedup by
+/// embedding (cosine distance below threshold sets duplicate_of_id).
+model UrlCache {
+  id                  String                       @id @default(uuid(7)) @db.Uuid
+  /// sha256 hex of normalizedUrl.
+  urlHash             String                       @unique @map("url_hash") @db.Char(64)
+  /// Lowercased host, no fragment, tracking params stripped, query keys sorted.
+  normalizedUrl       String                       @map("normalized_url")
+  /// URL after redirects, when it differs.
+  finalUrl            String?                      @map("final_url")
+  sourceType          SourceType                   @map("source_type")
+  fetcher             ContentFetcher
+  status              UrlCacheStatus
+  httpStatus          Int?                         @map("http_status")
+  title               String?                      @db.VarChar(300)
+  author              String?                      @db.VarChar(200)
+  publishedAt         DateTime?                    @map("published_at") @db.Timestamptz(3)
+  language            String?                      @db.VarChar(10)
+  contentMarkdown     String?                      @map("content_markdown")
+  contentCompleteness ContentCompleteness?         @map("content_completeness")
+  contentHash         String?                      @map("content_hash") @db.Char(64)
+  contentTokenCount   Int?                         @map("content_token_count")
+  /// Provider payload: YouTube duration/views/chapters, GitHub stars/license/default branch, etc.
+  metadata            Json?
+  duplicateOfId       String?                      @map("duplicate_of_id") @db.Uuid
+  embedding           Unsupported("vector(1024)")? @map("embedding")
+  embeddingModel      String?                      @map("embedding_model") @db.VarChar(100)
+  errorCode           String?                      @map("error_code") @db.VarChar(64)
+  attemptCount        Int                          @default(0) @map("attempt_count")
+  fetchedAt           DateTime?                    @map("fetched_at") @db.Timestamptz(3)
+  /// OK rows: refresh after this time. FAILED rows: earliest retry (exponential backoff).
+  expiresAt           DateTime                     @map("expires_at") @db.Timestamptz(3)
+  lastAccessedAt      DateTime                     @default(now()) @map("last_accessed_at") @db.Timestamptz(3)
+  hitCount            Int                          @default(0) @map("hit_count")
+  createdAt           DateTime                     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime                     @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  duplicateOf UrlCache?  @relation("UrlCacheDuplicates", fields: [duplicateOfId], references: [id], onDelete: SetNull)
+  duplicates  UrlCache[] @relation("UrlCacheDuplicates")
+  lessons     Lesson[]
+
+  @@index([contentHash])
+  @@index([expiresAt])
+  @@index([duplicateOfId])
+  @@map("url_cache")
+}
+
+/// Durable cache of discovery searches. YouTube search.list costs 100 quota
+/// units per call, so repeated queries must never hit the API twice within TTL.
+model SearchCache {
+  id          String         @id @default(uuid(7)) @db.Uuid
+  provider    SearchProvider
+  /// sha256 hex of provider + normalized query + params.
+  queryHash   String         @unique @map("query_hash") @db.Char(64)
+  query       String         @db.VarChar(500)
+  /// Array of { url, title, externalId, ... } exactly as returned by the provider.
+  resultsJson Json           @map("results_json")
+  resultCount Int            @map("result_count")
+  quotaCost   Int            @default(0) @map("quota_cost")
+  expiresAt   DateTime       @map("expires_at") @db.Timestamptz(3)
+  createdAt   DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([expiresAt])
+  @@map("search_cache")
+}
+
+// =============================================================================
+// Intake, cache-first lookup and generation jobs
+// =============================================================================
+
+/// One row per learner submission of the intake form. Many requests can
+/// resolve to one GenerationJob (single-flight) or to an existing course.
+model CourseRequest {
+  id                String                       @id @default(uuid(7)) @db.Uuid
+  userId            String                       @map("user_id")
+  topicRaw          String                       @map("topic_raw") @db.VarChar(200)
+  /// Checked by default. Unchecked reveals "What Have You Learned So Far?".
+  startFromBeginner Boolean                      @default(true) @map("start_from_beginner")
+  steerDirection    String?                      @map("steer_direction") @db.VarChar(500)
+  /// Required iff startFromBeginner = false (x_course_requests_intake_shape_chk).
+  priorKnowledge    String?                      @map("prior_knowledge") @db.VarChar(2000)
+  cacheKey          String                       @map("cache_key") @db.Char(64)
+  intakeEmbedding   Unsupported("vector(1024)")? @map("intake_embedding")
+  resolution        CourseRequestResolution?
+  /// Cosine distance of the semantic hit, for threshold tuning.
+  semanticDistance  Float?                       @map("semantic_distance")
+  courseId          String?                      @map("course_id") @db.Uuid
+  generationJobId   String?                      @map("generation_job_id") @db.Uuid
+  /// created_at + THEATER_MIN_MS. The UI never reveals the course before this instant.
+  minRevealAt       DateTime                     @map("min_reveal_at") @db.Timestamptz(3)
+  resolvedAt        DateTime?                    @map("resolved_at") @db.Timestamptz(3)
+  createdAt         DateTime                     @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  course        Course?        @relation(fields: [courseId], references: [id], onDelete: SetNull)
+  generationJob GenerationJob? @relation(fields: [generationJobId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt(sort: Desc)])
+  @@index([cacheKey])
+  @@index([generationJobId])
+  @@index([courseId])
+  @@map("course_requests")
+}
+
+/// One row per real generation run (a cache miss). The partial unique index
+/// guarantees at most one in-flight job per cache key.
+model GenerationJob {
+  id             String              @id @default(uuid(7)) @db.Uuid
+  cacheKey       String              @map("cache_key") @db.Char(64)
+  topic          String              @db.VarChar(200)
+  level          CourseLevel
+  steerDirection String?             @map("steer_direction") @db.VarChar(500)
+  status         GenerationJobStatus @default(QUEUED)
+  stage          GenerationStage?
+  progressPct    Int                 @default(0) @map("progress_pct")
+  /// Deterministic BullMQ job id: "course-generate:<cache_key>".
+  bullmqJobId    String?             @unique @map("bullmq_job_id") @db.VarChar(200)
+  courseId       String?             @unique @map("course_id") @db.Uuid
+  attempt        Int                 @default(0)
+  errorCode      String?             @map("error_code") @db.VarChar(64)
+  errorMessage   String?             @map("error_message")
+  /// Running total of LlmUsage.cost_micro_usd for this job (circuit breaker input).
+  costMicroUsd   Int                 @default(0) @map("cost_micro_usd")
+  startedAt      DateTime?           @map("started_at") @db.Timestamptz(3)
+  finishedAt     DateTime?           @map("finished_at") @db.Timestamptz(3)
+  createdAt      DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  course   Course?         @relation(fields: [courseId], references: [id], onDelete: SetNull)
+  requests CourseRequest[]
+  llmUsage LlmUsage[]
+
+  @@unique([cacheKey], map: "generation_jobs_cache_key_inflight_key", where: raw("status = ANY (ARRAY['QUEUED'::generation_job_status, 'RUNNING'::generation_job_status])"))
+  @@index([status, createdAt])
+  @@map("generation_jobs")
+}
+
+// =============================================================================
+// Learner state: enrollment, progress, quizzes, streaks
+// =============================================================================
+
+model Enrollment {
+  userId       String    @map("user_id")
+  courseId     String    @map("course_id") @db.Uuid
+  startedAt    DateTime  @default(now()) @map("started_at") @db.Timestamptz(3)
+  completedAt  DateTime? @map("completed_at") @db.Timestamptz(3)
+  /// Calendar export preferences. 0 = Sunday ... 6 = Saturday.
+  studyDays    Int[]     @default([1, 2, 3, 4, 5]) @map("study_days")
+  dailyMinutes Int       @default(30) @map("daily_minutes")
+  /// Local "HH:MM" in the user's timezone.
+  studyTime    String    @default("19:00") @map("study_time") @db.VarChar(5)
+  updatedAt    DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user     User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  course   Course           @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  progress LessonProgress[]
+
+  @@id([userId, courseId])
+  @@index([courseId])
+  @@map("enrollments")
+}
+
+/// Per-learner node state on the skill tree. Composite FKs guarantee the lesson
+/// belongs to a course the learner is enrolled in.
+model LessonProgress {
+  userId               String               @map("user_id")
+  courseId             String               @map("course_id") @db.Uuid
+  lessonId             String               @map("lesson_id") @db.Uuid
+  status               LessonProgressStatus @default(NOT_STARTED)
+  /// Set iff status = SKIPPED (x_lesson_progress_skip_shape_chk).
+  skipReason           SkipReason?          @map("skip_reason")
+  videoPositionSeconds Int?                 @map("video_position_seconds")
+  bestQuizScore        Int?                 @map("best_quiz_score")
+  startedAt            DateTime?            @map("started_at") @db.Timestamptz(3)
+  completedAt          DateTime?            @map("completed_at") @db.Timestamptz(3)
+  lastViewedAt         DateTime?            @map("last_viewed_at") @db.Timestamptz(3)
+  updatedAt            DateTime             @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  enrollment Enrollment @relation(fields: [userId, courseId], references: [userId, courseId], onDelete: Cascade)
+  lesson     Lesson     @relation(fields: [courseId, lessonId], references: [courseId, id], onDelete: Cascade)
+
+  @@id([userId, lessonId])
+  @@index([userId, courseId])
+  @@index([lessonId])
+  @@map("lesson_progress")
+}
+
+model QuizAttempt {
+  id                String   @id @default(uuid(7)) @db.Uuid
+  userId            String   @map("user_id")
+  lessonId          String   @map("lesson_id") @db.Uuid
+  quizSchemaVersion Int      @map("quiz_schema_version")
+  /// [{ questionId, choiceId }]
+  answers           Json
+  correctCount      Int      @map("correct_count")
+  totalCount        Int      @map("total_count")
+  /// 0..100
+  score             Int
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  lesson Lesson @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+
+  @@index([userId, lessonId, createdAt(sort: Desc)])
+  @@index([lessonId])
+  @@map("quiz_attempts")
+}
+
+model UserStreak {
+  userId         String    @id @map("user_id")
+  currentDays    Int       @default(0) @map("current_days")
+  longestDays    Int       @default(0) @map("longest_days")
+  /// Local calendar day (user timezone) of the last qualifying activity.
+  lastActiveDate DateTime? @map("last_active_date") @db.Date
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("user_streaks")
+}
+
+/// Daily rollup that feeds the streak and the contribution-style activity heatmap.
+model UserActivityDay {
+  userId           String   @map("user_id")
+  /// Local calendar day in the user's timezone.
+  day              DateTime @db.Date
+  lessonsCompleted Int      @default(0) @map("lessons_completed")
+  quizzesTaken     Int      @default(0) @map("quizzes_taken")
+  minutesStudied   Int      @default(0) @map("minutes_studied")
+  updatedAt        DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, day])
+  @@map("user_activity_days")
+}
+
+// =============================================================================
+// Community: upvotes (forks are modeled on Course)
+// =============================================================================
+
+model CourseUpvote {
+  userId    String   @map("user_id")
+  courseId  String   @map("course_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  course Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
+
+  @@id([userId, courseId])
+  @@index([courseId])
+  @@map("course_upvotes")
+}
+
+// =============================================================================
+// Lesson Tutor
+// =============================================================================
+
+model TutorThread {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  userId    String   @map("user_id")
+  lessonId  String   @map("lesson_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user     User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  lesson   Lesson         @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  messages TutorMessage[]
+
+  @@unique([userId, lessonId])
+  @@index([lessonId])
+  @@map("tutor_threads")
+}
+
+model TutorMessage {
+  id            String           @id @default(uuid(7)) @db.Uuid
+  threadId      String           @map("thread_id") @db.Uuid
+  role          TutorMessageRole
+  content       String
+  /// lesson_chunks used as grounding for an ASSISTANT reply.
+  citedChunkIds String[]         @default([]) @map("cited_chunk_ids") @db.Uuid
+  inputTokens   Int?             @map("input_tokens")
+  outputTokens  Int?             @map("output_tokens")
+  createdAt     DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  thread TutorThread @relation(fields: [threadId], references: [id], onDelete: Cascade)
+
+  @@index([threadId, createdAt])
+  @@map("tutor_messages")
+}
+
+// =============================================================================
+// Cost ledger
+// =============================================================================
+
+/// Append-only record of every LLM and embedding call. Feeds the per-job and
+/// global daily budget circuit breakers and the cost dashboard.
+model LlmUsage {
+  id              String       @id @default(uuid(7)) @db.Uuid
+  operation       LlmOperation
+  provider        String       @db.VarChar(40)
+  model           String       @db.VarChar(100)
+  promptVersion   String?      @map("prompt_version") @db.VarChar(40)
+  inputTokens     Int          @map("input_tokens")
+  outputTokens    Int          @map("output_tokens")
+  costMicroUsd    Int          @map("cost_micro_usd")
+  latencyMs       Int          @map("latency_ms")
+  succeeded       Boolean
+  userId          String?      @map("user_id")
+  generationJobId String?      @map("generation_job_id") @db.Uuid
+  /// Soft reference (no FK): ledger rows outlive deleted forks and lessons.
+  lessonId        String?      @map("lesson_id") @db.Uuid
+  createdAt       DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user          User?          @relation(fields: [userId], references: [id], onDelete: SetNull)
+  generationJob GenerationJob? @relation(fields: [generationJobId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt])
+  @@index([userId, createdAt])
+  @@index([operation, createdAt])
+  @@index([generationJobId])
+  @@map("llm_usage")
+}
