@@ -1,9 +1,9 @@
 // =============================================================================
-// Myllabus: locked relational + pgvector schema (Stage 1)
+// Myllabus: relational + pgvector data model
 // "Free courses. Built around you."
 //
-// Source of truth for the data model. Read AGENTS.md section "Database rules"
-// before editing. Invariants that Prisma cannot express (HNSW vector indexes,
+// Source of truth for the data model. Before editing, read AGENTS.md, section 8 ("Database rules").
+// Invariants that Prisma cannot express (HNSW vector indexes,
 // CHECK constraints, the DAG cycle guard, counter triggers) live in
 // prisma/migrations/*_db_invariants/migration.sql and use the `x_` name prefix.
 //

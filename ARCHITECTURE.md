@@ -1,9 +1,10 @@
 # Myllabus architecture
 
 > "Free courses. Built around you."
-> Status: Stage 1 design, locked. The data model in `prisma/schema.prisma` and the migrations are
-> implemented and validated. Everything else in this document is the blueprint that later stages
-> build. `AGENTS.md` holds the binding rules; this document explains the reasoning.
+
+**Status:** the data model in `prisma/schema.prisma` and its migrations are implemented and
+tested. The rest of this document describes the target design for the web app, worker and
+deployment. [`AGENTS.md`](AGENTS.md) lists the conventions that follow from it.
 
 ## Contents
 
@@ -17,32 +18,40 @@
 8. [Caching layers](#8-caching-layers)
 9. [Failure modes](#9-failure-modes)
 10. [Security model](#10-security-model)
-11. [AWS deployment blueprint (CLI)](#11-aws-deployment-blueprint-cli)
-12. [Observability](#12-observability)
-13. [Local development](#13-local-development)
-14. [Known limitations and next steps](#14-known-limitations-and-next-steps)
-15. [Design review cheat sheet](#15-design-review-cheat-sheet)
+11. [Deployment](#11-deployment)
+12. [Production Architecture (AWS Reference)](#12-production-architecture-aws-reference)
+13. [Observability](#13-observability)
+14. [Local development](#14-local-development)
+15. [Known limitations and next steps](#15-known-limitations-and-next-steps)
+16. [Design FAQ](#16-design-faq)
 
 ---
 
 ## 1. Summary
 
-A learner types a topic, optionally steers it ("for embedded systems") and either starts from the
-beginning or describes what they already know. Myllabus first looks for an existing verified course
-(exact key, then vector similarity, then a generation already in flight). Only on a miss does a
-background worker plan a skill tree with an LLM, discover real sources through the YouTube Data API,
-GitHub REST and Firecrawl search, fetch and verify them under strict rate limits, and assemble a
-course. The learner watches at least 15 seconds of staged progress either way, then gets an
-interactive DAG roadmap and a split-screen study room with AI notes, a cached quiz, practice links
-and a rate-limited tutor grounded in the lesson's transcript.
+A learner types a topic, optionally steers it ("for embedded systems"), and either starts from the
+beginning or describes what they already know. Myllabus first looks for an existing verified course:
+an exact key match, then vector similarity, then a generation already in progress. Only on a miss
+does a background worker plan a skill tree with a language model, discover real sources through the
+YouTube Data API, GitHub REST and Firecrawl search, fetch and verify them under strict rate limits,
+and assemble the course. Either way the learner sees at least 15 seconds of progress, then gets an
+interactive roadmap and a split-screen study room with AI notes, a cached quiz, practice links and a
+rate-limited tutor grounded in the lesson's transcript.
 
-Shape of the system:
+The system has:
 
-- **Two deployables from one TypeScript monorepo**: a Next.js 16 web app and a BullMQ worker.
-- **Two stateful services**: PostgreSQL 17 with pgvector (system of record, vector search, durable
-  caches) and Valkey (queues, token buckets, locks, pub/sub, session and render caches).
-- **AWS**: CloudFront, ALB, ECS Fargate (web blue/green, worker on Spot), RDS, ElastiCache, all
-  provisioned with the AWS CLI.
+- **Two processes from one TypeScript monorepo:** a Next.js 16 web app and a BullMQ worker, each
+  shipped as a container image.
+- **Two backing services:** PostgreSQL 17 with pgvector (system of record, vector search, durable
+  caches) and a Redis-compatible server (queues, token buckets, locks, pub/sub, session and render
+  caches).
+- **Pluggable providers** chosen by environment variables: the language model (OpenAI, Anthropic,
+  Gemini, Bedrock or any OpenAI-compatible endpoint), email (SMTP or SES) and the ingestion APIs.
+
+It runs anywhere those two images and two services can run: Docker Compose on one machine, Railway,
+Render, Fly.io, Vercel (web app only), or AWS. [Section 11](#11-deployment) covers each option, and
+[section 12](#12-production-architecture-aws-reference) documents the AWS setup we recommend for
+production.
 
 ## 2. Goals, non-goals and quality attributes
 
@@ -50,136 +59,128 @@ Shape of the system:
 
 | Goal | How it is met |
 | --- | --- |
-| Every link is real | LLMs never emit URLs; they pick candidate IDs returned by provider APIs. DB checks enforce https and provider shape. Render-time link allowlist. |
-| Near-zero marginal cost per learner | Canonical courses are shared; personalization is an overlay. Cache hits cost one embedding call. Notes and quizzes are generated once per lesson. |
-| Predictable spend | Per-operation token ceilings, per-job and per-day budget breakers, `llm_usage` ledger, provider quota accounting. |
-| Respect provider limits | Global and per-key token buckets plus lease-based concurrency for Firecrawl; YouTube quota-unit accounting; BullMQ global rate limiter. |
-| Zero-downtime deploys | Expand/contract migrations, ECS native blue/green for web, rolling deploys for idempotent workers. |
-| Self-hostable, BYOK | Every provider is behind an adapter selected and keyed by env vars. |
+| Every link is real | Models never write URLs; they pick candidate IDs returned by provider APIs. Database checks enforce https and provider shape. Rendering strips links outside the lesson's verified set. |
+| Near-zero cost per extra learner | Canonical courses are shared and personalization is an overlay. A cache hit costs one embedding call. Notes and quizzes are generated once per lesson. |
+| Predictable spend | Per-operation token limits, per-job and per-day budgets, the `llm_usage` ledger, provider quota accounting. |
+| Respect provider limits | Global and per-key token buckets plus lease-based concurrency for Firecrawl; YouTube quota accounting; BullMQ's global rate limiter. |
+| Deploys without downtime | Expand-then-contract migrations, health-checked rolling or blue/green deploys, idempotent workers. |
+| Portable and self-hostable | Twelve-factor configuration, standard container images, providers behind adapters, no platform-specific code paths. |
 
-### Non-goals (Stage 1 to 3)
+### Non-goals (for now)
 
 - Hosting video or mirroring copyrighted media. Video plays through the YouTube embed.
-- Real-time collaboration on forks, or pull-request-style merges back to a parent course.
-- Multi-region active/active. One region, Multi-AZ data stores.
+- Real-time collaboration on forks, or merging a fork's changes back into its parent.
+- Multi-region active/active. One region with replicated data stores.
 - Native mobile apps.
 
 ### Quality attributes, in priority order
 
-1. **Correctness of content provenance** (no fabricated links, no fabricated transcripts).
-2. **Cost control** (a free product must survive popularity).
-3. **Operability** (one person can run it: few services, clear alarms, CLI-reproducible).
-4. **Perceived latency** (staged progress, streaming tutor, edge-cached public pages).
+1. **Trustworthy content provenance:** no invented links, no invented transcripts.
+2. **Cost control:** a free product has to survive being popular.
+3. **Operability:** one person can run it, with few moving parts and clear alerts.
+4. **Perceived speed:** staged progress, a streaming tutor, cached public pages.
 
 ## 3. System context
 
 ```mermaid
 flowchart LR
   learner([Learner browser])
-  subgraph aws[AWS account]
-    cf[CloudFront]
-    alb[ALB<br/>CloudFront prefix list + secret header]
-    subgraph ecs[ECS Fargate]
-      web[web: Next.js 16<br/>RSC, Server Actions, SSE, tutor stream]
-      worker[worker: BullMQ processors]
-    end
-    rds[(RDS PostgreSQL 17<br/>+ pgvector)]
-    valkey[(ElastiCache Valkey 8<br/>queues, buckets, locks, pub/sub)]
-    bedrock[Amazon Bedrock<br/>LLM + embeddings]
-    ses[Amazon SES<br/>magic links]
-    sm[Secrets Manager]
+  edge[CDN or platform edge<br/>optional]
+  subgraph app[Myllabus]
+    web[web: Next.js 16<br/>RSC, Server Actions, SSE, tutor stream]
+    worker[worker: BullMQ processors]
   end
+  pg[(PostgreSQL 17<br/>+ pgvector)]
+  redis[(Redis-compatible server<br/>queues, buckets, locks, pub/sub)]
+  llm[Model provider<br/>OpenAI, Anthropic, Gemini,<br/>Bedrock, OpenAI-compatible]
+  mail[Email<br/>SMTP or SES]
   yt[YouTube Data API v3<br/>+ transcript extractor]
   fc[Firecrawl<br/>key pool]
   jina[Jina Reader<br/>fallback]
   gh[GitHub REST]
-  byok[Optional BYOK LLMs<br/>OpenAI, Anthropic, Google,<br/>OpenAI-compatible]
+  ytembed[youtube-nocookie.com]
 
-  learner -->|HTTPS| cf --> alb --> web
-  learner -.->|iframe| ytembed[youtube-nocookie.com]
-  web --> rds
-  web --> valkey
-  web -->|tutor stream| bedrock
-  web --> ses
-  worker --> rds
-  worker --> valkey
-  worker --> bedrock
+  learner -->|HTTPS| edge --> web
+  learner -.->|iframe| ytembed
+  web --> pg
+  web --> redis
+  web -->|tutor stream| llm
+  web --> mail
+  worker --> pg
+  worker --> redis
+  worker --> llm
   worker --> yt
   worker --> fc
   worker --> jina
   worker --> gh
-  web -.-> byok
-  worker -.-> byok
-  sm -.->|injected at task start| web
-  sm -.-> worker
 ```
 
-The web tier never calls ingestion providers. That boundary keeps provider rate limits in one place
-(the worker), keeps request latency independent of third parties, and means a provider outage cannot
-take the website down.
+The web app never calls the ingestion providers. Keeping that work in the worker puts every
+provider rate limit in one place, keeps page latency independent of third parties, and means a
+provider outage cannot take the site down.
 
 ## 4. Stack decisions and trade-offs
 
-Each row is a lightweight ADR: the choice, what it was compared against, why it won, and what it
-costs us.
+Each row records the choice, what it was compared with, why it won and what it costs.
 
 | Decision | Chosen | Alternatives considered | Why | Cost we accept |
 | --- | --- | --- | --- | --- |
-| Web framework | **Next.js 16 App Router**, RSC, Server Actions, `standalone` output | Remix/React Router 7, SPA + separate API | RSC keeps data access on the server with no client bundle cost; Server Actions give typed mutations without an API layer; streaming fits SSE and the tutor; largest hiring pool | Framework churn; self-hosting needs a shared cache handler (Valkey) across tasks |
-| Background work | **Dedicated worker service on BullMQ** | Lambda, Step Functions, Inngest/Trigger.dev, in-process jobs | Ingestion needs global rate limits across replicas, long-lived connections, flows (fan-out/fan-in) and retries with backoff. BullMQ gives global concurrency, a global limiter and flows over the Redis we already run | We operate the queue; Valkey must be `noeviction` and sized |
-| Queue backend | **BullMQ Redis backend on Valkey** | SQS, BullMQ 6 PostgreSQL backend | SQS has no global rate limiter, no flows and no per-queue global concurrency. The Postgres backend would add queue churn to the system-of-record database; Redis is already needed for token buckets and pub/sub | One more stateful service |
-| Database | **PostgreSQL 17 + pgvector** | Postgres + Pinecone/OpenSearch, MongoDB | Relational integrity for the DAG, forks and progress, plus vector search in the same transaction (semantic cache check and insert are atomic). Vector volume is small (thousands of courses, a few million chunks at most) | HNSW tuning is ours; vector columns need raw SQL |
-| ORM | **Prisma 7.10** (`prisma-client` generator, `@prisma/adapter-pg`) | Drizzle, Kysely | Declarative schema file as the reviewable contract; mature migrations with drift detection; Prisma 7 drops the Rust query engine (smaller images, faster cold start); partial indexes supported (preview) | No native vector type or HNSW in the schema: vectors are `Unsupported`, accessed through a small typed raw-SQL module; HNSW lives in an `x_` migration with a CI guard |
-| Auth | **Better Auth** (GitHub OAuth + SES magic link) | Auth.js, Cognito, Clerk | TypeScript-first, Prisma adapter, sessions in our DB with Valkey secondary storage, no per-MAU cost, portable for self-hosters | We own auth security updates |
-| LLM access | **Vercel AI SDK** with Bedrock default | Provider SDKs directly, LangChain | One interface for structured output (Zod), streaming and provider switching (BYOK). Bedrock default means IAM-role auth on AWS and no key to leak | Abstraction lags new provider features |
-| Embeddings | **1024 dims, model recorded per row** | 1536/3072 dims | 1024 is native for Titan Text Embeddings V2 and a supported truncation for OpenAI and Gemini embeddings, so BYOK providers stay interchangeable; smaller HNSW indexes | Re-embed backfill if the model changes (tracked by `embedding_model`) |
-| Compute | **ECS Fargate** (web on-demand, worker Spot with on-demand base) | EKS, EC2 ASG, App Runner, Lambda | No cluster to patch, per-task IAM roles, native blue/green with ALB listener rules, Spot fits idempotent jobs | Higher per-vCPU price than EC2; no SSH (ECS Exec instead) |
-| Deploy strategy | **ECS native blue/green** (web), rolling (worker) | CodeDeploy blue/green, rolling for both | Test traffic hits green before production; bake time with alarm rollback; no CodeDeploy resources since ECS added built-in blue/green in July 2025 ([AWS blog](https://aws.amazon.com/blogs/aws/accelerate-safe-software-releases-with-new-built-in-blue-green-deployments-in-amazon-ecs/)) | Two target groups and listener rules to manage |
-| Cache engine | **ElastiCache for Valkey 8**, node-based | ElastiCache Serverless, Redis OSS | Node-based lets us set `maxmemory-policy=noeviction` in a parameter group, which BullMQ requires ([BullMQ docs](https://docs.bullmq.io/guide/going-to-production)); Valkey is cheaper than Redis OSS on ElastiCache | Capacity planning is ours |
-| Edge | **CloudFront** in front of ALB | ALB only | Edge-cached `/_next/static/*` and public course pages, TLS 1.3, HTTP/3, WAF attach point, origin lock via prefix list + header | SSE and tutor streams need heartbeats under CloudFront's origin read timeout |
-| Monorepo | **pnpm workspaces + Turborepo** | Nx, polyrepo | Web and worker share domain code, Zod schemas and queue contracts with one version; cached builds | Boundary rules must be linted |
-| Provisioning | **AWS CLI blueprint** (project requirement) | CDK, Terraform | Transparent, copy-pasteable, teaches every resource; no tool lock-in | No drift detection or plan step; [section 14](#14-known-limitations-and-next-steps) records the CDK port as the next step |
+| Web framework | **Next.js 16 App Router**, React Server Components, Server Actions, `standalone` output | Remix / React Router 7, SPA + separate API | Server Components keep data access on the server at no bundle cost; Server Actions give typed mutations without an API layer; streaming suits SSE and the tutor; runs on Vercel or as a plain Node server | Framework churn; several self-hosted instances need a shared cache handler (Redis) |
+| Background work | **Dedicated worker on BullMQ** | Serverless functions, Step Functions, Inngest / Trigger.dev, in-process jobs | Ingestion needs global rate limits across instances, long-lived connections, fan-out/fan-in flows and retries with backoff. BullMQ provides global concurrency, a global limiter and flows on the Redis we already run | We operate the queue; Redis must use `noeviction` and be sized for it |
+| Queue backend | **BullMQ's Redis backend** | SQS, BullMQ 6's PostgreSQL backend | SQS has no global rate limiter, flows or per-queue global concurrency, and ties us to one cloud. The Postgres backend would put queue churn on the system-of-record database, and Redis is needed anyway for token buckets and pub/sub | One more stateful service |
+| Database | **PostgreSQL 17 + pgvector** | Postgres plus a vector database, MongoDB | Relational integrity for the skill tree, forks and progress, with vector search in the same transaction (the semantic cache check and insert are atomic). Vector volume is small: thousands of courses, at most a few million chunks. Available from nearly every managed Postgres host | HNSW tuning is ours; vector columns need raw SQL |
+| ORM | **Prisma 7.10** (`prisma-client` generator, `@prisma/adapter-pg`) | Drizzle, Kysely | A declarative schema file that reviews well; mature migrations with drift detection; Prisma 7 drops the Rust query engine (smaller images, faster cold starts, works on serverless); partial indexes supported (preview) | No native vector type or HNSW index in the schema: vectors are `Unsupported` columns behind a small raw-SQL module, and HNSW indexes live in an `x_` migration protected by a CI check |
+| Redis server | **Any Redis-compatible server with `noeviction`** (Valkey 8 or Redis 7.2+) | Memcached, platform KV stores | One service covers queues, rate limits, locks, pub/sub and caches. BullMQ requires `noeviction` ([BullMQ docs](https://docs.bullmq.io/guide/going-to-production)) | Servers billed per command are expensive with BullMQ, which polls and holds blocking connections |
+| Auth | **Better Auth** (GitHub OAuth + email magic links) | Auth.js, hosted auth vendors | TypeScript-first, Prisma adapter, sessions in our database with Redis as secondary storage, no per-user fees, nothing to configure outside the app | We own auth security updates |
+| Model access | **Vercel AI SDK**, provider chosen by `LLM_PROVIDER` | Provider SDKs directly, LangChain | One interface for structured output (Zod), streaming and switching providers. Self-hosters can use a local OpenAI-compatible server; the AWS reference uses Bedrock with IAM-role auth and no key to leak | The abstraction lags new provider features |
+| Embeddings | **1024 dimensions, model recorded per row** | 1536 or 3072 dimensions | 1024 is native for Titan Text Embeddings V2 and common local models (mxbai-embed-large), and a supported truncation for OpenAI and Gemini embeddings, so providers stay interchangeable; smaller HNSW indexes | Switching models means re-embedding (tracked by `embedding_model`) |
+| Email | **SMTP, or SES through its adapter** | Vendor SDKs | SMTP works with every provider; SES on AWS avoids static credentials | Two transports to test |
+| Packaging and hosting | **Multi-arch container images**; AWS ECS Fargate as the production reference | Kubernetes, VMs, serverless-only | The same images run on Compose, Railway, Render, Fly.io and ECS; the web app also builds natively on Vercel | Autoscaling and blue/green features differ by platform; [section 11](#11-deployment) covers each |
+| Observability | **pino JSON on stdout + OpenTelemetry over OTLP** | Vendor agents, CloudWatch-only metrics | Every platform collects stdout; OTLP works with any backend (Grafana, Honeycomb, Datadog, CloudWatch through ADOT) | A collector to run where the platform has none |
+| Monorepo | **pnpm workspaces + Turborepo** | Nx, separate repos | Web and worker share domain code, Zod schemas and queue contracts at one version; cached builds | Package boundaries must be linted |
+| AWS provisioning | **AWS CLI scripts** for the reference setup | CDK, Terraform | Readable, copy-pasteable, shows every resource, needs no extra tooling | No plan step or drift detection; [section 15](#15-known-limitations-and-next-steps) lists the move to infrastructure as code |
 
-### Why not a no-code / BaaS stack
+### Why not a backend-as-a-service
 
-A BaaS would ship a demo faster but would hide exactly the parts that matter here: cross-replica
-rate limiting, single-flight generation, DAG integrity, vector search inside transactions, and cost
-accounting. Each of those is a few hundred lines in this design, tested, and observable.
+A BaaS would ship a demo sooner but hide the parts that matter here: cross-instance rate limiting,
+deduplicated generation, graph integrity, vector search inside transactions and cost accounting.
+Each of those is a few hundred tested, observable lines in this design. Using a provider's plain
+managed Postgres is fine; building on its proprietary API layer is not.
 
 ## 5. Core flows
 
-### 5.1 Intake, cache-first lookup and the 15-second theater
+### 5.1 Intake, cache lookup and the progress screen
 
-**Intake form contract** (enforced by `x_course_requests_intake_shape_chk`):
+**Intake form** (enforced by `x_course_requests_intake_shape_chk`):
 
 - "Start from Beginner" is checked by default and shows an optional **Steer Direction** box.
 - Unchecking it reveals **"What Have You Learned So Far?"**, which is then required. Steer
   Direction stays available.
 
 **Normalization.** `INTAKE_NORMALIZE` (FAST model, 300 output tokens) turns free text into a
-canonical topic label, a level and a short steer phrase, and rejects topics that violate the content
-policy (weapons, self-harm and similar). Level is bucketed to three values on purpose: finer levels
-would fragment the cache.
+canonical topic label, a level and a short steer phrase, and rejects topics that break the content
+policy (weapons, self-harm and similar). Level has only three values on purpose; finer levels would
+split the cache.
 
 ```text
 level     = startFromBeginner ? BEGINNER : classify(priorKnowledge) in {INTERMEDIATE, ADVANCED}
 cache_key = sha256("v1|" + lower(topic) + "|" + level + "|" + lower(steer ?? ""))
 ```
 
-Prior knowledge is **not** part of the key. It only drives the per-learner overlay (auto-skipped
-nodes), so two learners with different backgrounds share one canonical course.
+Prior knowledge is **not** part of the key. It only decides which nodes are skipped for that
+learner, so two learners with different backgrounds share one canonical course.
 
 **Lookup order.**
 
-1. **Exact**: `courses.cache_key = $key` among live canonical courses (partial unique index).
-2. **Semantic**: embed `"topic: …; level: …; focus: …"`, then HNSW search on
-   `courses.topic_embedding` filtered to the same level, language and current embedding model.
-   Accept when cosine distance is at most `SEMANTIC_CACHE_MAX_DISTANCE`. The distance is stored on
-   the request so the threshold can be tuned from real data.
-3. **Join in flight**: `INSERT INTO generation_jobs … ON CONFLICT` on the partial unique index
-   `(cache_key) WHERE status IN (QUEUED, RUNNING)`. If the insert conflicts, the request attaches to
-   the existing job. Ten learners asking for "Rust basics" at once produce one generation.
-4. **Generate**: consume one `gen` token (refunded if the job fails), enqueue
+1. **Exact:** `courses.cache_key = $key` among live canonical courses (partial unique index).
+2. **Semantic:** embed `"topic: …; level: …; focus: …"` and search `courses.topic_embedding` with
+   HNSW, filtered to the same level, language and embedding model. Accept when cosine distance is at
+   most `SEMANTIC_CACHE_MAX_DISTANCE`. The distance is saved on the request so the threshold can be
+   tuned from real data.
+3. **Join a running generation:** `INSERT INTO generation_jobs … ON CONFLICT` on the partial unique
+   index `(cache_key) WHERE status IN (QUEUED, RUNNING)`. On conflict, the request attaches to the
+   existing job, so ten learners asking for "Rust basics" at once cause one generation.
+4. **Generate:** take one `gen` token (refunded if the job fails) and enqueue
    `course-generate:<cache_key>`.
 
 ```mermaid
@@ -188,7 +189,7 @@ sequenceDiagram
   actor L as Learner
   participant W as web (Server Action)
   participant DB as Postgres + pgvector
-  participant R as Valkey
+  participant R as Redis
   participant Q as worker
 
   L->>W: submit intake
@@ -203,10 +204,10 @@ sequenceDiagram
     alt conflict
       W->>DB: resolve request as JOINED_IN_FLIGHT
     else new job
-      W->>R: consume gen token, enqueue course-generate:cache_key
+      W->>R: take gen token, enqueue course-generate:cache_key
     end
   end
-  W-->>L: redirect to /requests/{id} (theater)
+  W-->>L: redirect to /requests/{id} (progress screen)
   L->>W: GET /api/requests/{id}/events (SSE)
   W->>R: SUBSCRIBE progress:{jobId}
   Q-->>R: PUBLISH stage + pct
@@ -216,24 +217,27 @@ sequenceDiagram
   L->>L: reveal at max(revealAt, ready)
 ```
 
-**The theater.** The server sends `min_reveal_at` as an absolute timestamp with the first SSE
-event. The client never reveals before it, whatever the cache outcome.
+**The progress screen.** The first SSE event carries `min_reveal_at` as an absolute timestamp. The
+client never reveals the course before it, whatever the cache outcome.
 
-- On a miss, the stages shown are the real job stages from `generation_jobs.stage`.
-- On a hit, the client plays truthful stages over the remaining time: "Matching your goal to a
-  verified course", "Applying what you already know", "Preparing your first lesson". During that
-  time the server applies the prior-knowledge overlay and enqueues notes for the first two
-  lessons, so they are usually ready when the roadmap opens.
-- A side benefit: response time no longer reveals whether someone else already requested a topic.
-- If SSE fails (corporate proxies), TanStack Query polls `GET /api/requests/{id}` every 2 s.
+- On a miss, the stages shown are the job's real stages from `generation_jobs.stage`.
+- On a hit, the client plays accurate stages over the remaining time: "Matching your goal to a
+  verified course", "Applying what you already know", "Preparing your first lesson". Meanwhile the
+  server applies the prior-knowledge skips and queues notes for the first two lessons, so they are
+  usually ready when the roadmap opens.
+- Response time no longer reveals whether someone else already asked for a topic.
+- If SSE is blocked (some corporate proxies), TanStack Query polls `GET /api/requests/{id}` every
+  2 seconds. EventSource reconnects on its own if a platform closes long connections.
 
-**Prior-knowledge overlay.** On enrollment, "What Have You Learned So Far?" is split into up to 20
-statements and embedded in one batch call. Each lesson's embedding is compared with an exact scan
-(a course has at most 40 lessons). Lessons within the skip threshold get
-`lesson_progress.status = SKIPPED, skip_reason = PRIOR_KNOWLEDGE_MATCH` and appear on the roadmap
-as "Looks like you know this" with an undo control. No LLM call is involved.
+**Prior-knowledge skips.** On enrollment, "What Have You Learned So Far?" is split into up to 20
+statements and embedded in one batch call. Each lesson embedding is compared against them with an
+exact scan (a course has at most 40 lessons). Lessons within `PRIOR_KNOWLEDGE_SKIP_MAX_DISTANCE`
+get `lesson_progress.status = SKIPPED` with `skip_reason = PRIOR_KNOWLEDGE_MATCH` and show on the
+roadmap as "Looks like you know this", with undo. No model call is involved.
 
-### 5.2 Generation pipeline (BullMQ flow)
+### 5.2 Generation pipeline
+
+The pipeline is a BullMQ flow: one parent job and its children.
 
 ```mermaid
 flowchart TD
@@ -246,7 +250,7 @@ flowchart TD
   D2 --> E3[ingest-github<br/>README + license]
   D3 --> E2[ingest-web<br/>FirecrawlPool, Jina fallback]
   E1 & E2 & E3 --> F[embed-batch<br/>content embeddings, semantic dedup]
-  F --> G[RANKING: SOURCE_RANK per module<br/>LLM returns candidateId per lesson]
+  F --> G[RANKING: SOURCE_RANK per module<br/>model returns candidateId per lesson]
   G --> H{coverage check}
   H -->|at least 70% of lessons and at least 5| I[ASSEMBLING: one transaction<br/>course, modules, lessons, edges, practice links]
   H -->|too few verified sources| X[FAILED: NO_VERIFIED_SOURCES<br/>refund gen token, notify]
@@ -254,64 +258,62 @@ flowchart TD
   J --> K[prefetch notes for first 2 lessons]
 ```
 
-Details that matter:
-
-- **Plan schema has no URL fields.** `CoursePlan` contains modules, lessons (stable `key`, title,
-  objectives, search queries, preferred source types) and edges by lesson key. The Zod schema is
-  strict and a post-check rejects any string matching `https?://`.
-- **DAG repair before anything is fetched.** Kahn's algorithm finds a topological order; edges
-  closing a cycle are dropped (lowest model confidence first); transitive reduction removes
-  redundant edges so the roadmap stays readable. The DB trigger is the backstop, not the primary
+- **The plan has no URL fields.** `CoursePlan` holds modules, lessons (stable `key`, title,
+  objectives, search queries, preferred source types) and edges between lesson keys. The Zod schema
+  is strict, and a second check rejects any string matching `https?://`.
+- **The graph is repaired before anything is fetched.** Kahn's algorithm finds a topological order;
+  edges that close a cycle are dropped, lowest model confidence first; transitive reduction removes
+  redundant edges so the roadmap stays readable. The database trigger is a backstop, not the main
   check.
-- **Discovery is quota-aware.** One YouTube `search.list` per module (100 units each, at most 8
-  per course), results cached in `search_cache`. Candidate pools are capped at 8 per lesson.
-- **Ingest jobs are shared across courses.** Job ID `ingest:<url_hash>` dedupes concurrent fetches
-  of the same URL from different generations, and `url_cache` dedupes across time.
-- **Semantic source dedup.** After embedding, a candidate within `SOURCE_DEDUP_MAX_DISTANCE` of an
-  existing document gets `duplicate_of_id` and is dropped, so a course never assigns two mirrors of
+- **Discovery watches the YouTube quota.** One `search.list` per module (100 units each, at most 8
+  per course), with results cached in `search_cache`. Each lesson gets at most 8 candidates.
+- **Ingest jobs are shared across courses.** The job ID `ingest:<url_hash>` collapses concurrent
+  fetches of one URL from different generations, and `url_cache` reuses results over time.
+- **Duplicate sources are dropped.** After embedding, a candidate within `SOURCE_DEDUP_MAX_DISTANCE`
+  of an existing document gets `duplicate_of_id` and is skipped, so a course never uses two copies of
   the same article.
-- **Ranking by ID.** `SOURCE_RANK` sees, per candidate, an opaque `candidateId`, title,
-  channel/site, duration, views, publish date, chapters and the first 1,500 tokens of content. It
-  returns `{ lessonKey, candidateId, startSeconds?, endSeconds? }`, and segment bounds must match
-  chapter markers or transcript timestamps it was given. Heuristic prefilters run first:
-  embeddable, public, duration between 3 and 60 minutes, transcript preferred.
-- **Coverage rule.** A lesson without a verified source is removed and its predecessors are wired
-  to its successors so reachability is preserved. Below 70% coverage or 5 lessons, the job fails
-  honestly instead of shipping a thin course.
+- **Ranking returns IDs.** `SOURCE_RANK` sees each candidate's opaque `candidateId`, title, channel
+  or site, duration, views, publish date, chapters and first 1,500 tokens of content. It returns
+  `{ lessonKey, candidateId, startSeconds?, endSeconds? }`; segment bounds must match chapter
+  markers or transcript timestamps it was shown. Simple filters run first: embeddable, public,
+  between 3 and 60 minutes long, transcript preferred.
+- **Coverage rule.** A lesson with no verified source is removed, and its prerequisites are linked
+  to its dependents so the graph stays connected. Below 70% coverage or 5 lessons, the job fails
+  openly instead of shipping a thin course.
 - **Assembly is atomic.** The topic embedding is computed before the transaction (no network calls
-  inside transactions). One transaction archives any previous canonical course for the key, inserts
-  the new course as `PUBLISHED`, writes modules, lessons (content snapshots copied from
-  `url_cache`), edges and practice links, marks the job `SUCCEEDED` and resolves every attached
+  inside transactions). One transaction archives any older canonical course with the same key,
+  inserts the new course as `PUBLISHED`, writes modules, lessons (content copied from `url_cache`),
+  edges and practice links, marks the job `SUCCEEDED`, and resolves every attached
   `course_request`.
-- Flow children use `ignoreDependencyOnFailure` so one dead link cannot fail the parent.
+- Flow children use `ignoreDependencyOnFailure`, so one dead link cannot fail the course.
 
-### 5.3 Ingestion queue and multi-key Firecrawl rotation
+### 5.3 Ingestion queue and Firecrawl key rotation
 
-Requirements: at most **16 requests per minute** and **4 concurrent** Firecrawl calls across all
-worker replicas and all keys, rotation across `FIRECRAWL_API_KEYS`, and a rare Jina Reader
-fallback.
+Requirements: at most **16 requests a minute** and **4 at once** to Firecrawl, across every worker
+instance and every key; rotation across `FIRECRAWL_API_KEYS`; Jina Reader as a rare fallback.
 
-**Two layers of limiting.**
+**Limits are enforced twice.**
 
-1. **Queue layer (BullMQ):** `ingest-web` has `setGlobalConcurrency(4)` and a worker `limiter` of
-   `{ max: 16, duration: 60_000 }`. Both are global across replicas because they live in Valkey.
-2. **Pool layer (`FirecrawlPool`):** Firecrawl is also called from `source-discover` (search), so
-   the queue limiter alone is not enough. The pool enforces the same global budget for every caller,
-   plus per-key limits, with atomic Lua scripts.
+1. **In the queue:** `ingest-web` has `setGlobalConcurrency(4)` and a worker `limiter` of
+   `{ max: 16, duration: 60_000 }`. Both apply across instances because BullMQ keeps them in Redis.
+2. **In `FirecrawlPool`:** Firecrawl search is also called from `source-discover`, so the queue
+   limiter is not enough on its own. The pool applies the same global budget to every caller, plus
+   per-key limits, using atomic Lua scripts.
 
-**Valkey keys** (`fp` = first 8 hex chars of `sha256(apiKey)`; raw keys never reach Valkey):
+**Redis keys.** `fp` is the first 8 hex characters of `sha256(apiKey)`; raw keys never reach
+Redis.
 
 | Key | Type | Meaning |
 | --- | --- | --- |
-| `fc:global:bucket` | hash `{tokens, ts}` | Global token bucket, capacity 16, refill 16/min |
+| `fc:global:bucket` | hash `{tokens, ts}` | Global token bucket: capacity 16, refills 16 a minute |
 | `fc:global:leases` | ZSET `leaseId -> expiresAtMs` | Global concurrency semaphore (max 4) |
 | `fc:key:{fp}:bucket` | hash | Per-key bucket, `FIRECRAWL_PER_KEY_RPM` |
-| `fc:key:{fp}:leases` | ZSET | Per-key semaphore, `FIRECRAWL_PER_KEY_CONCURRENCY` (default 2, matching the free plan's concurrent browser limit) |
+| `fc:key:{fp}:leases` | ZSET | Per-key semaphore, `FIRECRAWL_PER_KEY_CONCURRENCY` (default 2, the free plan's browser limit) |
 | `fc:key:{fp}:state` | hash | `status` (ACTIVE, COOLDOWN, EXHAUSTED, DISABLED), `until`, `lastUsedAt`, `failures` |
-| `fc:keys` | ZSET `fp -> lastUsedAt` | LRU order for rotation |
+| `fc:keys` | ZSET `fp -> lastUsedAt` | Least-recently-used order for rotation |
 
-Leases expire (TTL = request timeout + 5 s), so a worker killed mid-request (Spot interruption)
-cannot leak a concurrency slot.
+Leases expire (request timeout plus 5 seconds), so a worker that dies mid-request cannot hold a slot
+forever.
 
 ```mermaid
 flowchart TD
@@ -332,43 +334,44 @@ flowchart TD
   jina -->|429 or error| ratelimit
 ```
 
-Properties worth calling out:
+- **Effective concurrency** is `min(4, sum of per-key concurrency)`: 2 with one free-plan key, 4
+  with two or more. Extra keys raise throughput only up to the global cap.
+- **More workers do not mean more scraping.** The limits live in Redis, so worker autoscaling
+  ignores the `ingest-web` backlog (see [section 12.11](#1211-ecs-cluster-tasks-and-services)).
+- **Key health is shared.** A 429 seen by one instance cools that key for all of them at once.
+- **Fallback use is tracked.** A metric counts Jina fetches, and an alert fires when Jina serves
+  more than 10% of web fetches in an hour, since steady fallback usually means the keys need
+  attention.
 
-- **Effective concurrency** is `min(4, sum of per-key concurrency)`. With one free-plan key that is
-  2; with two or more keys it reaches 4. Adding keys raises throughput only up to the global cap.
-- **Scaling workers does not raise scraping throughput.** The global limits live in Valkey, so the
-  worker autoscaling signal excludes `ingest-web` backlog (see section 11.10).
-- **Key health is shared state.** One replica's 429 cools the key for every replica immediately.
-- **Fallback is visible.** A CloudWatch metric counts Jina fetches; an alarm fires above 10% of web
-  fetches in an hour, because steady fallback usually means keys need attention.
+**YouTube and transcripts.** `videos.list` (1 unit for up to 50 IDs) confirms each video is
+embeddable and public and returns its duration and chapters. Transcripts go through the
+`TranscriptProvider` interface. The built-in extractor is free and best effort, limited to
+`TRANSCRIPT_RPM`, and cached forever by video ID. Video hosts often throttle datacenter IP ranges, so
+an outbound proxy can be configured. Without a transcript, the lesson is stored as `METADATA_ONLY`
+(description and chapters) and the study room says so.
 
-**YouTube and transcripts.** `videos.list` (1 unit for up to 50 IDs) verifies embeddability, privacy
-status, duration and chapters. Transcript extraction goes through the `TranscriptProvider`
-interface. The built-in extractor is free and best-effort, limited to `TRANSCRIPT_RPM`, and cached
-forever by video ID. Video hosts often throttle cloud IP ranges, so an optional egress proxy is
-configurable. When no transcript is available the lesson is stored as `METADATA_ONLY` (description
-and chapters) and the study room says so.
-
-**GitHub.** `GET /repos/{owner}/{repo}/readme` with the raw media type, plus repo metadata (stars,
-SPDX license, archived flag). Relative links and images in the README are rewritten to absolute
-`raw.githubusercontent.com` / `github.com` URLs at ingest so the reader view does not break.
+**GitHub.** `GET /repos/{owner}/{repo}/readme` with the raw media type, plus repository metadata
+(stars, SPDX license, archived flag). Relative links and images in the README are rewritten to
+absolute `github.com` and `raw.githubusercontent.com` URLs at ingest so the reader view does not
+break.
 
 ### 5.4 Study room
 
 Split screen on desktop, stacked on mobile.
 
-- **Left pane, the source.** YouTube via `https://www.youtube-nocookie.com/embed/{id}?start=…&end=…`,
-  or a clean Markdown reader (sanitized, images lazy-loaded) for articles and READMEs. An **Open
-  Original Source** button is always visible, with title, author and license.
+- **Left pane, the source:** YouTube through
+  `https://www.youtube-nocookie.com/embed/{id}?start=…&end=…`, or a clean Markdown reader
+  (sanitized, images lazy-loaded) for articles and READMEs. An **Open Original Source** button is
+  always visible, with title, author and license.
 - **Right pane, tabs:** Notes, Quiz, Practice, Tutor.
 
-**Generate-once artifacts (notes and quiz).**
+**Generate-once notes and quiz.**
 
 ```mermaid
 sequenceDiagram
   participant L as Learner
   participant W as web
-  participant R as Valkey
+  participant R as Redis
   participant Q as worker (lesson-enrich)
   participant DB as Postgres
   L->>W: open lesson
@@ -376,7 +379,7 @@ sequenceDiagram
   alt present
     W-->>L: render notes
   else missing
-    W->>R: consume artifact token (this learner)
+    W->>R: take artifact token (this learner)
     W->>R: enqueue notes:{lessonId} (job id dedupes)
     W-->>L: skeleton + subscribe
     Q->>Q: LESSON_NOTES (FAST, 16k in / 1.5k out)
@@ -387,11 +390,12 @@ sequenceDiagram
   end
 ```
 
-The deterministic job ID collapses concurrent requests into one LLM call. The conditional `UPDATE`
-makes the first writer win if a retry races. The quiz follows the same path:
+The deterministic job ID turns concurrent requests into one model call, and the conditional
+`UPDATE` lets the first writer win if a retry races. The quiz follows the same path. Its planned
+schema:
 
 ```ts
-// packages/ai/src/schemas/quiz.v1.ts (shape, Stage 2)
+// packages/ai/src/schemas/quiz.v1.ts
 QuizV1 = {
   version: 1,
   questions: Array<{
@@ -405,87 +409,88 @@ QuizV1 = {
 }
 ```
 
-`GET` returns questions without `correctChoiceId`. `POST` submits answers; the server grades,
-stores a `quiz_attempts` row, updates `lesson_progress.best_quiz_score` and returns explanations with
-"review this part" deep links to the timestamp or heading.
+`GET` returns the questions without `correctChoiceId`. `POST` submits answers; the server grades
+them, stores a `quiz_attempts` row, updates `lesson_progress.best_quiz_score`, and returns
+explanations with "review this part" links to the timestamp or heading.
 
-**Lesson Tutor (free tier, rate-limited).**
+**Lesson Tutor (free, rate-limited).**
 
-1. Route Handler `/api/tutor/[lessonId]`: session, then the `tutor` bucket (30/day, burst 5/min),
-   then the global budget breaker.
-2. Embed the question and run an exact KNN over that lesson's `lesson_chunks` (top 6).
-3. Prompt: lesson objectives, chunks with timestamps or heading paths in delimiters marked as
-   untrusted data, last 6 turns. 6,000 input tokens and 600 output tokens at most.
-4. `streamText` to the client with 15-second heartbeats; on finish, persist both messages with
-   `cited_chunk_ids`, token counts and an `llm_usage` row.
-5. Rendered output passes the verified-link filter. Answers cite "see 12:34" rather than URLs.
+1. The Route Handler `/api/tutor/[lessonId]` checks the session, then the `tutor` bucket (30 a
+   day, 5 a minute), then the daily budget.
+2. It embeds the question and runs an exact nearest-neighbor search over that lesson's
+   `lesson_chunks` (top 6).
+3. The prompt holds the lesson objectives, the chunks with timestamps or heading paths inside
+   delimiters marked as untrusted, and the last 6 turns: at most 6,000 input and 600 output tokens.
+4. `streamText` streams the answer with a heartbeat every 15 seconds. When it finishes, both
+   messages are saved with `cited_chunk_ids`, token counts and an `llm_usage` row.
+5. The rendered answer passes the verified-link filter. Answers cite "see 12:34", not URLs.
 
-**Practice links.** From allowlisted providers (Exercism, LeetCode, HackerRank, Codewars,
-freeCodeCamp, Kaggle, GitHub) via their public APIs or Firecrawl search with `site:` filters. Each
-URL is HTTP-verified before insert, and `PracticeLink.provider` drives the icon and open behavior.
+**Practice links** come from the allowed providers (Exercism, LeetCode, HackerRank, Codewars,
+freeCodeCamp, Kaggle, GitHub) through their public APIs or Firecrawl search with `site:` filters.
+Every URL is HTTP-checked before insert, and `PracticeLink.provider` picks the icon.
 
-### 5.5 Skill-tree DAG
+### 5.5 Skill-tree graph
 
-- **Model.** Nodes are lessons; `skill_tree_edges(from_lesson_id -> to_lesson_id)` means "from is a
-  prerequisite of to". Composite foreign keys on `(course_id, lesson_id)` make cross-course edges
-  impossible. A trigger with a per-course advisory lock rejects cycles, including cycles formed
-  inside one bulk insert and cycles formed by two concurrent transactions.
-- **Learner state** is computed in TypeScript from two queries (lessons, edges) plus the learner's
-  `lesson_progress`, in O(V + E):
-  - `done` = COMPLETED or SKIPPED.
-  - `AVAILABLE` if every prerequisite is done; otherwise `LOCKED`.
-- **Check off known nodes.** Marking a node "I know this" writes
-  `SKIPPED / USER_MARKED_KNOWN` and unlocks its dependents. The UI offers (does not force) marking
-  its ancestors known too. Undo restores `NOT_STARTED`.
-- **Rendering.** React Flow with ELK's layered algorithm, left to right, modules as compound group
-  nodes. Layout runs in a Web Worker for large trees.
+- **Model.** Nodes are lessons. `skill_tree_edges(from_lesson_id -> to_lesson_id)` means "from is
+  a prerequisite of to". Composite foreign keys on `(course_id, lesson_id)` make cross-course edges
+  impossible. A trigger with a per-course advisory lock rejects cycles, including cycles created
+  within one bulk insert or by two concurrent transactions.
+- **Learner state** is computed in TypeScript in O(V + E) from two queries (lessons and edges) plus
+  the learner's `lesson_progress`:
+  - a node is `done` when COMPLETED or SKIPPED;
+  - it is `AVAILABLE` when every prerequisite is done, otherwise `LOCKED`.
+- **Checking off known nodes.** Marking a node "I know this" writes `SKIPPED` with
+  `USER_MARKED_KNOWN` and unlocks its dependents. The UI offers to mark its prerequisites known as
+  well but does not force it. Undo restores `NOT_STARTED`.
+- **Rendering.** React Flow with ELK's layered layout, left to right, with modules as group nodes.
+  Layout runs in a Web Worker for large trees.
 
 ### 5.6 Fork & Improve, upvotes and ranking
 
-- **Fork** is one transaction: a new `FORK` course (`owner_id`, `parent_course_id`,
+- **Forking** is one transaction: a new `FORK` course (`owner_id`, `parent_course_id`,
   `root_course_id = parent.root_course_id ?? parent.id`, `forked_at`, status `DRAFT`), then
-  `INSERT … SELECT` copies of modules, lessons, edges, practice links and chunks (vectors included,
-  so a fork costs zero embedding calls). New IDs come from an old-to-new mapping built in
-  TypeScript. The `fork_count` trigger updates the parent.
-- **Improve.** Owners rename, reorder, remove lessons, edit edges (the cycle trigger still applies)
-  and add lessons by URL. A submitted URL goes through the same SSRF guard, ingestion and
-  verification as generated content; there is no "paste a link and trust it" path. Writes use
-  optimistic concurrency: `UPDATE courses SET …, version = version + 1 WHERE id = $1 AND version = $2`.
-- **Canonical courses are never edited by users.** That is what keeps the cache trustworthy.
-- **Upvotes.** One per user per course (composite primary key); the count is trigger-maintained.
+  `INSERT … SELECT` copies of modules, lessons, edges, practice links and chunks. Vectors are copied
+  too, so a fork costs no embedding calls. New IDs come from an old-to-new map built in TypeScript.
+  The `fork_count` trigger updates the parent.
+- **Improving.** Owners rename, reorder and remove lessons, edit edges (the cycle trigger still
+  applies) and add lessons by URL. A submitted URL goes through the same SSRF guard, ingestion and
+  checks as generated content; pasted links are never trusted as-is. Writes use optimistic
+  concurrency: `UPDATE courses SET …, version = version + 1 WHERE id = $1 AND version = $2`.
+- **Users never edit canonical courses.** That keeps the cache trustworthy.
+- **Upvotes.** One per user per course (composite primary key), counted by a trigger.
 - **Browse ranking.** "Top" sorts by `upvote_count` (index `courses_browse_idx`). "Trending" uses
-  `log10(max(upvotes, 1)) + published_epoch_seconds / 45000`, recomputed into Valkey every 10
+  `log10(max(upvotes, 1)) + published_epoch_seconds / 45000`, recomputed into Redis every 10
   minutes by a Job Scheduler.
-- **Lineage view.** `root_course_id` makes "all forks of X" a single indexed query.
+- **Fork network.** `root_course_id` turns "all forks of X" into one indexed query.
 
 ### 5.7 Exports
 
-Both are generated on demand by Route Handlers and streamed. Nothing is stored.
+Both exports are generated on request by Route Handlers and streamed; nothing is stored.
 
-- **Markdown** (`/api/courses/[id]/export.md`): title, summary, then per module and lesson the
-  objectives, the verified source link, the AI notes if they exist, and the learner's progress as
-  `- [x]` / `- [ ]`.
-- **Calendar** (`/api/courses/[id]/schedule.ics`, RFC 5545 via `ics`): remaining lessons (not done)
-  in topological order with module position as tie-breaker, packed into `daily_minutes` slots on
-  `study_days` at `study_time` in the learner's IANA timezone. Each `VEVENT` has a stable
-  `UID = {lessonId}@myllabus` so re-importing updates instead of duplicating, and links to the
-  lesson in the app.
+- **Markdown** (`/api/courses/[id]/export.md`): title and summary, then for each module and lesson
+  the objectives, the verified source link, the AI notes when they exist, and the learner's progress
+  as `- [x]` and `- [ ]`.
+- **Calendar** (`/api/courses/[id]/schedule.ics`, RFC 5545 via `ics`): the lessons not yet done,
+  in topological order with module position breaking ties, packed into `daily_minutes` slots on
+  `study_days` at `study_time` in the learner's time zone. Each event has a stable
+  `UID = {lessonId}@myllabus`, so importing again updates events instead of duplicating them, and
+  links back to the lesson.
 
 ### 5.8 Streaks
 
-On a lesson completion or a quiz attempt, one transaction:
+A completed lesson or a quiz attempt runs one transaction that:
 
-1. Upserts `user_activity_days` for the learner's local date (from `users.timezone`).
-2. Updates `user_streaks`: same day, no change; previous day, `current_days + 1`; otherwise reset to
-   1; `longest_days = max(longest_days, current_days)`.
+1. upserts `user_activity_days` for the learner's local date (from `users.timezone`);
+2. updates `user_streaks`: same day, no change; the next day, `current_days + 1`; otherwise reset
+   to 1; and `longest_days = max(longest_days, current_days)`.
 
-Reads treat `last_active_date < yesterday` as a streak of 0, so no midnight cron is needed.
+Reads treat `last_active_date` older than yesterday as a streak of 0, so no midnight job is needed.
 `user_activity_days` also feeds a contribution-style heatmap.
 
 ## 6. Data model
 
-Source of truth: [`prisma/schema.prisma`](prisma/schema.prisma). Invariants Prisma cannot express:
-[`prisma/migrations/20261202000100_db_invariants/migration.sql`](prisma/migrations/20261202000100_db_invariants/migration.sql).
+The schema is [`prisma/schema.prisma`](prisma/schema.prisma). Invariants Prisma cannot express are
+in [`prisma/migrations/20261202000100_db_invariants/migration.sql`](prisma/migrations/20261202000100_db_invariants/migration.sql).
 
 ```mermaid
 erDiagram
@@ -524,46 +529,46 @@ erDiagram
   url_cache ||--o{ url_cache : "duplicate_of"
 ```
 
-`search_cache` and `verifications` stand alone.
+`search_cache` and `verifications` have no relations.
 
 ### Modeling decisions
 
 | Decision | Reason |
 | --- | --- |
-| `CANONICAL` vs `FORK` on one `courses` table, shape enforced by CHECK | Forks reuse every course feature (roadmap, study room, exports) with no duplicate tables; the CHECK makes illegal states unrepresentable (a canonical course with an owner, a fork with a cache key) |
-| `parent_course_id` + `root_course_id`, both `ON DELETE SET NULL` | GitHub-style lineage; deleting a parent orphans forks instead of destroying other people's work |
-| Lesson content is a pinned snapshot of `url_cache` | Notes, quiz and tutor stay consistent with what the learner studied after the source or the cache changes. `url_cache_id` keeps provenance |
-| Composite FKs `(course_id, id)` on modules and lessons | The database, not app code, guarantees edges, progress and lessons stay inside one course |
-| `lesson_progress -> enrollments` FK | Progress cannot exist without enrollment; unenrolling cascades |
-| Partial unique indexes for cache keys and in-flight jobs | Single-flight and "one live canonical per key" hold under any concurrency, with no distributed lock |
-| Trigger-maintained counters | Upvote, fork and enrollment counts can never drift from rows; reads stay O(1) |
-| `vector(1024)` plus `embedding_model` on every vector table | Safe model migration: queries filter by model, backfills re-embed stale rows |
-| HNSW only on `courses.topic_embedding` and `url_cache.embedding` | Those are the only global ANN searches. Lesson and chunk lookups are always scoped to one course or lesson, where an exact scan of under a few hundred rows is faster and exact |
-| UUIDv7 app keys, Better Auth string keys for auth tables | Time-ordered keys keep B-tree inserts local; auth tables follow the library's ID strategy rather than fighting it |
-| `llm_usage` append-only ledger with a soft `lesson_id` | Cost history survives deletion of forks; feeds budgets and dashboards |
-| `search_cache` in Postgres, not only Valkey | YouTube search costs 100 quota units; losing it to a cache flush is expensive, so it is durable |
+| `CANONICAL` and `FORK` share the `courses` table, with the shape enforced by a CHECK | Forks reuse every course feature (roadmap, study room, exports) without duplicate tables, and the CHECK rules out illegal states such as a canonical course with an owner or a fork with a cache key |
+| `parent_course_id` and `root_course_id`, both `ON DELETE SET NULL` | GitHub-style lineage; deleting a parent leaves forks in place instead of destroying other people's work |
+| Lesson content is a copy of the `url_cache` entry | Notes, quiz and tutor stay consistent with what the learner studied even after the source or cache changes; `url_cache_id` keeps the provenance |
+| Composite foreign keys `(course_id, id)` on modules and lessons | The database, not application code, keeps edges, progress and lessons inside one course |
+| `lesson_progress` references `enrollments` | Progress cannot exist without enrollment, and unenrolling removes it |
+| Partial unique indexes for cache keys and running jobs | Deduplicated generation and "one live canonical course per key" hold under any concurrency, without a distributed lock |
+| Counters maintained by triggers | Upvote, fork and enrollment counts cannot drift from the rows, and reads stay O(1) |
+| `vector(1024)` with an `embedding_model` column on every vector table | Models can be changed safely: queries filter by model and a backfill re-embeds stale rows |
+| HNSW only on `courses.topic_embedding` and `url_cache.embedding` | These are the only global similarity searches. Lesson and chunk lookups are always scoped to one course or lesson, where an exact scan of a few hundred rows is faster and exact |
+| UUIDv7 keys for application tables, Better Auth's string keys for auth tables | Time-ordered keys keep B-tree inserts local; auth tables follow the library's ID scheme |
+| `llm_usage` is append-only, with `lesson_id` as a plain column | Cost history survives deleted forks and feeds budgets and dashboards |
+| `search_cache` lives in Postgres, not only Redis | A YouTube search costs 100 quota units; losing results to a cache flush is expensive |
 
-### Validation performed (Stage 1)
+### Schema validation
 
 - `prisma format` and `prisma validate` pass on Prisma 7.10.1.
 - `prisma migrate deploy` applies both migrations to PGlite (PostgreSQL 17 compiled to WASM) with
-  the pgvector extension, served over the Postgres wire protocol. Docker was not available on the
-  authoring machine; the first Testcontainers run against `pgvector/pgvector:pg17` in Stage 2 should
-  repeat these checks on a full server.
-- A diff of migration history against the schema shows only the two documented `x_` HNSW indexes,
-  which the AGENTS.md CI guard protects.
-- 35 SQL assertions pass against the migrated database, covering: CANONICAL/FORK shape, live cache
-  key uniqueness and re-use after archive, cross-course module and edge rejection, YouTube and https
-  source checks, cycle rejection (single row, inside one bulk statement), self-loops, a diamond DAG
-  being accepted, upvote/fork counters, progress-requires-enrollment, the skip shape, schedule
-  checks, both intake form shapes, in-flight single-flight, embedding provenance, HNSW index use by
-  the semantic lookup, and fork lineage `SET NULL` on parent deletion.
+  pgvector, over the Postgres wire protocol. The integration suite will repeat these checks against a
+  full PostgreSQL 17 server through Testcontainers.
+- Diffing the migration history against the schema shows only the two documented `x_` HNSW
+  indexes, which the CI check in `AGENTS.md` protects.
+- 35 SQL assertions pass against the migrated database. They cover the CANONICAL/FORK shape, cache
+  key uniqueness and reuse after archiving, rejected cross-course modules and edges, YouTube and https
+  source checks, cycle rejection (single row and within one bulk statement), self-loops, an accepted
+  diamond-shaped graph, the upvote and fork counters, progress requiring enrollment, the skip shape,
+  schedule checks, both intake form shapes, deduplicated running jobs, embedding provenance, HNSW
+  index use by the semantic lookup, and fork lineage being cleared when a parent is deleted.
 
 ## 7. Rate limiting
 
-**Algorithm: token bucket in Valkey Lua.** It allows short bursts (a learner opening three lessons)
-while bounding sustained rate, needs one hash per bucket, and is atomic across all web and worker
-replicas. Time comes from the Valkey server clock, so task clock skew does not matter.
+**Algorithm: a token bucket in a Redis Lua script.** It allows short bursts (a learner opening three
+lessons quickly) while capping the sustained rate, needs one hash per bucket, and is atomic across
+every web and worker instance. Time comes from the Redis server clock, so instance clock skew does
+not matter.
 
 ```lua
 -- KEYS[1] bucket key | ARGV: capacity, refill_per_ms, cost
@@ -582,70 +587,189 @@ if ok then return {1, 0} end
 return {0, math.ceil((cost - tokens) / rate)}  -- retry-after ms
 ```
 
-| Limit | Scope | Where enforced | On exhaustion |
+| Limit | Scope | Enforced in | When exhausted |
 | --- | --- | --- | --- |
-| `gen` 3/day | user | Server Action, only when the request resolves to a new generation | Friendly message with reset time; cache hits still work |
-| `artifact` 40/day | user | web before enqueueing notes or quiz | Show "notes are being prepared" for already-queued jobs only |
-| `tutor` 30/day, 5/min | user | tutor Route Handler | 429 with `Retry-After`, UI countdown |
-| `anon` 60/min | IP (from CloudFront `CloudFront-Viewer-Address`) | `proxy.ts` | 429 |
-| Firecrawl 16/min, 4 concurrent | global + per key | BullMQ + `FirecrawlPool` | job waits; Jina fallback |
+| `gen`, 3 a day | user | Server Action, only when a request becomes a new generation | message with the reset time; cache hits still work |
+| `artifact`, 40 a day | user | web app, before queueing notes or a quiz | "notes are being prepared" shown only for jobs already queued |
+| `tutor`, 30 a day and 5 a minute | user | tutor Route Handler | 429 with `Retry-After` and a countdown |
+| `anon`, 60 a minute | IP from `CLIENT_IP_HEADER` and `TRUSTED_PROXY_COUNT` | `proxy.ts` | 429 |
+| Firecrawl, 16 a minute and 4 at once | global and per key | BullMQ and `FirecrawlPool` | job waits; Jina fallback |
 | YouTube quota units | per Pacific-time day | `source-discover` | fallback discovery |
-| LLM spend | per job, per UTC day | `packages/ai` | job fails cleanly / breaker trips |
+| Model spend | per job and per UTC day | `packages/ai` | job fails cleanly or new generations pause |
 
-An optional AWS WAF rate-based rule on `/api/*` adds a coarse edge layer against floods before
-requests reach the tasks.
+An edge rate limit (Cloudflare, or an AWS WAF rate-based rule in the reference setup) can add a
+coarse first layer against floods.
 
 ## 8. Caching layers
 
-| Layer | What | TTL / invalidation |
+| Layer | Holds | Expiry and invalidation |
 | --- | --- | --- |
-| CloudFront | `/_next/static/*` (immutable), public course pages (`s-maxage` from Next) | content-hashed assets forever; pages 5 min with stale-while-revalidate; personalized bits load client-side |
-| Next.js data / ISR cache | RSC payloads for public pages, shared by all tasks through a Valkey cache handler | tag revalidation on publish, fork, upvote |
-| Valkey | sessions (Better Auth secondary storage), token buckets, locks, pub/sub, trending list, normalized-intake cache | per key TTLs; nothing BullMQ needs is evictable |
-| Postgres `courses` | canonical courses = the course cache (exact + semantic) | regeneration archives and replaces |
-| Postgres `lessons` | generate-once notes, quiz, embeddings | permanent; prompt version recorded |
-| Postgres `url_cache` | fetched documents | OK: 30 days; FAILED: exponential backoff via `expires_at`; transcripts: permanent |
+| CDN or platform edge | `/_next/static/*` (immutable) and public course pages (`s-maxage` from Next.js) | hashed assets forever; pages 5 minutes with stale-while-revalidate; personal details load client-side |
+| Next.js data cache | Server Component payloads for public pages; shared through a Redis cache handler when self-hosted on several instances, the platform cache on Vercel | tag revalidation on publish, fork and upvote |
+| Redis | sessions (Better Auth secondary storage), token buckets, locks, pub/sub, the trending list, normalized intake results | per-key TTLs; nothing BullMQ needs can be evicted |
+| Postgres `courses` | canonical courses, which are the course cache (exact and semantic) | regeneration archives and replaces |
+| Postgres `lessons` | generate-once notes, quizzes and embeddings | permanent; prompt version recorded |
+| Postgres `url_cache` | fetched documents | OK: 30 days; FAILED: exponential backoff through `expires_at`; transcripts: permanent |
 | Postgres `search_cache` | provider search results | 7 days |
 
 ## 9. Failure modes
 
 | Failure | Effect | Mitigation |
 | --- | --- | --- |
-| Valkey primary fails | ~seconds of queue and rate-limit unavailability | Multi-AZ replica with automatic failover; ioredis reconnect; rate limits fail **closed** for generation and tutor, open for reads |
-| RDS failover (Multi-AZ, prod) | 1 to 2 min of write errors | Prisma reconnect; jobs retry with backoff; web returns 503 with retry for mutations |
-| Fargate Spot reclaim | worker gets SIGTERM, 2 min notice | `worker.close()` drains; BullMQ stalled-job detection re-queues anything unfinished; processors are idempotent; on-demand base task keeps the queue moving |
-| All Firecrawl keys exhausted | web articles slow down | Jina fallback; then YouTube and GitHub-only courses; alarm |
-| YouTube quota spent | no new video search today | `search_cache` hits; Firecrawl `site:youtube.com` search + `videos.list` (1 unit); quota resets midnight Pacific |
-| Transcript blocked | weaker notes and tutor for that video | `METADATA_ONLY` flag shown in UI; optional egress proxy |
-| LLM provider outage | new generations and tutor stall | retries with backoff; cache hits, roadmap, existing notes and quizzes unaffected; switch `LLM_PROVIDER` via env (BYOK) |
-| Budget breaker trips | no new spend | misses queue with a "high demand" notice; alarm at 80% |
-| Poison job | repeated failure | 5 attempts, then failed set, `generation_jobs.FAILED`, `gen` token refunded, alarm on failed-rate |
-| Job and DB state diverge | request stuck in theater | `maintenance` reaper fails RUNNING jobs older than 15 min whose BullMQ job is gone; SSE emits `failed` |
-| Bad deploy | errors on new version | blue/green test traffic + bake time + alarm-based rollback; worker rolling deploy with circuit breaker |
+| Redis unavailable or failing over | seconds without queues or rate limits | a replica with automatic failover where the host offers it; ioredis reconnects; rate limits fail **closed** for generation and the tutor and open for reads |
+| Database failover | a minute or two of write errors | Prisma reconnects; jobs retry with backoff; mutations return 503 with a retry hint |
+| Worker preempted or restarted (Spot reclaim, platform redeploy) | `SIGTERM` with a grace period | `worker.close()` drains; BullMQ re-queues stalled jobs; processors are idempotent; keep at least one non-preemptible worker |
+| Every Firecrawl key exhausted | articles slow down | Jina fallback, then courses from YouTube and GitHub only; alert |
+| YouTube quota spent | no new video searches today | `search_cache`; Firecrawl `site:youtube.com` search plus `videos.list` (1 unit); quota resets at midnight Pacific time |
+| Transcript blocked | weaker notes and tutor for that video | `METADATA_ONLY` shown in the UI; optional outbound proxy |
+| Model provider outage | new generations and the tutor stall | retries with backoff; cache hits, roadmaps and existing notes and quizzes still work; switch `LLM_PROVIDER` |
+| Daily budget reached | no new spend | misses wait behind a "high demand" notice; alert at 80% |
+| Job keeps failing | repeated errors | 5 attempts, then the failed set, `generation_jobs` marked FAILED, `gen` token refunded, alert on failure rate |
+| Job and database disagree | request stuck on the progress screen | a `maintenance` job fails RUNNING jobs older than 15 minutes whose BullMQ job is gone, and SSE sends `failed` |
+| Bad deploy | errors from the new version | health-checked rollout, blue/green with alarms where the platform supports it, one-command rollback to the previous image |
 
 ## 10. Security model
 
-- **Trust boundaries.** Browser to web (Zod-parsed input, session, CSRF protections from Better
-  Auth and Server Action origin checks); worker to the internet (SSRF guard, size and time limits);
-  LLM output to the DB (Zod schemas, URL rejection); third-party content to the browser
-  (`rehype-sanitize`, link allowlist, strict CSP).
-- **Prompt injection.** Source content is wrapped and labeled as data. The tutor and the
-  generators have no tools and no write access beyond their structured output, so an injected
-  instruction can at most change text, and that text is still link-filtered and length-capped.
-- **Secrets.** Secrets Manager, injected per task; separate execution and task roles; no secrets in
-  images, job payloads, logs or the database. Firecrawl keys appear only as 8-char fingerprints.
-- **Network.** ALB reachable only from CloudFront's origin-facing prefix list and only with the
-  `X-Origin-Verify` header; tasks, RDS and Valkey in private subnets; TLS to RDS (`rds.force_ssl`
-  defaults to on for PostgreSQL 15+) and to Valkey (in-transit encryption).
-- **Data.** Encrypted at rest (RDS, ElastiCache, ECR). Account deletion cascades through user-owned
-  rows; canonical content is not personal data.
-- **Content responsibility.** Attribution and "Open Original Source" on every lesson, `robots.txt`
-  respected for direct fetches, and a takedown path: setting a `url_cache` row to `BLOCKED` excludes
-  it from future courses, and a maintenance job swaps affected lessons.
+- **Trust boundaries.** Browser to web app: Zod-parsed input, session checks, CSRF protection from
+  Better Auth and Server Action origin checks. Worker to the internet: SSRF guard, size and time
+  limits. Model output to the database: Zod schemas and URL rejection. Third-party content to the
+  browser: `rehype-sanitize`, the link filter and a strict CSP.
+- **Prompt injection.** Source content is wrapped and labeled as data. The tutor and the generators
+  have no tools and can write only their structured output, so an injected instruction can at most
+  change text, which is still link-filtered and length-capped.
+- **Secrets** come from the platform's secret store as environment variables. Workload identity
+  (such as IAM task roles) is preferred over static cloud keys. No secrets in images, job payloads,
+  logs or the database; Firecrawl keys appear only as 8-character fingerprints.
+- **Network.** Only the web app is publicly reachable. The worker, database and Redis accept
+  connections only from the app, over TLS when they cross a network boundary. With a CDN in front,
+  the origin accepts only CDN traffic ([section 12](#12-production-architecture-aws-reference) shows
+  this on AWS).
+- **Client IPs** for rate limiting are read only from the header the platform's edge sets
+  (`CLIENT_IP_HEADER`), counting `TRUSTED_PROXY_COUNT` hops from the right for `X-Forwarded-For`.
+- **Data.** Encrypted at rest where the host supports it. Deleting an account cascades through the
+  rows it owns; canonical content is not personal data.
+- **Content responsibility.** Every lesson shows attribution and "Open Original Source",
+  `robots.txt` is respected for direct fetches, and takedowns work by setting a `url_cache` row to
+  `BLOCKED`, which excludes it from future courses while a maintenance job replaces it in existing
+  ones.
 
-## 11. AWS deployment blueprint (CLI)
+## 11. Deployment
 
-### 11.1 Topology
+Myllabus is two stateless containers, one release command and two backing services. Anything that
+provides those can run it.
+
+### 11.1 What every deployment needs
+
+**Processes**
+
+| Process | Built from | Command | Listens on | Health check | Scaling |
+| --- | --- | --- | --- | --- | --- |
+| `web` | `apps/web/Dockerfile` (or Vercel's Next.js build) | `node apps/web/server.js` | `PORT` (default 3000), `HOSTNAME=0.0.0.0` | `GET /api/health` (liveness), `GET /api/ready` (database and Redis) | horizontal, stateless |
+| `worker` | `apps/worker/Dockerfile` | `node apps/worker/dist/main.js` | nothing | process liveness; queue metrics over OTLP | horizontal; `ingest-web` throughput is capped by the Firecrawl limits, not by worker count |
+| `migrate` | the worker image | `pnpm db:migrate:deploy` | nothing | exit code 0 | runs once per release, before the new version starts |
+
+`/api/health` deliberately does not touch the database. If the database fails over, a health check
+that depends on it would mark every instance unhealthy at once and the platform would drain the whole
+fleet. `/api/ready` is for dashboards and smoke tests.
+
+On shutdown, both processes stop accepting work on `SIGTERM` and exit within the platform's grace
+period: allow 30 seconds for `web` and 120 seconds for `worker` where the platform lets you set it.
+
+**Backing services**
+
+| Service | Requirement | Examples |
+| --- | --- | --- |
+| PostgreSQL | version 17 with pgvector 0.8+; the migration role can run `CREATE EXTENSION vector`; a direct (unpooled) URL for migrations | `pgvector/pgvector:pg17` in Docker, AWS RDS, Neon, Render Postgres, Crunchy Bridge, a pgvector Postgres template on Railway |
+| Redis-compatible server | Valkey 8 or Redis 7.2+, `maxmemory-policy noeviction`, long-lived connections | `valkey/valkey:8` in Docker, ElastiCache for Valkey, Render Key Value, Railway Redis, a Valkey app on Fly.io |
+| Model provider | one of the `LLM_PROVIDER` options and a 1024-dimension embedding model | OpenAI, Anthropic + an embedding provider, Gemini, Bedrock, Ollama or vLLM |
+| Email | SMTP, or SES | any SMTP provider |
+| Outbound HTTPS | the worker reaches YouTube, Firecrawl, Jina, GitHub and the model provider | |
+
+Configuration is entirely environment variables; [`.env.example`](.env.example) lists them all. The
+required ones are `DATABASE_URL`, `REDIS_URL`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL` and `APP_URL`,
+plus the keys for whichever providers are enabled.
+
+### 11.2 Release procedure
+
+The same order applies on every platform:
+
+1. **Build** both images and tag them with the commit SHA.
+2. **Migrate.** Run `migrate` with the direct database URL. Migrations are expand-only, so the
+   version still running keeps working. Stop if it exits non-zero.
+3. **Deploy the worker**, then **the web app**, where the platform lets you order them. Job payload
+   schemas only gain optional fields and consumers ignore unknown ones, so either order is safe;
+   worker first simply means new job types have a consumer before anything enqueues them.
+4. Let the platform's health checks gate traffic to the new web instances (rolling or blue/green).
+5. **Contract** (drop or rename columns) in a later release, once nothing reads the old shape.
+
+**Rollback:** redeploy the previous image tag. Database changes are not rolled back; because they are
+expand-only, the previous version runs on them, and fixes go forward.
+
+### 11.3 Platform guide
+
+| Platform | web | worker | Postgres + pgvector | Redis | Migrations | Deploys without downtime |
+| --- | --- | --- | --- | --- | --- | --- |
+| Docker Compose (one host) | `web` service behind a reverse proxy (Caddy) | `worker` service | `pgvector/pgvector:pg17` with a volume | `valkey/valkey:8 --maxmemory-policy noeviction` | `docker compose run --rm migrate` | not on a single host; containers restart briefly on update |
+| Railway | service built from `apps/web/Dockerfile` | second service from `apps/worker/Dockerfile`, no public domain | Railway Postgres with pgvector | Railway Redis, eviction policy set to `noeviction` | pre-deploy command on the web service | health-checked deploys (`healthcheckPath: /api/health`) |
+| Render | web service (Docker) | background worker service | Render Postgres (pgvector supported) | Render Key Value with `noeviction` | pre-deploy command | health-checked deploys |
+| Fly.io | `web` process group | `worker` process group in the same app | Fly Managed Postgres or an external host | a Valkey app or an external Redis | `[deploy] release_command` | `strategy = "bluegreen"` or rolling; `kill_timeout = 120` for the worker |
+| Vercel | native Next.js build | not supported; run the worker on any container host in this table | external, with a pooled URL for the app and a direct URL for migrations | external, over TLS | run from CI before promoting the deployment | built in (immutable deployments, instant rollback) |
+| AWS (reference) | ECS Fargate behind an ALB and CloudFront | ECS Fargate with Spot | RDS for PostgreSQL | ElastiCache for Valkey | one-off ECS task | ECS native blue/green; see [section 12](#12-production-architecture-aws-reference) |
+
+Platform notes:
+
+- **Client IP header.** Set `CLIENT_IP_HEADER` to what the edge provides: `fly-client-ip` on
+  Fly.io, `x-forwarded-for` on Render, Railway and Vercel, `cf-connecting-ip` behind Cloudflare.
+  For `x-forwarded-for`, set `TRUSTED_PROXY_COUNT` to the number of proxies you control in front
+  of the app.
+- **Vercel.** Functions have a maximum duration (300 seconds by default). SSE connections are
+  closed at that point and EventSource reconnects on its own; tutor replies (600 output tokens at
+  most) finish well within it. The web app only enqueues jobs and subscribes to progress, so it
+  needs no long-running consumer. Use the platform cache, not the Redis cache handler.
+- **Connection pooling.** Serverless or heavily scaled web tiers should connect through a pooler.
+  Prisma's `pg` driver adapter works with transaction pooling. Migrations always use the direct URL.
+- **Spot and preemptible capacity** suits the worker (idempotent jobs, stalled-job recovery) as
+  long as one non-preemptible instance keeps the queues moving.
+
+### 11.4 Docker Compose on one host
+
+`deploy/compose/compose.prod.yml` runs `caddy` (TLS and reverse proxy), `web`, `worker`, `postgres`
+and `valkey`, plus a `migrate` service behind a profile. It is the simplest self-hosted setup and
+suits small installs.
+
+```bash
+cp .env.example .env          # fill in secrets and provider keys
+docker compose -f deploy/compose/compose.prod.yml --profile release run --rm migrate
+docker compose -f deploy/compose/compose.prod.yml up -d
+```
+
+Back up with a scheduled `pg_dump` to off-host storage. For updates without downtime, use one of
+the platforms above.
+
+## 12. Production Architecture (AWS Reference)
+
+This is the setup we recommend for production. Each AWS service fills one generic layer from
+[section 11.1](#111-what-every-deployment-needs), so any single layer can be swapped (for example
+Neon for RDS, or Grafana Cloud for CloudWatch) by changing environment variables, not code.
+
+### 12.1 Service mapping
+
+| Layer | Requirement | AWS reference |
+| --- | --- | --- |
+| Edge | TLS, caching of static assets and public pages, origin protection | CloudFront with an ACM certificate; origin locked by the CloudFront prefix list and a secret header; optional AWS WAF |
+| Load balancing | health-checked HTTP routing | Application Load Balancer with blue/green listener rules |
+| Web | stateless container | ECS Fargate, ARM64 |
+| Worker | long-running container with a 120 s shutdown grace | ECS Fargate: one on-demand task plus Fargate Spot for scale-out |
+| Migrations | one-off command | `aws ecs run-task` |
+| Database | PostgreSQL 17 + pgvector | RDS for PostgreSQL (Multi-AZ in production) |
+| Redis | `noeviction`, replicated | ElastiCache for Valkey with a custom parameter group |
+| Secrets | injected as environment variables | Secrets Manager, referenced by ECS `secrets` |
+| Model provider | `LLM_PROVIDER` | Amazon Bedrock through the task role |
+| Email | SMTP or SES | Amazon SES through the task role |
+| Logs, metrics, traces | stdout and OTLP | CloudWatch Logs; ADOT collector to CloudWatch metrics and X-Ray |
+| DNS | | Route 53 |
+
+### 12.2 Topology
 
 ```mermaid
 flowchart TB
@@ -674,15 +798,16 @@ flowchart TB
   blue & wk --> bedrock[Bedrock]
 ```
 
-### 11.2 Conventions and prerequisites
+The rest of this section provisions that topology with the AWS CLI.
 
-- Run in Bash (AWS CloudShell, WSL or Git Bash). Requires AWS CLI v2, Docker with `buildx`, `jq`,
-  `envsubst`.
-- Authenticate first (`aws login` or an SSO profile). Every resource is tagged `app=myllabus`.
-- The commands use `us-east-1`, which lets one ACM certificate serve both CloudFront and the ALB. In
+### 12.3 Prerequisites
+
+- Bash (AWS CloudShell, WSL or Git Bash), AWS CLI v2, Docker with `buildx`, `jq` and `envsubst`.
+- Sign in first (`aws login` or an SSO profile). Every resource is tagged `app=myllabus`.
+- The commands use `us-east-1`, so one ACM certificate serves both CloudFront and the ALB. In
   another region, request a second certificate in that region for the ALB.
-- JSON templates referenced below (`infra/aws/...`) are created in Stage 2; their required fields are
-  shown inline here.
+- The JSON templates referenced below live in `deploy/aws/` and arrive with the application
+  scaffolding; their required fields are shown inline.
 
 ```bash
 set -euo pipefail
@@ -693,7 +818,7 @@ export GIT_SHA=$(git rev-parse --short=12 HEAD)
 TAGS="Key=app,Value=$APP"
 ```
 
-### 11.3 Network
+### 12.4 Network
 
 ```bash
 VPC_ID=$(aws ec2 create-vpc --cidr-block 10.20.0.0/16 \
@@ -715,7 +840,7 @@ PUB_RT=$(aws ec2 create-route-table --vpc-id "$VPC_ID" --query RouteTable.RouteT
 aws ec2 create-route --route-table-id "$PUB_RT" --destination-cidr-block 0.0.0.0/0 --gateway-id "$IGW"
 for s in "$PUB_A" "$PUB_B"; do aws ec2 associate-route-table --route-table-id "$PUB_RT" --subnet-id "$s"; done
 
-# One NAT gateway (cost-optimized). Use one per AZ for production-grade egress HA.
+# One NAT gateway keeps costs down. Use one per AZ for highly available egress.
 EIP=$(aws ec2 allocate-address --domain vpc --query AllocationId --output text)
 NAT=$(aws ec2 create-nat-gateway --subnet-id "$PUB_A" --allocation-id "$EIP" \
   --query NatGateway.NatGatewayId --output text)
@@ -724,12 +849,12 @@ PRIV_RT=$(aws ec2 create-route-table --vpc-id "$VPC_ID" --query RouteTable.Route
 aws ec2 create-route --route-table-id "$PRIV_RT" --destination-cidr-block 0.0.0.0/0 --nat-gateway-id "$NAT"
 for s in "$PRIV_A" "$PRIV_B"; do aws ec2 associate-route-table --route-table-id "$PRIV_RT" --subnet-id "$s"; done
 
-# Free S3 gateway endpoint: ECR image layers are pulled from S3 without NAT data charges.
+# Free S3 gateway endpoint: ECR image layers come from S3 without NAT data charges.
 aws ec2 create-vpc-endpoint --vpc-id "$VPC_ID" --vpc-endpoint-type Gateway \
   --service-name "com.amazonaws.$AWS_REGION.s3" --route-table-ids "$PRIV_RT"
 ```
 
-### 11.4 Security groups
+**Security groups**
 
 ```bash
 sg() { aws ec2 create-security-group --vpc-id "$VPC_ID" --group-name "$APP-$1" \
@@ -752,10 +877,10 @@ for src in "$WEB_SG" "$WORKER_SG"; do
 done
 ```
 
-The CloudFront prefix list counts as roughly 55 rules against the security group rule quota, so
-keep the ALB group dedicated to this one rule.
+The CloudFront prefix list counts as roughly 55 rules against the security group rule quota, so the
+ALB group holds only this rule.
 
-### 11.5 RDS PostgreSQL 17
+### 12.5 Database: RDS for PostgreSQL 17
 
 ```bash
 aws rds create-db-subnet-group --db-subnet-group-name "$APP" \
@@ -780,15 +905,16 @@ DB_HOST=$(aws rds describe-db-instances --db-instance-identifier "$APP-db" \
   --query 'DBInstances[0].Endpoint.Address' --output text)
 ```
 
-pgvector needs no setup here: the init migration runs `CREATE EXTENSION IF NOT EXISTS vector`, which
-the RDS master user is allowed to do.
+pgvector needs no extra setup: the first migration runs `CREATE EXTENSION IF NOT EXISTS vector`,
+which the RDS master user may do. TLS is enforced by default (`rds.force_ssl` is on for PostgreSQL
+15 and later).
 
-### 11.6 ElastiCache for Valkey (BullMQ-safe)
+### 12.6 Redis: ElastiCache for Valkey
 
 ```bash
 aws elasticache describe-cache-engine-versions --engine valkey \
   --query 'CacheEngineVersions[].[EngineVersion,CacheParameterGroupFamily]' --output table
-VALKEY_VERSION=8.0   # pick the newest 8.x from the table above; family below must match
+VALKEY_VERSION=8.0   # pick the newest 8.x from the table above; the family below must match
 
 aws elasticache create-cache-subnet-group --cache-subnet-group-name "$APP" \
   --cache-subnet-group-description "$APP private" --subnet-ids "$PRIV_A" "$PRIV_B"
@@ -809,10 +935,10 @@ REDIS_HOST=$(aws elasticache describe-replication-groups --replication-group-id 
   --query 'ReplicationGroups[0].NodeGroups[0].PrimaryEndpoint.Address' --output text)
 ```
 
-The default parameter group uses `volatile-lru`, which would let Valkey silently evict queue keys
-under memory pressure. That is why a custom group is mandatory.
+The default parameter group uses `volatile-lru`, which lets the server evict queue keys under
+memory pressure. That is why the custom group is required.
 
-### 11.7 Secrets
+### 12.7 Secrets
 
 ```bash
 ORIGIN_SECRET=$(aws secretsmanager get-random-password --password-length 48 --exclude-punctuation \
@@ -820,7 +946,7 @@ ORIGIN_SECRET=$(aws secretsmanager get-random-password --password-length 48 --ex
 TEST_SECRET=$(aws secretsmanager get-random-password --password-length 32 --exclude-punctuation \
   --query RandomPassword --output text)
 
-# Values for BYOK keys are read from the operator's shell; nothing is written to disk.
+# Provider keys are read from the operator's shell; nothing is written to disk.
 SECRET_ARN=$(jq -n \
   --arg db "postgresql://myllabus:$DB_PASSWORD@$DB_HOST:5432/myllabus?sslmode=require" \
   --arg redis "rediss://$REDIS_HOST:6379" \
@@ -835,11 +961,11 @@ SECRET_ARN=$(jq -n \
       --query ARN --output text)
 ```
 
-Task definitions reference individual JSON keys, e.g.
-`"valueFrom": "${SECRET_ARN}:DATABASE_URL::"`. Rotating a key is `put-secret-value` followed by a
-deployment (tasks read secrets at start).
+Task definitions reference single JSON keys, for example
+`"valueFrom": "${SECRET_ARN}:DATABASE_URL::"`. To rotate a key, run `put-secret-value` and then
+deploy; tasks read secrets when they start.
 
-### 11.8 ECR and images
+### 12.8 Container registry and images
 
 ```bash
 for r in web worker; do
@@ -853,10 +979,10 @@ docker buildx build --platform linux/arm64 -f apps/web/Dockerfile    -t "$REGIST
 docker buildx build --platform linux/arm64 -f apps/worker/Dockerfile -t "$REGISTRY/$APP/worker:$GIT_SHA" --push .
 ```
 
-Images are ARM64 (Graviton Fargate is about 20% cheaper per vCPU-hour). The worker image also
-carries the Prisma CLI and `prisma/migrations`, so the migrate task reuses it.
+The reference setup uses ARM64 images because Graviton Fargate costs about 20% less per vCPU-hour.
+The worker image also contains the Prisma CLI and `prisma/migrations`, so the migrate task reuses it.
 
-### 11.9 IAM
+### 12.9 IAM
 
 ```bash
 trust() { cat <<EOF
@@ -872,23 +998,26 @@ aws iam put-role-policy --role-name "$APP-exec" --policy-name read-app-secret --
 
 aws iam create-role --role-name "$APP-web-task"    --assume-role-policy-document "$(trust ecs-tasks.amazonaws.com)"
 aws iam create-role --role-name "$APP-worker-task" --assume-role-policy-document "$(trust ecs-tasks.amazonaws.com)"
-# infra/aws/iam/web-task.json:    bedrock:InvokeModel + InvokeModelWithResponseStream on the configured
-#                                 model / inference-profile ARNs; ses:SendEmail on the domain identity;
-#                                 cloudwatch:PutMetricData with Condition cloudwatch:namespace = Myllabus/*
-# infra/aws/iam/worker-task.json: the same Bedrock actions + PutMetricData
-aws iam put-role-policy --role-name "$APP-web-task"    --policy-name app --policy-document file://infra/aws/iam/web-task.json
-aws iam put-role-policy --role-name "$APP-worker-task" --policy-name app --policy-document file://infra/aws/iam/worker-task.json
+# deploy/aws/iam/web-task.json:    bedrock:InvokeModel and InvokeModelWithResponseStream on the
+#                                  configured model and inference-profile ARNs; ses:SendEmail on the
+#                                  domain identity; cloudwatch:PutMetricData with the condition
+#                                  cloudwatch:namespace = Myllabus/*
+# deploy/aws/iam/worker-task.json: the same Bedrock actions and PutMetricData
+aws iam put-role-policy --role-name "$APP-web-task"    --policy-name app --policy-document file://deploy/aws/iam/web-task.json
+aws iam put-role-policy --role-name "$APP-worker-task" --policy-name app --policy-document file://deploy/aws/iam/worker-task.json
 
-# ECS infrastructure role: lets ECS shift ALB listener-rule weights during blue/green.
+# ECS infrastructure role: lets ECS move ALB listener-rule weights during blue/green deploys.
 aws iam create-role --role-name "$APP-ecs-infra" --assume-role-policy-document "$(trust ecs.amazonaws.com)"
 aws iam attach-role-policy --role-name "$APP-ecs-infra" \
   --policy-arn arn:aws:iam::aws:policy/AmazonECSInfrastructureRolePolicyForLoadBalancers
 ```
 
-Bedrock models that are only offered through cross-region inference profiles need `InvokeModel` on
-the profile ARN and on the foundation-model ARN in each region the profile routes to.
+Bedrock models offered only through cross-region inference profiles need `InvokeModel` on the
+profile ARN and on the foundation-model ARN in every region the profile routes to. The Bedrock
+provider in `packages/ai` uses the AWS SDK's default credential chain, so the task role works without
+static keys.
 
-### 11.10 TLS, ALB and blue/green listener rules
+### 12.10 TLS, load balancer and listener rules
 
 ```bash
 CERT_ARN=$(aws acm request-certificate --region us-east-1 --domain-name "$DOMAIN" \
@@ -928,11 +1057,11 @@ TEST_RULE=$(aws elbv2 create-rule --listener-arn "$LISTENER_ARN" --priority 10 -
   --query 'Rules[0].RuleArn' --output text)
 ```
 
-The listener's default action is a 403, so anything that bypasses CloudFront or lacks the origin
-header is rejected at the ALB. The test rule lets smoke tests reach the green revision before any
+The listener's default action returns 403, so anything that skips CloudFront or lacks the origin
+header is rejected at the ALB. The test rule lets smoke tests reach the green revision before
 production traffic moves.
 
-### 11.11 ECS cluster, task definitions and services
+### 12.11 ECS cluster, tasks and services
 
 ```bash
 aws ecs create-cluster --cluster-name "$APP" --capacity-providers FARGATE FARGATE_SPOT \
@@ -944,7 +1073,8 @@ for g in web worker migrate; do
 done
 ```
 
-`infra/aws/ecs/web.taskdef.json` (rendered with `envsubst`):
+`deploy/aws/ecs/web.taskdef.json`, rendered with `envsubst`. The environment block is where the
+reference setup chooses its providers; every other platform sets the same variables its own way.
 
 ```json
 {
@@ -966,7 +1096,13 @@ done
         { "name": "NODE_ENV", "value": "production" },
         { "name": "APP_URL", "value": "https://${DOMAIN}" },
         { "name": "BETTER_AUTH_URL", "value": "https://${DOMAIN}" },
+        { "name": "AWS_REGION", "value": "${AWS_REGION}" },
         { "name": "LLM_PROVIDER", "value": "bedrock" },
+        { "name": "EMBEDDING_PROVIDER", "value": "bedrock" },
+        { "name": "EMBEDDING_MODEL", "value": "amazon.titan-embed-text-v2:0" },
+        { "name": "EMAIL_TRANSPORT", "value": "ses" },
+        { "name": "CLIENT_IP_HEADER", "value": "x-forwarded-for" },
+        { "name": "TRUSTED_PROXY_COUNT", "value": "2" },
         { "name": "THEATER_MIN_MS", "value": "15000" }
       ],
       "secrets": [
@@ -988,26 +1124,25 @@ done
 }
 ```
 
-The worker task definition is the same shape with `cpu 1024 / memory 2048`, no port mappings,
-`"stopTimeout": 120`, the worker task role and all ingestion secrets. The migrate task definition
-uses the worker image with `"command": ["node_modules/.bin/prisma", "migrate", "deploy"]`.
-
-`/api/health` is liveness only (process up). It deliberately does not check the database: if RDS
-fails over, a DB-checking health probe would mark every task unhealthy and the ALB would drain the
-whole fleet. `/api/ready` checks DB and Valkey for dashboards and smoke tests.
+`TRUSTED_PROXY_COUNT` is 2 because CloudFront and then the ALB each append to `X-Forwarded-For`.
+The worker task definition has the same shape with `cpu 1024 / memory 2048`, no port mappings,
+`"stopTimeout": 120`, the worker task role and all the ingestion secrets. The migrate task
+definition uses the worker image with `"command": ["pnpm", "db:migrate:deploy"]`.
 
 ```bash
 render() { envsubst < "$1"; }
-WEB_TD=$(aws ecs register-task-definition --cli-input-json "$(render infra/aws/ecs/web.taskdef.json)" \
+WEB_TD=$(aws ecs register-task-definition --cli-input-json "$(render deploy/aws/ecs/web.taskdef.json)" \
   --query taskDefinition.taskDefinitionArn --output text)
-WORKER_TD=$(aws ecs register-task-definition --cli-input-json "$(render infra/aws/ecs/worker.taskdef.json)" \
+WORKER_TD=$(aws ecs register-task-definition --cli-input-json "$(render deploy/aws/ecs/worker.taskdef.json)" \
   --query taskDefinition.taskDefinitionArn --output text)
-MIGRATE_TD=$(aws ecs register-task-definition --cli-input-json "$(render infra/aws/ecs/migrate.taskdef.json)" \
+MIGRATE_TD=$(aws ecs register-task-definition --cli-input-json "$(render deploy/aws/ecs/migrate.taskdef.json)" \
   --query taskDefinition.taskDefinitionArn --output text)
 NETCFG="awsvpcConfiguration={subnets=[$PRIV_A,$PRIV_B],securityGroups=[$WORKER_SG],assignPublicIp=DISABLED}"
 ```
 
-Web service with native blue/green, `infra/aws/ecs/web.service.json`:
+The web service uses ECS native blue/green deployments, which ECS has supported without CodeDeploy
+since July 2025 ([AWS blog](https://aws.amazon.com/blogs/aws/accelerate-safe-software-releases-with-new-built-in-blue-green-deployments-in-amazon-ecs/)).
+`deploy/aws/ecs/web.service.json`:
 
 ```json
 {
@@ -1044,12 +1179,12 @@ Web service with native blue/green, `infra/aws/ecs/web.service.json`:
 }
 ```
 
-Optionally add a `lifecycleHooks` entry (`targetType: AWS_LAMBDA`, stage `POST_TEST_TRAFFIC_SHIFT`)
-pointing at a smoke-test Lambda that calls the green revision through the test header and fails the
-hook (rolling back) on error.
+Optionally, add a `lifecycleHooks` entry (`targetType: AWS_LAMBDA`, stage `POST_TEST_TRAFFIC_SHIFT`)
+pointing at a smoke-test Lambda that calls the green revision with the test header and fails the
+hook, which rolls back, on error.
 
 ```bash
-aws ecs create-service --cli-input-json "$(render infra/aws/ecs/web.service.json)"
+aws ecs create-service --cli-input-json "$(render deploy/aws/ecs/web.service.json)"
 
 aws ecs create-service --cluster "$APP" --service-name "$APP-worker" --task-definition "$WORKER_TD" \
   --desired-count 1 \
@@ -1059,10 +1194,10 @@ aws ecs create-service --cluster "$APP" --service-name "$APP-worker" --task-defi
   --propagate-tags SERVICE
 ```
 
-The worker always keeps one on-demand task (`base=1`) so Spot reclaims never stop the queue;
-scale-out tasks are 80% Spot.
+The worker always keeps one on-demand task (`base=1`), so Spot reclaims never stop the queues;
+80% of scale-out tasks run on Spot.
 
-**Autoscaling.**
+**Autoscaling**
 
 ```bash
 aws application-autoscaling register-scalable-target --service-namespace ecs \
@@ -1082,13 +1217,14 @@ aws application-autoscaling put-scaling-policy --service-namespace ecs \
   '{"TargetValue":20,"CustomizedMetricSpecification":{"MetricName":"BacklogPerTask","Namespace":"Myllabus/Queue","Statistic":"Average"},"ScaleInCooldown":300,"ScaleOutCooldown":60}'
 ```
 
-`BacklogPerTask` is published every 30 s by one elected worker (Valkey lock): waiting jobs in
-CPU/LLM-bound queues divided by live workers (counted from Valkey heartbeats). `ingest-web` is
-excluded because its throughput is capped by the Firecrawl limits, not by worker count.
+`BacklogPerTask` is an OpenTelemetry gauge that one elected worker (holding a Redis lock) records
+every 30 seconds: waiting jobs in the CPU- and model-bound queues divided by live workers (counted
+from Redis heartbeats). The ADOT collector exports it to CloudWatch. `ingest-web` is left out
+because the Firecrawl limits, not worker count, cap its throughput.
 
-### 11.12 CloudFront and DNS
+### 12.12 CDN and DNS
 
-Managed policy IDs are looked up by name rather than hardcoded:
+Managed policy IDs are looked up by name instead of hardcoded:
 
 ```bash
 cpol() { aws cloudfront list-cache-policies --type managed \
@@ -1101,27 +1237,27 @@ ORP_ALL=$(aws cloudfront list-origin-request-policies --type managed \
   --output text)
 
 DIST_ID=$(aws cloudfront create-distribution --distribution-config \
-  "$(render infra/aws/cloudfront/distribution.json)" --query Distribution.Id --output text)
+  "$(render deploy/aws/cloudfront/distribution.json)" --query Distribution.Id --output text)
 ```
 
-`distribution.json` essentials: one custom origin `origin.${DOMAIN}` (`https-only`, TLS 1.2,
-`OriginReadTimeout` 60, custom header `X-Origin-Verify: ${ORIGIN_SECRET}`); default behavior
-`CP_DISABLED` + `ORP_ALL`, all methods, `redirect-to-https`; `/_next/static/*` with `CP_OPTIMIZED`;
-`/c/*` (public course pages) with `CP_ORIGIN`; `Aliases: [${DOMAIN}]`; ACM `CERT_ARN`, `sni-only`,
-`TLSv1.2_2021`; `HttpVersion: http2and3`; `PriceClass_100`.
+`distribution.json` needs: one custom origin `origin.${DOMAIN}` (`https-only`, TLS 1.2,
+`OriginReadTimeout` 60, custom header `X-Origin-Verify: ${ORIGIN_SECRET}`); a default behavior with
+`CP_DISABLED` and `ORP_ALL`, all methods and `redirect-to-https`; `/_next/static/*` with
+`CP_OPTIMIZED`; `/c/*` (public course pages) with `CP_ORIGIN`; `Aliases: [${DOMAIN}]`; the ACM
+certificate with `sni-only` and `TLSv1.2_2021`; `HttpVersion: http2and3`; and `PriceClass_100`.
 
-The host header is not forwarded, so the ALB sees `origin.${DOMAIN}` and the app builds absolute
-URLs from `APP_URL`. Streams stay under the 60 s origin read timeout because the app sends a
-heartbeat every 15 s.
+The viewer's `Host` header is not forwarded, so the ALB sees `origin.${DOMAIN}` and the app builds
+absolute URLs from `APP_URL`. Streams stay under the 60-second origin read timeout thanks to the
+15-second heartbeat.
 
-DNS (Route 53 alias records): `${DOMAIN}` to the distribution (CloudFront's fixed alias hosted zone
-`Z2FDTNDATAQYW2`) and `origin.${DOMAIN}` to the ALB (its `CanonicalHostedZoneId` from
-`describe-load-balancers`), via `aws route53 change-resource-record-sets`.
+DNS uses Route 53 alias records: `${DOMAIN}` points at the distribution (CloudFront's alias hosted
+zone `Z2FDTNDATAQYW2`) and `origin.${DOMAIN}` at the ALB (its `CanonicalHostedZoneId` from
+`describe-load-balancers`), both through `aws route53 change-resource-record-sets`.
 
-Email: `aws sesv2 create-email-identity --email-identity "$DOMAIN"`, publish the three DKIM CNAMEs,
-and request SES production access before launch.
+For email, run `aws sesv2 create-email-identity --email-identity "$DOMAIN"`, publish the three DKIM
+CNAMEs, and request SES production access before launch.
 
-### 11.13 Alarms and budget
+### 12.13 Alarms and budget
 
 ```bash
 ALB_DIM=${ALB_ARN#*:loadbalancer/}
@@ -1133,134 +1269,147 @@ aws cloudwatch put-metric-alarm --alarm-name myllabus-web-latency --namespace AW
   --metric-name TargetResponseTime --dimensions Name=LoadBalancer,Value="$ALB_DIM" \
   --extended-statistic p95 --period 60 --evaluation-periods 5 --threshold 2 \
   --comparison-operator GreaterThanThreshold --treat-missing-data notBreaching
-# Also: Valkey DatabaseMemoryUsagePercentage > 70, RDS CPU > 80 / FreeStorageSpace,
-# Myllabus/Cost LlmSpendUsd > 80% of LLM_DAILY_BUDGET_USD, Myllabus/Ingest JinaShare > 10%,
-# Myllabus/Queue FailedJobs > 5 in 15 min. All notify one SNS topic.
+# Also: Valkey DatabaseMemoryUsagePercentage > 70, RDS CPU > 80 and FreeStorageSpace,
+# daily model spend > 80% of LLM_DAILY_BUDGET_USD, Jina share > 10%, failed jobs > 5 in 15 minutes.
+# All alarms notify one SNS topic.
 aws budgets create-budget --account-id "$ACCOUNT_ID" --budget \
   '{"BudgetName":"myllabus-monthly","BudgetLimit":{"Amount":"200","Unit":"USD"},"TimeUnit":"MONTHLY","BudgetType":"COST"}' \
   --notifications-with-subscribers \
   '[{"Notification":{"NotificationType":"ACTUAL","ComparisonOperator":"GREATER_THAN","Threshold":80},"Subscribers":[{"SubscriptionType":"EMAIL","Address":"ops@example.com"}]}]'
 ```
 
-### 11.14 Zero-downtime release procedure
+### 12.14 Releasing on AWS
 
-`infra/aws/release.sh` runs these steps in order and stops on the first failure:
+`deploy/aws/release.sh` follows the [release procedure](#112-release-procedure) and stops at the
+first failure:
 
 ```bash
-# 1. Build and push immutable images tagged with the commit SHA (11.8).
-# 2. Register new task definition revisions (11.11).
-# 3. EXPAND migrations: one-off task, must exit 0.
+# 1. Build and push images tagged with the commit SHA (12.8).
+# 2. Register new task definition revisions (12.11).
+# 3. Expand migrations in a one-off task, which must exit 0.
 TASK=$(aws ecs run-task --cluster "$APP" --launch-type FARGATE --task-definition "$MIGRATE_TD" \
   --network-configuration "$NETCFG" --query 'tasks[0].taskArn' --output text)
 aws ecs wait tasks-stopped --cluster "$APP" --tasks "$TASK"
 [ "$(aws ecs describe-tasks --cluster "$APP" --tasks "$TASK" \
      --query 'tasks[0].containers[0].exitCode' --output text)" = "0" ] || { echo "migration failed"; exit 1; }
 
-# 4. Worker first (consumers before producers): old and new workers both accept old payloads.
+# 4. Worker first, rolling.
 aws ecs update-service --cluster "$APP" --service "$APP-worker" --task-definition "$WORKER_TD"
 aws ecs wait services-stable --cluster "$APP" --services "$APP-worker"
 
-# 5. Web via blue/green: green starts, test rule traffic, production shift, 5 min bake with alarms.
+# 5. Web through blue/green: green starts, receives test traffic, takes production traffic,
+#    then bakes for 5 minutes with alarm-based rollback.
 aws ecs update-service --cluster "$APP" --service "$APP-web" --task-definition "$WEB_TD"
 aws ecs wait services-stable --cluster "$APP" --services "$APP-web"
 ```
 
 Why this has no downtime:
 
-- **Schema.** Expand-only migrations mean the old web revision (still serving during blue/green)
-  works against the new schema. Contract migrations (drops, renames) ship one release later.
-- **Web.** Green must pass ALB health checks and receive test traffic before the production rule
-  moves. Blue keeps serving until the shift, and connections drain for 30 s.
-- **Worker.** Rolling with `minimumHealthyPercent=100`. Draining workers finish or hand back
-  active jobs (stalled-job recovery), and every processor is idempotent.
-- **Queue contracts.** Payload schemas are versioned and additive; consumers deploy before
-  producers.
+- **Schema:** expand-only migrations keep the old web revision working while blue/green is in
+  progress. Contract migrations ship a release later.
+- **Web:** green must pass ALB health checks and serve test traffic before the production rule moves.
+  Blue serves until the switch, then drains connections for 30 seconds.
+- **Worker:** rolling, with `minimumHealthyPercent=100`. Stopping workers finish or hand back their
+  jobs (stalled-job recovery), and every processor is idempotent.
 
-**Rollback.** During the bake, a breached alarm makes ECS shift traffic back to blue automatically.
-After the bake: `aws ecs update-service --task-definition <previous revision ARN>` for web and
-worker. Database changes are never rolled back; because they are expand-only, the previous code
-still runs on them, and fixes go forward.
+**Rollback:** if an alarm fires during the bake, ECS moves traffic back to blue automatically. After
+the bake, run `aws ecs update-service --task-definition <previous revision ARN>` for web and worker.
 
-### 11.15 Indicative monthly cost (us-east-1, on-demand list prices, before LLM spend)
+### 12.15 Estimated monthly cost
 
-| Item | Sizing | Approx. USD/month |
+us-east-1 on-demand list prices, before model spend:
+
+| Item | Size | Approx. USD a month |
 | --- | --- | --- |
-| Fargate web | 2 tasks x 0.5 vCPU / 1 GB, ARM64 | 29 |
-| Fargate worker | 1 on-demand task x 0.5 vCPU / 1 GB, ARM64 (Spot scale-out extra) | 15 |
-| RDS PostgreSQL | db.t4g.micro single-AZ + 20 GB gp3 | 14 |
-| ElastiCache Valkey | 2 x cache.t4g.micro | 23 |
-| ALB | hourly + low LCU | 18 |
-| NAT gateway | 1 x hourly, excluding data processing | 33 |
-| Public IPv4 | ALB (2) + NAT (1) | 11 |
+| Fargate web | 2 tasks of 0.5 vCPU / 1 GB, ARM64 | 29 |
+| Fargate worker | 1 on-demand task of 0.5 vCPU / 1 GB, ARM64 (Spot scale-out extra) | 15 |
+| RDS for PostgreSQL | db.t4g.micro, single-AZ, 20 GB gp3 | 14 |
+| ElastiCache for Valkey | 2 × cache.t4g.micro | 23 |
+| Application Load Balancer | hourly plus low LCU usage | 18 |
+| NAT gateway | 1, hourly, excluding data processing | 33 |
+| Public IPv4 addresses | ALB (2) and NAT (1) | 11 |
 | CloudFront, Secrets Manager, CloudWatch Logs, Route 53 | low traffic | 5 to 10 |
 | **Total** | | **about 150 to 155** |
 
-These are estimates from public list prices; confirm with the AWS Pricing Calculator. A hobby
-setup can drop to roughly 110 by running tasks in public subnets with public IPs and no inbound rules
-(no NAT gateway, but each task then pays for its own public IPv4 address) and using a single Valkey
-node. Production adds Multi-AZ RDS (doubles its line) and a second NAT gateway.
+These estimates come from public list prices; check them with the AWS Pricing Calculator.
+Production adds Multi-AZ RDS (doubling its line) and a second NAT gateway. A small install can cost
+much less on one of the platforms in [section 11.3](#113-platform-guide) or with Docker Compose on a
+single VM.
 
-## 12. Observability
+## 13. Observability
 
-- **Logs.** `pino` JSON to CloudWatch Logs with `requestId`, `userId` (hashed), `jobId`,
-  `cacheKey`, `queue`, `provider`, `keyFp`. Secrets are redacted.
-- **Metrics** (CloudWatch Embedded Metric Format, namespace `Myllabus/*`):
-  cache outcome ratio (exact / semantic / joined / generated), theater overrun (time past 15 s on
-  misses), generation duration and cost per course, queue waiting/active/failed per queue,
-  Firecrawl key states and global bucket saturation, Jina share, YouTube quota units used, daily
-  LLM spend, tutor tokens per day.
-- **Traces.** OpenTelemetry in web and worker, exported through an ADOT collector sidecar to AWS
-  X-Ray. `bullmq-otel` propagates trace context from the Server Action that enqueued a job into
-  every processor, so one trace covers intake to course ready.
-- **Queue UI.** Bull Board mounted at `/admin/queues`, admin role only.
+- **Logs:** `pino` JSON on stdout with `requestId`, hashed `userId`, `jobId`, `cacheKey`, `queue`,
+  `provider` and `keyFp`. Secrets are redacted. Every platform collects stdout.
+- **Metrics** (OpenTelemetry, namespace `myllabus.*`): cache outcome ratio (exact, semantic,
+  joined, generated), progress-screen overrun (time past 15 seconds on misses), generation duration
+  and cost per course, waiting, active and failed jobs per queue, Firecrawl key states and global
+  bucket saturation, Jina share, YouTube quota used, daily model spend, tutor tokens per day.
+- **Traces:** OpenTelemetry in the web app and the worker, exported over OTLP to any backend
+  (`OTEL_EXPORTER_OTLP_ENDPOINT`). `bullmq-otel` carries the trace context from the Server Action
+  that enqueued a job into every processor, so one trace covers intake through to course ready. The
+  AWS reference sends traces to X-Ray through an ADOT collector.
+- **Queue dashboard:** Bull Board at `/admin/queues`, admin role only.
 
-## 13. Local development
+## 14. Local development
 
-Stage 2 adds `infra/docker/docker-compose.yml` with:
+`deploy/compose/docker-compose.yml` starts:
 
-- `postgres`: `pgvector/pgvector:pg17`, port 5432, credentials matching `.env.example`.
-- `valkey`: `valkey/valkey:8` started with `--maxmemory-policy noeviction`, port 6379.
+- `postgres`: `pgvector/pgvector:pg17` on port 5432, with the credentials in `.env.example`;
+- `valkey`: `valkey/valkey:8` with `--maxmemory-policy noeviction` on port 6379.
 
-Web and worker run on the host with `pnpm dev` (Turborepo runs both). Provider calls are real only
-if the developer puts their own keys in `.env`; otherwise adapters report "disabled" and seed data
-provides a demo course. Integration tests use Testcontainers with the same images, so local, CI and
-RDS run the same PostgreSQL major and pgvector.
+The web app and worker run on the host with `pnpm dev` (Turborepo starts both). Provider calls are
+real only when the developer adds their own keys to `.env`; otherwise those adapters report
+"disabled" and seed data provides a demo course. For a fully local setup with no paid APIs, point
+`LLM_PROVIDER` and `EMBEDDING_PROVIDER` at Ollama through `openai-compatible`. Integration tests use
+Testcontainers with the same images, so development, CI and production run the same PostgreSQL
+major and pgvector.
 
-## 14. Known limitations and next steps
+## 15. Known limitations and next steps
 
 | Limitation | Plan |
 | --- | --- |
-| CLI provisioning has no plan/diff or drift detection | Port 11.3 to 11.13 to AWS CDK (TypeScript) once the topology is stable; keep the CLI blueprint as documentation |
-| Transcript extraction is unofficial and may break or be blocked from cloud IPs | `TranscriptProvider` interface allows swapping in a paid BYOK provider; lessons degrade to `METADATA_ONLY` |
-| The 15 s theater adds latency to cache hits | Deliberate product choice; time is used for overlay and prefetch, and the threshold is configurable (with 15 s as the floor) |
-| Prisma cannot model HNSW; vector access needs raw SQL | Contained in `packages/db/src/vector` with a CI guard; revisit when Prisma's native pgvector support reaches a stable major |
-| Embedding dimension locked at 1024 | `embedding_model` columns make a backfill to a new model mechanical |
-| Single region | RDS cross-region read replica and snapshot copy for DR when usage justifies it |
-| Forks cannot propose changes back to the parent | "Suggest improvement" (diff + review) is a candidate Stage 4 feature; lineage columns already support it |
-| Reader view stores article text | Attribution, robots.txt, `BLOCKED` takedown path; a per-domain policy (excerpt-only) can be added |
+| The AWS reference is provisioned with CLI scripts, without a plan step or drift detection | Port [section 12](#12-production-architecture-aws-reference) to AWS CDK or Terraform once the topology settles, keeping the CLI version as documentation |
+| Platform templates for Railway, Render and Fly.io are described but not yet written | Add them under `deploy/platforms/` with the application scaffolding |
+| Transcript extraction is unofficial and can break or be blocked from datacenter IPs | The `TranscriptProvider` interface allows a paid provider; lessons fall back to `METADATA_ONLY` |
+| The 15-second progress screen slows cache hits | A deliberate product choice; the time is used for skips and prefetching, and the value is configurable with 15 seconds as the minimum |
+| Prisma cannot model HNSW indexes, so vector access needs raw SQL | Kept inside `packages/db/src/vector` with a CI check; revisit when Prisma's pgvector support reaches a stable major |
+| Embedding size is fixed at 1024 | The `embedding_model` columns make re-embedding to a new model a routine backfill |
+| Single region | Cross-region read replica and snapshot copies when usage justifies it |
+| Forks cannot propose changes back to their parent | A "suggest improvement" flow (diff and review) is a candidate feature; the lineage columns already support it |
+| The reader view stores article text | Attribution, `robots.txt`, the `BLOCKED` takedown path; a per-domain excerpt-only policy can be added |
 
-## 15. Design review cheat sheet
+## 16. Design FAQ
 
-Questions this design is ready for, with the short answer.
+**How do you make sure no link is invented?** Models never produce URLs. They choose candidate IDs
+from provider API responses, database checks enforce the URL shape, and rendering removes any link
+outside the lesson's verified set.
 
-- **How do you guarantee no hallucinated links?** LLMs never produce URLs. They select candidate
-  IDs from provider API responses. DB checks enforce the URL shape, and rendering strips any link
-  not in the lesson's verified set.
-- **What happens when 1,000 people request the same new topic at once?** One
-  `generation_jobs` row wins the partial unique index; everyone else joins it. One LLM plan, one
-  set of fetches.
-- **How do you enforce 16 RPM across N workers?** Limits live in Valkey: BullMQ's global limiter
-  and global concurrency on the queue, plus a Lua token bucket and lease-based semaphores in the key
-  pool for every caller. Leases expire, so crashed workers cannot leak slots.
-- **Why not a vector database?** Vector search runs in the same transaction as the relational
-  checks, the data is small, and one fewer system means fewer failure modes and lower cost.
-- **How do you keep the DAG acyclic under concurrency?** App-side Kahn validation first, then a DB
-  trigger with a per-course advisory lock and a recursive CTE as the backstop.
-- **How do you deploy without downtime when the schema changes?** Expand/contract migrations as a
-  one-off task, worker before web, ECS native blue/green with test traffic, bake time and
-  alarm-based rollback.
-- **What stops a viral day from bankrupting a free product?** Shared canonical courses, generate-once
-  artifacts, per-user token buckets that only charge cache misses, per-job and per-day LLM budget
-  breakers, and a cost ledger with alarms.
-- **Why is the worker on Spot?** Every processor is idempotent with deterministic job IDs, BullMQ
-  recovers stalled jobs, and an on-demand base task keeps the queue moving during reclaims.
+**What happens when 1,000 people request the same new topic at once?** One `generation_jobs` row
+wins the partial unique index and every other request joins it: one plan, one set of fetches.
+
+**How is 16 requests a minute enforced across many workers?** The limits live in Redis: BullMQ's
+global limiter and global concurrency on the queue, plus a Lua token bucket and expiring leases in
+the key pool for every caller. Leases expire, so a crashed worker cannot hold a slot.
+
+**Why not a vector database?** Vector search runs in the same transaction as the relational checks,
+the data set is small, and one fewer system means fewer failure modes and lower cost.
+
+**How does the skill tree stay acyclic under concurrency?** The worker validates the graph with
+Kahn's algorithm first. A database trigger with a per-course advisory lock and a recursive query is
+the backstop.
+
+**How do schema changes ship without downtime?** Expand-then-contract migrations run as a one-off
+step, the worker deploys before the web app, and the web app rolls out behind health checks
+(blue/green with alarm-based rollback in the AWS reference).
+
+**What stops a popular day from running up a huge bill?** Shared canonical courses, generate-once
+artifacts, per-user limits that only charge cache misses, per-job and daily model budgets, and a
+cost ledger with alerts.
+
+**Why can the worker run on Spot or preemptible capacity?** Every processor is idempotent with a
+deterministic job ID, BullMQ recovers stalled jobs, and one non-preemptible instance keeps the
+queues moving during reclaims.
+
+**Is the app tied to AWS?** No. It needs two containers, PostgreSQL with pgvector and a Redis-compatible
+server, all configured through environment variables. AWS is the documented production reference,
+not a requirement.
