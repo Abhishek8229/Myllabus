@@ -160,6 +160,7 @@ export default [
             {
               group: [
                 "@myllabus/*/*",
+                ...(from === "ai" ? ["!@myllabus/db/ledger"] : []),
                 ...(permitted.includes("core") ? ["!@myllabus/core/auth"] : []),
               ],
               message: "Import from an entry point in the package exports map.",

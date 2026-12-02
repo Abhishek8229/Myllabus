@@ -12,5 +12,17 @@
   },
   "devDependencies": {
     "@myllabus/tsconfig": "workspace:*"
+  },
+  "dependencies": {
+    "@ai-sdk/amazon-bedrock": "^5",
+    "@ai-sdk/anthropic": "^4",
+    "@ai-sdk/google": "^4",
+    "@ai-sdk/openai": "^4",
+    "@ai-sdk/openai-compatible": "^3",
+    "@aws-sdk/credential-providers": "^3.1183.0",
+    "@myllabus/config": "workspace:*",
+    "@myllabus/db": "workspace:*",
+    "ai": "^7.0.0",
+    "zod": "^4"
   }
 }

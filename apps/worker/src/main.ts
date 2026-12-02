@@ -1,9 +1,10 @@
 import { getRuntimeConfig } from "@myllabus/config";
 import { checkReadiness } from "@myllabus/core";
 import { closeDatabase } from "@myllabus/db";
-import { closeRedis, createMaintenanceQueue } from "@myllabus/queue";
+import { closeRedis } from "@myllabus/queue";
 import { createServer } from "node:http";
 import pino from "pino";
+import { startGenerationWorkers } from "./processors/workers.ts";
 
 const { PORT, WORKER_PORT, LOG_LEVEL } = getRuntimeConfig();
 const port = WORKER_PORT ?? PORT;
@@ -17,9 +18,13 @@ const logger = pino({
     "FIRECRAWL_API_KEYS",
   ],
 });
-const queue = createMaintenanceQueue();
-queue.on("error", () => {
-  logger.warn("BullMQ connection unavailable");
+const workers = startGenerationWorkers(() => {
+  logger.warn("Generation worker connection unavailable");
+});
+void workers.catch(() => {
+  logger.error("Generation worker startup failed");
+  shutdown();
+  process.exitCode = 1;
 });
 
 const server = createServer((request, response) => {
@@ -43,7 +48,8 @@ const server = createServer((request, response) => {
 
 async function closeResources() {
   try {
-    await queue.close();
+    const stop = await workers;
+    await stop();
   } finally {
     closeRedis();
     await closeDatabase();

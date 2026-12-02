@@ -9,3 +9,4 @@ allowBuilds:
   msgpackr-extract: false
   protobufjs: false
   ssh2: false
+  msw: false

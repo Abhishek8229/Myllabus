@@ -2,9 +2,9 @@
 
 > "Free courses. Built around you."
 
-**Status:** Stage 2 includes the Prisma schema and migrations, workspace, local Compose services,
-web and worker health endpoints, and Google OAuth. Course generation, learner features and
-production deployment below describe the target design. [`AGENTS.md`](AGENTS.md) lists the
+**Status:** Stage 3 runs authenticated topic intake through BullMQ discovery, verified resource
+selection and atomic publication of courses with source-grounded quizzes. Learner UI, tutor,
+practice links and production deployment below describe the target design. [`AGENTS.md`](AGENTS.md) lists the
 conventions that follow from it.
 
 ## Contents
@@ -180,14 +180,15 @@ learner, so two learners with different backgrounds share one canonical course.
 3. **Join a running generation:** `INSERT INTO generation_jobs … ON CONFLICT` on the partial unique
    index `(cache_key) WHERE status IN (QUEUED, RUNNING)`. On conflict, the request attaches to the
    existing job, so ten learners asking for "Rust basics" at once cause one generation.
-4. **Generate:** take one `gen` token (refunded if the job fails) and enqueue
-   `course-generate:<cache_key>`.
+4. **Generate:** create the request and generation row under the cache-key lock. Dispatch
+   `course-generate-<generationId>` after commit. Maintenance redelivers undispatched rows.
+   The worker charges the initiating learner once and refunds failed jobs.
 
 ```mermaid
 sequenceDiagram
   autonumber
   actor L as Learner
-  participant W as web (Server Action)
+  participant W as web (intake endpoint)
   participant DB as Postgres + pgvector
   participant R as Redis
   participant Q as worker
@@ -204,10 +205,10 @@ sequenceDiagram
     alt conflict
       W->>DB: resolve request as JOINED_IN_FLIGHT
     else new job
-      W->>R: take gen token, enqueue course-generate:cache_key
+      W->>R: enqueue generation ID
     end
   end
-  W-->>L: redirect to /requests/{id} (progress screen)
+  W-->>L: 202 with requestId and minRevealAt
   L->>W: GET /api/requests/{id}/events (SSE)
   W->>R: SUBSCRIBE progress:{jobId}
   Q-->>R: PUBLISH stage + pct
@@ -235,56 +236,83 @@ exact scan (a course has at most 40 lessons). Lessons within `PRIOR_KNOWLEDGE_SK
 get `lesson_progress.status = SKIPPED` with `skip_reason = PRIOR_KNOWLEDGE_MATCH` and show on the
 roadmap as "Looks like you know this", with undo. No model call is involved.
 
+**Calling the Stage 3 API.** With a Google session cookie, send a same-origin
+`POST /api/courses/generate` with `Content-Type: application/json` and a body such as
+`{"topic":"PostgreSQL","startFromBeginner":true}`. When `startFromBeginner` is false, supply
+`priorKnowledge`. Both forms accept `steerDirection`. A 202 response contains `requestId`
+and `minRevealAt`. The session owner can poll `GET /api/requests/{id}` or subscribe to
+`GET /api/requests/{id}/events`. The server withholds the slug until the reveal timestamp.
+
+**Running the slice locally.** Run `pnpm compose:up`, `pnpm prisma migrate deploy`, then
+`pnpm dev`. For live generation, configure Google OAuth, the selected language and embedding
+models, their credentials and their `MODEL_PRICES_JSON` entries in the root environment.
+Bedrock accepts a bearer token or the AWS SDK's lazy Node credential chain, including ECS task roles.
+The price table uses `provider/model` keys and USD per million input and output tokens.
+Set the per-request provider costs and both USD budgets to match your accounts. Each external
+call reserves its maximum estimated cost under a database lock before dispatch. Settlement
+atomically consumes the reservation and appends the measured usage. Maintenance charges the
+reserved maximum when a process dies before settlement.
+
+For a repeatable offline run, use `GENERATION_MODE=fixture` on both processes with a dedicated
+database and Valkey instance. This mode exercises a small PostgreSQL syllabus, regardless of
+topic, using deterministic model outputs and recorded-shape discovery responses. The API still
+requires a session. `pnpm test:int` provisions fresh PostgreSQL 17/pgvector and Valkey 8
+containers, applies the migrations, substitutes authenticated test sessions and exercises the
+HTTP handlers and workers with provider HTTP intercepted by MSW.
+
 ### 5.2 Generation pipeline
 
-The pipeline is a BullMQ flow: one parent job and its children.
+The pipeline is a BullMQ flow with one parent job and its children. The ingestion adapters use
+bounded native HTTP for each Firecrawl, GitHub, YouTube and Jina operation so that retries and
+credit reservations are visible to the worker. GitHub results discovered by Firecrawl are
+verified through repository metadata and the raw README endpoint. If raw content delivery fails,
+the adapter can scrape the README file URL returned by GitHub through the same Firecrawl/Jina pool.
+Each full-text lesson gets a grounded summary and a quiz with a checked evidence quote per answer. Videos without a transcript retain verified
+metadata. Lesson and chunk embeddings are prepared before the publication transaction.
 
 ```mermaid
 flowchart TD
-  A[course-generate<br/>PLANNING: COURSE_PLAN, SMART model,<br/>Zod CoursePlan, no URL fields] --> B[VALIDATING_DAG<br/>Kahn topological sort, drop back-edges,<br/>transitive reduction, caps]
+  A[course-generate<br/>PLANNING: COURSE_PLAN, SMART model,<br/>Zod CoursePlan, no URL fields] --> B[VALIDATING_DAG<br/>drop edges that close a cycle,<br/>transitive reduction, caps]
   B --> C{fan out per module}
   C --> D1[source-discover<br/>YouTube search.list per module]
   C --> D2[source-discover<br/>GitHub repo search]
-  C --> D3[source-discover<br/>Firecrawl search: articles, practice]
+  C --> D3[source-discover<br/>Firecrawl search: articles, docs, GitHub]
   D1 --> E1[ingest-youtube<br/>videos.list verify + transcript]
   D2 --> E3[ingest-github<br/>README + license]
   D3 --> E2[ingest-web<br/>FirecrawlPool, Jina fallback]
-  E1 & E2 & E3 --> F[embed-batch<br/>content embeddings, semantic dedup]
+  E1 & E2 & E3 --> F[Content hash and pgvector dedup]
   F --> G[RANKING: SOURCE_RANK per module<br/>model returns candidateId per lesson]
   G --> H{coverage check}
-  H -->|at least 70% of lessons and at least 5| I[ASSEMBLING: one transaction<br/>course, modules, lessons, edges, practice links]
+  H -->|at least 70% of lessons and at least 5| J[lesson-enrich: grounded summaries and quizzes]
   H -->|too few verified sources| X[FAILED: NO_VERIFIED_SOURCES<br/>refund gen token, notify]
-  I --> J[EMBEDDING: lesson + chunk embeddings]
-  J --> K[prefetch notes for first 2 lessons]
+  J --> K[embed-batch: source chunks]
+  K --> I[ASSEMBLING: publish curriculum, artifacts and progress in one transaction]
 ```
 
 - **The plan has no URL fields.** `CoursePlan` holds modules, lessons (stable `key`, title,
-  objectives, search queries, preferred source types) and edges between lesson keys. The Zod schema
+  objectives), module discovery queries and edges between lesson keys. The Zod schema
   is strict, and a second check rejects any string matching `https?://`.
-- **The graph is repaired before anything is fetched.** Kahn's algorithm finds a topological order;
-  edges that close a cycle are dropped, lowest model confidence first; transitive reduction removes
-  redundant edges so the roadmap stays readable. The database trigger is a backstop, not the main
-  check.
+- **The graph is repaired before anything is fetched.** Add prerequisites in descending confidence
+  order, checking reachability before each insertion. Transitive reduction removes redundant
+  edges. The database trigger enforces acyclicity again during assembly.
 - **Discovery watches the YouTube quota.** One `search.list` per module (100 units each, at most 8
   per course), with results cached in `search_cache`. Each lesson gets at most 8 candidates.
-- **Ingest jobs are shared across courses.** The job ID `ingest:<url_hash>` collapses concurrent
-  fetches of one URL from different generations, and `url_cache` reuses results over time.
+- **Ingestion is shared across courses.** Each flow owns its child jobs. A lease keyed by URL hash
+  coalesces concurrent fetches, and `url_cache` reuses verified content across flows.
 - **Duplicate sources are dropped.** After embedding, a candidate within `SOURCE_DEDUP_MAX_DISTANCE`
   of an existing document gets `duplicate_of_id` and is skipped, so a course never uses two copies of
   the same article.
-- **Ranking returns IDs.** `SOURCE_RANK` sees each candidate's opaque `candidateId`, title, channel
-  or site, duration, views, publish date, chapters and first 1,500 tokens of content. It returns
-  `{ lessonKey, candidateId, startSeconds?, endSeconds? }`; segment bounds must match chapter
-  markers or transcript timestamps it was shown. Simple filters run first: embeddable, public,
-  between 3 and 60 minutes long, transcript preferred.
+- **Ranking returns IDs.** `SOURCE_RANK` receives candidate IDs, verified titles, durations and
+  short source excerpts. It returns `{ lessonKey, candidateId }`. The worker verifies membership
+  in that module's candidate set and assigns each source once. Videos must be public, embeddable
+  and between 3 and 60 minutes long. Stage 3 uses whole videos.
 - **Coverage rule.** A lesson with no verified source is removed, and its prerequisites are linked
   to its dependents so the graph stays connected. Below 70% coverage or 5 lessons, the job fails
   openly instead of shipping a thin course.
-- **Assembly is atomic.** The topic embedding is computed before the transaction (no network calls
-  inside transactions). One transaction archives any older canonical course with the same key,
-  inserts the new course as `PUBLISHED`, writes modules, lessons (content copied from `url_cache`),
-  edges and practice links, marks the job `SUCCEEDED`, and resolves every attached
-  `course_request`.
+- **Assembly is atomic.** All provider work completes before the transaction. The worker inserts
+  the published course, modules, lessons with verified source snapshots, quizzes, prerequisite
+  edges, chunks, embeddings and enrollments. The same commit marks the job `SUCCEEDED` and
+  attaches every joined request. The live cache-key index enforces one canonical course.
 - Flow children use `ignoreDependencyOnFailure`, so one dead link cannot fail the course.
 
 ### 5.3 Ingestion queue and Firecrawl key rotation
@@ -305,12 +333,13 @@ Redis.
 
 | Key | Type | Meaning |
 | --- | --- | --- |
-| `fc:global:bucket` | hash `{tokens, ts}` | Global token bucket: capacity 16, refills 16 a minute |
+| `fc:global:rpm` | ZSET | Each admitted search or scrape stays in the rolling window for 60 seconds. Maximum 16 across all keys. |
 | `fc:global:leases` | ZSET `leaseId -> expiresAtMs` | Global concurrency semaphore (max 4) |
-| `fc:key:{fp}:bucket` | hash | Per-key bucket, `FIRECRAWL_PER_KEY_RPM` |
+| `fc:key:{fp}:rpm` | ZSET | Per-key rolling request window, `FIRECRAWL_PER_KEY_RPM` |
 | `fc:key:{fp}:leases` | ZSET | Per-key semaphore, `FIRECRAWL_PER_KEY_CONCURRENCY` (default 2, the free plan's browser limit) |
-| `fc:key:{fp}:state` | hash | `status` (ACTIVE, COOLDOWN, EXHAUSTED, DISABLED), `until`, `lastUsedAt`, `failures` |
-| `fc:keys` | ZSET `fp -> lastUsedAt` | Least-recently-used order for rotation |
+| `fc:key:{fp}:blocked` / `:failures` | strings with expiry for transient states | Cooldown, exhaustion, disabled keys and circuit failures |
+| `fc:key:{fp}:credits` | counter | Monthly UTC allowance per key, configurable up to 50,000 |
+| `fc:key:{fp}:used` | sequence number | Least recently admitted key wins the next lease |
 
 Leases expire (request timeout plus 5 seconds), so a worker that dies mid-request cannot hold a slot
 forever.
@@ -321,8 +350,8 @@ flowchart TD
   cache -->|yes| hit([return cached doc])
   cache -->|no| acquire["Lua acquire:<br/>purge expired leases<br/>check global bucket and global leases under 4<br/>walk fc:keys in LRU order<br/>pick first ACTIVE key under its lease max with a per-key token<br/>take tokens and leases atomically"]
   acquire -->|got key fp| scrape[Firecrawl scrape<br/>formats: markdown, onlyMainContent]
-  acquire -->|none, all COOLDOWN, wait up to 30 s| ratelimit[worker.rateLimit wait<br/>throw RateLimitError<br/>job back to waiting, attempt not burned]
-  acquire -->|none for more than 30 s, or all EXHAUSTED or DISABLED| jina[Jina Reader<br/>own bucket JINA_RPM]
+  acquire -->|active keys at capacity| ratelimit[worker.rateLimit wait<br/>throw RateLimitError<br/>job back to waiting, attempt not burned]
+  acquire -->|no keys or all unavailable| jina[Jina Reader<br/>own bucket JINA_RPM]
   scrape --> outcome{response}
   outcome -->|200| ok[release lease, failures = 0<br/>upsert url_cache OK]
   outcome -->|429| cool[key COOLDOWN until Retry-After or 60 s<br/>release lease, retry with another key]

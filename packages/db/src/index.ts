@@ -27,3 +27,9 @@ export async function closeDatabase() {
   await database?.$disconnect();
   database = undefined;
 }
+export {
+  indexCourse,
+  indexSource,
+  indexLesson,
+  nearestCourse,
+} from "./vector/generation.ts";

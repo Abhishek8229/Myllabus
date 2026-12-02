@@ -65,3 +65,4 @@ export function getGoogleAuthConfig() {
     secret: z.string().min(32).parse(config.secret),
   };
 }
+export { generationConfig, type GenerationConfig } from "./generation.ts";

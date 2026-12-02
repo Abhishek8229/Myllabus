@@ -14,7 +14,8 @@
     "@myllabus/config": "workspace:*",
     "bullmq": "6.7.10",
     "ioredis": "6.1.0",
-    "pino": "^10.0.0"
+    "pino": "^10.0.0",
+    "zod": "^4"
   },
   "devDependencies": {
     "@myllabus/tsconfig": "workspace:*"

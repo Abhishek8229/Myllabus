@@ -12,5 +12,10 @@
   },
   "devDependencies": {
     "@myllabus/tsconfig": "workspace:*"
+  },
+  "dependencies": {
+    "zod": "^4",
+    "@myllabus/config": "workspace:*",
+    "ipaddr.js": "^2"
   }
 }

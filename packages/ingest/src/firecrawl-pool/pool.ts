@@ -1,0 +1,123 @@
+import type { GenerationConfig } from "@myllabus/config";
+import { digest, ProviderBusy, ProviderError, request } from "../document.ts";
+export interface ProviderGuard {
+  acquire(
+    keys: string[],
+    config: GenerationConfig,
+    credits: number,
+  ): Promise<"busy" | "fallback" | { fp: string; lease: string }>;
+  release(fp: string, lease: string, status: number, ms: number): Promise<void>;
+  units(
+    key: string,
+    units: number,
+    max: number,
+    seconds: number,
+  ): Promise<boolean>;
+  paid<T>(
+    name: string,
+    cost: number,
+    run: () => Promise<T>,
+    admit?: () => Promise<void>,
+  ): Promise<T>;
+}
+class NoActiveKey extends Error {}
+export class FirecrawlPool {
+  private readonly config: GenerationConfig;
+  private readonly guard: ProviderGuard;
+  private readonly http: typeof request;
+  constructor(
+    config: GenerationConfig,
+    guard: ProviderGuard,
+    http: typeof request = request,
+  ) {
+    this.config = config;
+    this.guard = guard;
+    this.http = http;
+  }
+  async call(operation: "search" | "scrape", input: string) {
+    const c = this.config;
+    const keys = new Map(
+      c.FIRECRAWL_API_KEYS.map((key) => [digest(key).slice(0, 8), key]),
+    );
+    const credits = operation === "search" ? 2 : 1;
+    const body =
+      operation === "search"
+        ? { query: input, limit: 8, sources: ["web"] }
+        : {
+            url: input,
+            formats: ["markdown"],
+            onlyMainContent: true,
+            timeout: 8000,
+          };
+    for (let attempt = 0; keys.size > 0 && attempt <= keys.size; attempt++) {
+      let token = "";
+      let slot: { fp: string; lease: string } | undefined;
+      const admit = async () => {
+        const reservation = await this.guard.acquire(
+          [...keys.keys()],
+          c,
+          credits,
+        );
+        if (reservation === "busy") throw new ProviderBusy(4000);
+        if (reservation === "fallback") throw new NoActiveKey();
+        slot = reservation;
+        token = keys.get(reservation.fp) ?? "";
+        if (!token) throw new Error("Unknown lease");
+      };
+      let status = 200,
+        ms = 60000;
+      try {
+        const data = await this.guard.paid(
+          "firecrawl",
+          credits * c.FIRECRAWL_COST_MICRO_USD,
+          async () => {
+            try {
+              return await this.http(
+                c.FIRECRAWL_API_URL.replace(/\/$/, "") + "/v2/" + operation,
+                {
+                  method: "POST",
+                  headers: {
+                    Authorization: "Bearer " + token,
+                    "Content-Type": "application/json",
+                  },
+                  body: JSON.stringify(body),
+                },
+              );
+            } catch (error) {
+              status = error instanceof ProviderError ? error.status : 503;
+              ms = error instanceof ProviderError ? error.retryMs : 60000;
+              throw error;
+            } finally {
+              if (slot)
+                await this.guard.release(slot.fp, slot.lease, status, ms);
+            }
+          },
+          admit,
+        );
+        return { provider: "FIRECRAWL" as const, data };
+      } catch (error) {
+        if (error instanceof NoActiveKey) break;
+        if (
+          !(error instanceof ProviderError) ||
+          ![401, 402, 403, 429].includes(error.status)
+        )
+          throw error;
+      }
+    }
+    if (!(await this.guard.units("jina:rpm", 1, c.JINA_RPM, 60)))
+      throw new ProviderBusy(60000);
+    const url =
+      operation === "search"
+        ? "https://s.jina.ai/?q=" + encodeURIComponent(input)
+        : "https://r.jina.ai/" + input;
+    const headers: Record<string, string> = {
+      Accept: "application/json",
+      "X-Timeout": "8",
+    };
+    if (c.JINA_API_KEY) headers["Authorization"] = "Bearer " + c.JINA_API_KEY;
+    const data = await this.guard.paid("jina", c.JINA_COST_MICRO_USD, () =>
+      this.http(url, { headers }),
+    );
+    return { provider: "JINA_READER" as const, data };
+  }
+}

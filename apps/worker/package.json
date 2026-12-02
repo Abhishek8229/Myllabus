@@ -15,9 +15,17 @@
     "@myllabus/db": "workspace:*",
     "@myllabus/queue": "workspace:*",
     "pino": "^10.0.0",
-    "@myllabus/core": "workspace:*"
+    "@myllabus/core": "workspace:*",
+    "@myllabus/ai": "workspace:*",
+    "@myllabus/ingest": "workspace:*",
+    "bullmq": "6.7.10",
+    "zod": "^4"
   },
   "devDependencies": {
-    "@myllabus/tsconfig": "workspace:*"
+    "@myllabus/tsconfig": "workspace:*",
+    "@testcontainers/postgresql": "12.2.2",
+    "testcontainers": "12.2.2",
+    "vitest": "5.1.2",
+    "msw": "^2"
   }
 }

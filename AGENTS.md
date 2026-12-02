@@ -8,10 +8,9 @@ This file lists the conventions and constraints every change follows. [`ARCHITEC
 explains the reasoning behind them. If a change needs to break one of these rules, update this file
 in the same pull request and explain why (see [Changing these conventions](#16-changing-these-conventions)).
 
-**Project status: pre-alpha, Stage 2.** The Prisma schema and migrations, local Compose services,
-workspace packages, Next.js web shell and BullMQ worker shell are implemented. The course UI,
-generation and ingestion pipelines, and production deployment configurations below describe
-the target design.
+**Project status: pre-alpha, Stage 3.** Authenticated intake, progress, verified source discovery,
+deduplication, syllabus assembly and grounded quizzes run through the web app and worker. The
+course UI, learner features and production deployment configurations below describe the target design.
 
 ---
 
@@ -219,7 +218,8 @@ config      -> nothing internal
   player, quiz, tutor chat, intake form.
 - Server Actions handle mutations in five steps: parse with Zod, check the session, check the rate
   limit, call one `packages/core` use case, return a serializable `Result`.
-- Route Handlers are limited to: SSE (`/api/requests/[id]/events`), tutor streaming
+- Route Handlers include authenticated intake (`POST /api/courses/generate`), progress polling
+  (`GET /api/requests/[id]`), SSE (`/api/requests/[id]/events`), tutor streaming
   (`/api/tutor/[lessonId]`), exports (`/api/courses/[id]/export.md` and `.../schedule.ics`), Better
   Auth (`/api/auth/[...all]`), `/api/health` (liveness) and `/api/ready` (database and Redis).
 - No Prisma calls in components or actions; data access goes through `packages/core`.
@@ -247,8 +247,9 @@ Queue names are kebab-case and defined once in `packages/queue/src/names.ts`:
 | `lesson-enrich` | Generate-once notes and quiz | concurrency 4, higher priority than backfills |
 | `maintenance` | Job Schedulers: cache refresh, ledger rollups, stale-job cleanup | concurrency 1 |
 
-- **Processors are idempotent.** Job IDs are deterministic: `course-generate:<cache_key>`,
-  `ingest:<url_hash>`, `notes:<lesson_id>`, `quiz:<lesson_id>`, `embed:<table>:<id>:<model>`.
+- **Processors are idempotent.** The in-flight database constraint deduplicates on `cache_key`.
+  The parent ID is `course-generate-<generationId>` and child IDs use `<generationId>-<phase>-<itemId>`.
+  BullMQ reserves colons in job IDs. A URL lease and the shared caches coalesce fetches across parents.
   Running a job twice never duplicates rows (upserts on natural keys).
 - **Payloads carry IDs only**, under 2 KB, validated by the same Zod schema in producer and
   consumer. No content, keys or personal data in job data. Payload schemas change only by adding
@@ -355,7 +356,7 @@ Defined in `prisma/migrations/20261202000100_db_invariants/migration.sql` unless
 - Normalize the URL and check `url_cache` (by `url_hash`) and `search_cache` (by `query_hash`)
   before any network call.
 - **Firecrawl is only called through `FirecrawlPool`** (`packages/ingest/src/firecrawl-pool/`).
-  The pool enforces the global limits (`FIRECRAWL_GLOBAL_RPM`, default 16;
+  The pool counts every dispatch in a shared rolling 60-second window (`FIRECRAWL_GLOBAL_RPM`, maximum 16;
   `FIRECRAWL_GLOBAL_CONCURRENCY`, default 4) and per-key limits, and falls back to Jina Reader only
   when every key is cooling down, exhausted or disabled. The algorithm and Redis keys are in
   [ARCHITECTURE.md section 5.3](ARCHITECTURE.md#53-ingestion-queue-and-firecrawl-key-rotation).
@@ -392,7 +393,7 @@ prompt version.
 | `COURSE_PLAN` | SMART | 4,000 | 6,000 | cache miss only | stored as the course |
 | `SOURCE_RANK` | FAST | 12,000 | 1,500 | per module, cache miss only | stored as the lesson's source |
 | `LESSON_NOTES` | FAST | 16,000 | 1,500 | first time a lesson is opened | once, in `lessons` |
-| `LESSON_QUIZ` | FAST | 12,000 | 2,000 | first quiz request | once, in `lessons` |
+| `LESSON_QUIZ` | FAST | 12,000 | 2,000 | assembly for lessons with verified full text | once, in `lessons` |
 | `TUTOR_REPLY` | FAST | 6,000 (top 6 chunks + last 6 turns) | 600 | each learner message | no; rate limited |
 | `EMBEDDING` | embedding model | 8,000 per input, 96 inputs per batch | n/a | courses, lessons, chunks, sources, intake | by `content_hash` + model |
 
@@ -428,7 +429,7 @@ not.
 | --- | --- | --- |
 | YouTube Data API | `YOUTUBE_DAILY_QUOTA_UNITS` (10,000), counted in Redis per Pacific-time day | `search.list` costs 100 units; `videos.list` costs 1 unit for up to 50 IDs. Search once per module, not per lesson: at most 8 searches (800 units) per new course, about 12 new courses a day per key. When the quota is spent, discovery uses Firecrawl search with `site:youtube.com` plus `videos.list`, or articles and READMEs only |
 | Transcript extractor | `TRANSCRIPT_RPM` (10 per minute), cached forever by video ID | unofficial and best effort; failures degrade the lesson, never block the course |
-| Firecrawl | 16 per minute and 4 concurrent overall; per key `FIRECRAWL_PER_KEY_CONCURRENCY` (2) and `FIRECRAWL_PER_KEY_RPM` | the free plan includes 1,000 credits a month per key; a 402 marks the key exhausted until the first of next month |
+| Firecrawl | 16 per minute and 4 concurrent overall; per key `FIRECRAWL_PER_KEY_CONCURRENCY` (2) and `FIRECRAWL_PER_KEY_RPM` | set `FIRECRAWL_PER_KEY_MONTHLY_CREDITS` to the plan allowance (up to 50,000 per key); a 402 exhausts the key until the next UTC month |
 | Jina Reader | `JINA_RPM` (20 without a key) | fallback only; alert when it serves more than 10% of web fetches in an hour |
 | GitHub REST | 5,000 requests per hour with `GITHUB_TOKEN`; search 30 per minute | honor `x-ratelimit-reset` |
 
@@ -496,7 +497,7 @@ Available now:
 | `pnpm db:migrate:new --name <x>` | Create, without applying, a migration from schema changes |
 | `pnpm db:migrate:deploy` | Apply pending migrations (CI and the release step on every platform) |
 
-Stage 2 also provides `pnpm dev`, `pnpm build`, `pnpm typecheck`, `pnpm lint`, `pnpm test`,
+The workspace also provides `pnpm dev`, `pnpm build`, `pnpm typecheck`, `pnpm lint`, `pnpm test`,
 `pnpm test:int`, and `pnpm compose:up`. Add `pnpm e2e` when the learner flows are implemented.
 
 ## 15. Things to avoid

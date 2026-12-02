@@ -187,6 +187,7 @@ enum TutorMessageRole {
 }
 
 enum LlmOperation {
+  PROVIDER_REQUEST
   INTAKE_NORMALIZE
   COURSE_PLAN
   SOURCE_RANK
@@ -632,13 +633,13 @@ model GenerationJob {
   status         GenerationJobStatus @default(QUEUED)
   stage          GenerationStage?
   progressPct    Int                 @default(0) @map("progress_pct")
-  /// Deterministic BullMQ job id: "course-generate:<cache_key>".
+  /// Deterministic BullMQ job id: "course-generate-<generationId>".
   bullmqJobId    String?             @unique @map("bullmq_job_id") @db.VarChar(200)
   courseId       String?             @unique @map("course_id") @db.Uuid
   attempt        Int                 @default(0)
   errorCode      String?             @map("error_code") @db.VarChar(64)
   errorMessage   String?             @map("error_message")
-  /// Running total of LlmUsage.cost_micro_usd for this job (circuit breaker input).
+  /// Settled costs plus outstanding usage reservations for this job.
   costMicroUsd   Int                 @default(0) @map("cost_micro_usd")
   startedAt      DateTime?           @map("started_at") @db.Timestamptz(3)
   finishedAt     DateTime?           @map("finished_at") @db.Timestamptz(3)
@@ -812,7 +813,24 @@ model TutorMessage {
 // Cost ledger
 // =============================================================================
 
-/// Append-only record of every LLM and embedding call. Feeds the per-job and
+/// Outstanding budget for an external call. Settlement consumes the reservation and
+/// appends the immutable usage row in one transaction.
+model UsageReservation {
+  id              String       @id @default(uuid(7)) @db.Uuid
+  operation       LlmOperation
+  provider        String       @db.VarChar(40)
+  model           String       @db.VarChar(100)
+  promptVersion   String?      @map("prompt_version") @db.VarChar(40)
+  userId          String?      @map("user_id")
+  generationJobId String?      @map("generation_job_id") @db.Uuid
+  costMicroUsd    Int          @map("cost_micro_usd")
+  createdAt       DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([createdAt])
+  @@map("usage_reservations")
+}
+
+/// Append-only record of every model, embedding and metered provider call. Feeds the per-job and
 /// global daily budget circuit breakers and the cost dashboard.
 model LlmUsage {
   id              String       @id @default(uuid(7)) @db.Uuid

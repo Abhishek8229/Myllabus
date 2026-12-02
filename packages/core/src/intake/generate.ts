@@ -1,0 +1,216 @@
+import { createHash } from "node:crypto";
+import { z } from "zod";
+import { generationConfig } from "@myllabus/config";
+import {
+  normalizeIntake,
+  normalizedSchema,
+  embedText,
+  vectorModelName,
+} from "@myllabus/ai";
+import { getDatabase, nearestCourse } from "@myllabus/db";
+import { cachedValue, enqueueGeneration, getRedis } from "@myllabus/queue";
+
+export const intakeSchema = z
+  .strictObject({
+    topic: z.string().trim().min(1).max(200),
+    startFromBeginner: z.boolean().default(true),
+    priorKnowledge: z.string().trim().min(1).max(2000).optional(),
+    steerDirection: z.string().trim().min(1).max(500).optional(),
+  })
+  .refine((i) => i.startFromBeginner === !i.priorKnowledge, {
+    error: "Supply prior knowledge when starting above beginner.",
+  });
+const hash = (v: string) => createHash("sha256").update(v).digest("hex");
+export async function cachedEmbedding(
+  value: string,
+  ctx: { userId?: string; generationJobId?: string },
+) {
+  return cachedValue(
+    "embedding:" + hash(vectorModelName() + "|" + value),
+    z.array(z.number()).length(1024),
+    2592000,
+    () => embedText(value, ctx),
+  );
+}
+export function topicText(topic: string, level: string, focus: string | null) {
+  return "topic: " + topic + "; level: " + level + "; focus: " + (focus ?? "");
+}
+export async function submitCourse(userId: string, input: unknown) {
+  const parsed = intakeSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: "INVALID_INTAKE" } as const;
+  const c = generationConfig();
+  const data = parsed.data;
+  const norm = await cachedValue(
+    "intake:v1:" +
+      hash(
+        JSON.stringify([
+          c.GENERATION_MODE,
+          c.LLM_PROVIDER,
+          c.LLM_MODEL_FAST,
+          data,
+        ]),
+      ),
+    normalizedSchema,
+    2592000,
+    () => normalizeIntake(data, { userId }),
+  );
+  if (!norm.allowed) return { ok: false, error: "UNSUPPORTED_TOPIC" } as const;
+  const level = data.startFromBeginner
+    ? "BEGINNER"
+    : norm.level === "ADVANCED"
+      ? "ADVANCED"
+      : "INTERMEDIATE";
+  const cacheKey = hash(
+    [
+      c.GENERATION_MODE === "fixture" ? "fixture-v1" : "v1",
+      norm.topic.toLowerCase(),
+      level,
+      norm.focus.toLowerCase(),
+    ].join("|"),
+  );
+  const db = getDatabase();
+  const where = {
+    cacheKey,
+    kind: "CANONICAL" as const,
+    status: "PUBLISHED" as const,
+    deletedAt: null,
+  };
+  const first = await db.course.findFirst({ where, select: { id: true } });
+  const vector = first
+    ? null
+    : await cachedEmbedding(topicText(norm.topic, level, norm.focus), {
+        userId,
+      });
+  const record = await db.$transaction(
+    async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${cacheKey},0))`;
+      const exact = await tx.course.findFirst({ where, select: { id: true } });
+      const near =
+        !exact && vector
+          ? await nearestCourse(
+              tx,
+              vector,
+              vectorModelName(),
+              level,
+              c.SEMANTIC_CACHE_MAX_DISTANCE,
+            )
+          : undefined;
+      const createdAt = new Date();
+      const base = {
+        userId,
+        createdAt,
+        minRevealAt: new Date(createdAt.getTime() + c.THEATER_MIN_MS),
+        topicRaw: data.topic,
+        priorKnowledge: data.priorKnowledge ?? null,
+        startFromBeginner: data.startFromBeginner,
+        steerDirection: data.steerDirection ?? null,
+        cacheKey,
+      };
+      const courseId = exact?.id ?? near?.id;
+      if (courseId) {
+        await tx.enrollment.upsert({
+          where: { userId_courseId: { userId, courseId } },
+          create: { userId, courseId },
+          update: {},
+        });
+        return tx.courseRequest.create({
+          data: {
+            ...base,
+            courseId,
+            resolution: exact ? "EXACT_CACHE_HIT" : "SEMANTIC_CACHE_HIT",
+            semanticDistance: near?.distance ?? null,
+            resolvedAt: createdAt,
+          },
+        });
+      }
+      const existing = await tx.generationJob.findFirst({
+        where: { cacheKey, status: { in: ["QUEUED", "RUNNING"] } },
+      });
+      const job =
+        existing ??
+        (await tx.generationJob.create({
+          data: {
+            cacheKey,
+            topic: norm.topic,
+            level,
+            steerDirection: norm.focus || null,
+          },
+        }));
+      return tx.courseRequest.create({
+        data: {
+          ...base,
+          generationJobId: job.id,
+          resolution: existing ? "JOINED_IN_FLIGHT" : null,
+          resolvedAt: existing ? createdAt : null,
+        },
+      });
+    },
+    { isolationLevel: "ReadCommitted" },
+  );
+  // The worker also dispatches committed QUEUED rows after a process or Redis outage.
+  if (record.generationJobId) {
+    // The committed request is already accepted. Maintenance retries dispatch every 30 seconds.
+    await enqueueGeneration(record.generationJobId).catch(() => undefined);
+  }
+  return {
+    ok: true,
+    requestId: record.id,
+    minRevealAt: record.minRevealAt.toISOString(),
+  } as const;
+}
+export async function readProgress(userId: string, id: string) {
+  if (!z.uuid().safeParse(id).success) return null;
+  const r = await getDatabase().courseRequest.findFirst({
+    where: { userId, id },
+    select: {
+      minRevealAt: true,
+      resolution: true,
+      course: { select: { slug: true } },
+      generationJob: {
+        select: {
+          status: true,
+          stage: true,
+          progressPct: true,
+          errorCode: true,
+        },
+      },
+    },
+  });
+  if (!r) return null;
+  const ready = r.course && Date.now() >= r.minRevealAt.getTime();
+  return {
+    minRevealAt: r.minRevealAt.toISOString(),
+    status:
+      r.resolution === "FAILED" || r.generationJob?.status === "FAILED"
+        ? "FAILED"
+        : ready
+          ? "READY"
+          : "WAITING",
+    stage: r.generationJob?.stage ?? null,
+    pct: r.generationJob?.progressPct ?? (r.course ? 100 : 0),
+    error: r.generationJob?.errorCode ?? null,
+    ...(ready && r.course ? { slug: r.course.slug } : {}),
+  };
+}
+export async function watchRequest(
+  userId: string,
+  id: string,
+  onChange: () => void,
+) {
+  const row = await getDatabase().courseRequest.findFirst({
+    where: { id, userId },
+    select: { generationJobId: true },
+  });
+  if (!row?.generationJobId) return () => undefined;
+  const sub = getRedis().duplicate();
+  sub.on("message", onChange);
+  try {
+    await sub.subscribe("progress:" + row.generationJobId);
+  } catch (error) {
+    sub.disconnect();
+    throw error;
+  }
+  return () => {
+    sub.disconnect();
+  };
+}

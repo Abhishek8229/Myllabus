@@ -16,7 +16,9 @@
     "@myllabus/db": "workspace:*",
     "@myllabus/queue": "workspace:*",
     "better-auth": "1.7.29",
-    "@better-auth/prisma-adapter": "1.7.29"
+    "@better-auth/prisma-adapter": "1.7.29",
+    "@myllabus/ai": "workspace:*",
+    "zod": "^4"
   },
   "devDependencies": {
     "@myllabus/tsconfig": "workspace:*"
