@@ -8,10 +8,10 @@ This file lists the conventions and constraints every change follows. [`ARCHITEC
 explains the reasoning behind them. If a change needs to break one of these rules, update this file
 in the same pull request and explain why (see [Changing these conventions](#16-changing-these-conventions)).
 
-**Project status: pre-alpha.** The data model (`prisma/schema.prisma`) and its migrations are done.
-The web app, worker and deployment configs described below are not written yet. Until they exist,
-the repo contains the docs, the Prisma schema and migrations, `prisma.config.ts`, `.env.example`
-and a root `package.json` with the database scripts.
+**Project status: pre-alpha, Stage 2.** The Prisma schema and migrations, local Compose services,
+workspace packages, Next.js web shell and BullMQ worker shell are implemented. The course UI,
+generation and ingestion pipelines, and production deployment configurations below describe
+the target design.
 
 ---
 
@@ -62,7 +62,7 @@ a pull request that updates this table.
 | ORM and migrations | Prisma ORM, `prisma-client` generator, `@prisma/adapter-pg` | `7.10.x` (Prisma 8 is still a release candidate) |
 | Job queue | BullMQ on its Redis backend, `ioredis` client | `bullmq 6.x`, `ioredis 6.x` |
 | Queue, cache, rate limits, locks, pub/sub | Any Redis-compatible server with `maxmemory-policy noeviction` | Valkey `8.x` or Redis `7.2+` |
-| Auth | Better Auth + Prisma adapter: GitHub OAuth and email magic links (SMTP, or SES on AWS) | `better-auth 1.7.x` |
+| Auth | Better Auth + Prisma adapter: Google OAuth only | `better-auth 1.7.x` |
 | Language models | Vercel AI SDK (`ai`); provider set by `LLM_PROVIDER`: `openai`, `anthropic`, `google`, `bedrock` or `openai-compatible` (Ollama, vLLM, OpenRouter, LM Studio) | `ai 7.x` |
 | Embeddings | 1024 dimensions from any provider that can produce them (see `.env.example`) | fixed by the schema |
 | Ingestion clients | `@mendable/firecrawl-js`, `@octokit/rest`, YouTube Data API v3 over `fetch`, pluggable transcript extractor | `firecrawl-js 4.x`, `octokit 22.x` |
@@ -83,11 +83,11 @@ server state, CSS-in-JS, Moment.js.
 
 - Configuration comes only from environment variables (twelve-factor). The same image runs on every
   platform.
-- Cloud SDKs appear only behind adapters: the AWS SDK is used by the Bedrock model provider and the
-  SES email transport, nowhere else.
+- Cloud SDKs appear only behind adapters. The Bedrock model provider uses the AWS SDK.
 - Nothing depends on the local filesystem surviving a restart. Uploads, caches and sessions live in
   Postgres or Redis.
-- Processes listen on `PORT` and bind `0.0.0.0`; health checks are plain HTTP endpoints.
+- Processes listen on `PORT` and bind `0.0.0.0`. Local development can set `WORKER_PORT` to run
+  both processes on one host. Health checks are plain HTTP endpoints.
 - Platform-specific files (`fly.toml`, `render.yaml`, `railway.json`, AWS task definitions) live in
   `deploy/` and contain no application logic.
 
@@ -134,6 +134,7 @@ myllabus/
 │   ├── compose/                  # docker-compose.yml (development) and compose.prod.yml (single host)
 │   ├── platforms/                # fly.toml, render.yaml, railway.json templates
 │   └── aws/                      # AWS reference setup: CLI scripts, task definitions, IAM policies
+├── docker-compose.yml            # root entry point for the local Compose services
 ├── prisma.config.ts
 ├── AGENTS.md
 └── ARCHITECTURE.md
@@ -440,8 +441,10 @@ not.
   `sha256(key).slice(0, 8)`.
 - Cloud credentials: prefer workload identity (IAM task roles on AWS) over static keys. Static keys
   are accepted only through the environment.
-- Auth: Better Auth session cookies (`httpOnly`, `secure`, `sameSite=lax`), with Redis as secondary
-  session storage. Every Server Action re-checks the session and, for forks, ownership.
+- Auth: Sign-in and sign-up use **Continue with Google**. Better Auth enables only Google OAuth
+  and disables email/password authentication. Session cookies are `httpOnly` and `sameSite=lax`,
+  with `secure` enabled on HTTPS origins. Redis is secondary session storage. Every Server Action
+  re-checks the session and, for forks, ownership.
   Authorization lives in `packages/core` use cases, not in the UI.
 - Third-party Markdown is rendered with `rehype-sanitize` (no raw HTML, no `javascript:` URLs) and
   the verified-link plugin. Outbound links use `rel="noopener noreferrer nofollow"`.
@@ -461,9 +464,9 @@ not.
 - Unit tests (Vitest): all of `packages/core`, model-output parsing in `packages/ai`, URL
   normalization, the SSRF guard, token bucket math, Firecrawl key selection, graph validation,
   streaks and ICS generation.
-- Integration tests (Vitest + Testcontainers with `pgvector/pgvector:pg17` and `valkey/valkey:8`):
-  run the real migrations, then test repositories, vector queries, triggers, generation
-  deduplication and the queue flow.
+- Integration tests (Vitest + Testcontainers): use `pgvector/pgvector:pg17` for the real migrations,
+  repositories, vector queries, triggers and generation deduplication. Use `valkey/valkey:8` for queue
+  tests when processors are implemented.
 - Provider HTTP is mocked with MSW from recorded fixtures. Tests never call paid APIs.
 - End-to-end (Playwright): intake, progress screen, roadmap and study room on a seeded course.
 - Coverage: at least 85% of lines in `packages/core` and `packages/ingest`.
@@ -487,14 +490,14 @@ Available now:
 | Command | What it does |
 | --- | --- |
 | `pnpm db:format` | Format `prisma/schema.prisma` |
-| `pnpm db:validate` | Validate the schema (`DATABASE_URL` must be set but is not contacted) |
+| `pnpm db:validate` | Validate the schema |
 | `pnpm db:diff:init` | Print the SQL that creates the schema from an empty database |
 | `pnpm db:generate` | Generate the Prisma client into `packages/db/src/generated/prisma` |
 | `pnpm db:migrate:new --name <x>` | Create, without applying, a migration from schema changes |
 | `pnpm db:migrate:deploy` | Apply pending migrations (CI and the release step on every platform) |
 
-Added with the application scaffolding: `pnpm dev`, `pnpm build`, `pnpm typecheck`, `pnpm lint`,
-`pnpm test`, `pnpm test:int`, `pnpm e2e`, `pnpm compose:up`.
+Stage 2 also provides `pnpm dev`, `pnpm build`, `pnpm typecheck`, `pnpm lint`, `pnpm test`,
+`pnpm test:int`, and `pnpm compose:up`. Add `pnpm e2e` when the learner flows are implemented.
 
 ## 15. Things to avoid
 

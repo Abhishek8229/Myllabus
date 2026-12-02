@@ -1,0 +1,16 @@
+{
+  "name": "@myllabus/eslint-config",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": "./index.mjs",
+  "dependencies": {
+    "eslint-config-next": "16.4.6",
+    "eslint-plugin-boundaries": "7.4.5",
+    "typescript-eslint": "8.74.0"
+  },
+  "peerDependencies": {
+    "eslint": "^10.0.0",
+    "typescript": "~6.0.0"
+  }
+}

@@ -1,0 +1,29 @@
+import { getDatabaseUrl } from "@myllabus/config";
+import { PrismaPg } from "@prisma/adapter-pg";
+import { PrismaClient } from "./generated/prisma/client.ts";
+
+export type { Prisma } from "./generated/prisma/client.ts";
+
+let database: PrismaClient | undefined;
+
+export function createDatabase(connectionString = getDatabaseUrl()) {
+  const adapter = new PrismaPg({
+    connectionString,
+    connectionTimeoutMillis: 2_000,
+  });
+  return new PrismaClient({ adapter });
+}
+
+export function getDatabase() {
+  database ??= createDatabase();
+  return database;
+}
+
+export async function pingDatabase() {
+  await getDatabase().$queryRaw`SELECT 1`;
+}
+
+export async function closeDatabase() {
+  await database?.$disconnect();
+  database = undefined;
+}

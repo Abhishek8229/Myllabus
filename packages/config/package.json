@@ -1,0 +1,21 @@
+{
+  "name": "@myllabus/config",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./local-env": "./src/local-env.mjs"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint . --max-warnings=0"
+  },
+  "dependencies": {
+    "zod": "^4.0.0"
+  },
+  "devDependencies": {
+    "@myllabus/tsconfig": "workspace:*",
+    "vitest": "5.1.2"
+  }
+}

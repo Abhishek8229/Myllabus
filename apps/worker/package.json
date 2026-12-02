@@ -1,0 +1,23 @@
+{
+  "name": "@myllabus/worker",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint . --max-warnings=0",
+    "dev": "node --env-file-if-exists=../../.env --watch src/main.ts",
+    "start": "node --env-file-if-exists=../../.env dist/main.js",
+    "build": "tsc -p tsconfig.build.json"
+  },
+  "dependencies": {
+    "@myllabus/config": "workspace:*",
+    "@myllabus/db": "workspace:*",
+    "@myllabus/queue": "workspace:*",
+    "pino": "^10.0.0",
+    "@myllabus/core": "workspace:*"
+  },
+  "devDependencies": {
+    "@myllabus/tsconfig": "workspace:*"
+  }
+}

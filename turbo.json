@@ -1,0 +1,50 @@
+{
+  "$schema": "https://turborepo.dev/schema.json",
+  "tasks": {
+    "db:generate": {
+      "inputs": [
+        "$TURBO_ROOT$/prisma/schema.prisma",
+        "$TURBO_ROOT$/prisma.config.ts"
+      ],
+      "outputs": ["src/generated/**"]
+    },
+    "build": {
+      "dependsOn": ["^build", "@myllabus/db#db:generate"],
+      "outputs": ["dist/**"]
+    },
+    "@myllabus/web#build": {
+      "dependsOn": ["^build", "@myllabus/db#db:generate"],
+      "cache": false
+    },
+    "typecheck": {
+      "dependsOn": ["^typecheck", "@myllabus/db#db:generate"]
+    },
+    "lint": {
+      "dependsOn": ["@myllabus/db#db:generate"]
+    },
+    "dev": {
+      "dependsOn": ["@myllabus/db#db:generate"],
+      "cache": false,
+      "persistent": true,
+      "passThroughEnv": [
+        "DATABASE_URL",
+        "REDIS_URL",
+        "APP_URL",
+        "BETTER_AUTH_*",
+        "GOOGLE_OAUTH_*",
+        "PORT",
+        "WORKER_PORT",
+        "LOG_LEVEL"
+      ]
+    },
+    "@myllabus/web#typecheck": {
+      "outputs": [".next/types/**", "next-env.d.ts"],
+      "dependsOn": ["^typecheck", "@myllabus/db#db:generate"]
+    }
+  },
+  "globalDependencies": [
+    "eslint.config.mjs",
+    "packages/eslint-config/index.mjs",
+    "packages/tsconfig/base.json"
+  ]
+}

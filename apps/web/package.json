@@ -1,0 +1,26 @@
+{
+  "name": "@myllabus/web",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "next typegen && tsc --noEmit",
+    "lint": "eslint . --max-warnings=0",
+    "dev": "node --import=@myllabus/config/local-env node_modules/next/dist/bin/next dev --hostname 0.0.0.0",
+    "build": "next build && node scripts/copy-static.mjs",
+    "start": "node --env-file-if-exists=../../.env .next/standalone/apps/web/server.js"
+  },
+  "dependencies": {
+    "@myllabus/config": "workspace:*",
+    "@myllabus/core": "workspace:*",
+    "better-auth": "1.7.29",
+    "next": "16.4.6",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@myllabus/tsconfig": "workspace:*",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0"
+  }
+}

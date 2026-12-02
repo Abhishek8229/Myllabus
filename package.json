@@ -9,15 +9,32 @@
     "node": ">=24.0.0 <25.0.0"
   },
   "scripts": {
-    "db:format": "prisma format",
-    "db:validate": "prisma validate",
-    "db:diff:init": "prisma migrate diff --from-empty --to-schema prisma/schema.prisma --script",
+    "compose:up": "docker compose up -d --wait",
     "db:generate": "prisma generate",
+    "db:validate": "prisma validate",
+    "build": "turbo run build",
+    "typecheck": "turbo run typecheck && tsc --noEmit",
     "db:migrate:new": "prisma migrate dev --create-only",
-    "db:migrate:deploy": "prisma migrate deploy"
+    "db:diff:init": "prisma migrate diff --from-empty --to-schema prisma/schema.prisma --script",
+    "db:migrate:deploy": "prisma migrate deploy",
+    "test:int": "pnpm db:generate && vitest run --project integration",
+    "db:format": "prisma format",
+    "test": "vitest run --project unit",
+    "dev": "turbo run dev",
+    "lint": "turbo run lint && eslint eslint.config.mjs packages/eslint-config prisma.config.ts vitest.config.ts --max-warnings=0"
   },
   "devDependencies": {
+    "@types/node": "^24.0.0",
+    "prettier": "^3.0.0",
+    "prisma": "7.10.1",
+    "@myllabus/tsconfig": "workspace:*",
+    "turbo": "2.11.13",
+    "typescript": "6.0.3",
+    "eslint": "10.16.0",
+    "@myllabus/eslint-config": "workspace:*",
+    "vitest": "5.1.2",
     "dotenv": "18.0.10",
-    "prisma": "7.10.1"
-  }
+    "@myllabus/config": "workspace:*"
+  },
+  "license": "MIT"
 }

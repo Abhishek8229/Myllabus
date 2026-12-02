@@ -1,0 +1,24 @@
+{
+  "name": "@myllabus/core",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./auth": "./src/auth.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint . --max-warnings=0"
+  },
+  "dependencies": {
+    "@myllabus/config": "workspace:*",
+    "@myllabus/db": "workspace:*",
+    "@myllabus/queue": "workspace:*",
+    "better-auth": "1.7.29",
+    "@better-auth/prisma-adapter": "1.7.29"
+  },
+  "devDependencies": {
+    "@myllabus/tsconfig": "workspace:*"
+  }
+}

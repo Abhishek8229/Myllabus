@@ -2,9 +2,10 @@
 
 > "Free courses. Built around you."
 
-**Status:** the data model in `prisma/schema.prisma` and its migrations are implemented and
-tested. The rest of this document describes the target design for the web app, worker and
-deployment. [`AGENTS.md`](AGENTS.md) lists the conventions that follow from it.
+**Status:** Stage 2 includes the Prisma schema and migrations, workspace, local Compose services,
+web and worker health endpoints, and Google OAuth. Course generation, learner features and
+production deployment below describe the target design. [`AGENTS.md`](AGENTS.md) lists the
+conventions that follow from it.
 
 ## Contents
 
@@ -45,8 +46,8 @@ The system has:
 - **Two backing services:** PostgreSQL 17 with pgvector (system of record, vector search, durable
   caches) and a Redis-compatible server (queues, token buckets, locks, pub/sub, session and render
   caches).
-- **Pluggable providers** chosen by environment variables: the language model (OpenAI, Anthropic,
-  Gemini, Bedrock or any OpenAI-compatible endpoint), email (SMTP or SES) and the ingestion APIs.
+- **External providers:** Google OAuth for authentication, the ingestion APIs, and a configurable
+  language model (OpenAI, Anthropic, Gemini, Bedrock or any OpenAI-compatible endpoint).
 
 It runs anywhere those two images and two services can run: Docker Compose on one machine, Railway,
 Render, Fly.io, Vercel (web app only), or AWS. [Section 11](#11-deployment) covers each option, and
@@ -93,7 +94,7 @@ flowchart LR
   pg[(PostgreSQL 17<br/>+ pgvector)]
   redis[(Redis-compatible server<br/>queues, buckets, locks, pub/sub)]
   llm[Model provider<br/>OpenAI, Anthropic, Gemini,<br/>Bedrock, OpenAI-compatible]
-  mail[Email<br/>SMTP or SES]
+  google[Google OAuth]
   yt[YouTube Data API v3<br/>+ transcript extractor]
   fc[Firecrawl<br/>key pool]
   jina[Jina Reader<br/>fallback]
@@ -105,7 +106,7 @@ flowchart LR
   web --> pg
   web --> redis
   web -->|tutor stream| llm
-  web --> mail
+  web --> google
   worker --> pg
   worker --> redis
   worker --> llm
@@ -131,10 +132,9 @@ Each row records the choice, what it was compared with, why it won and what it c
 | Database | **PostgreSQL 17 + pgvector** | Postgres plus a vector database, MongoDB | Relational integrity for the skill tree, forks and progress, with vector search in the same transaction (the semantic cache check and insert are atomic). Vector volume is small: thousands of courses, at most a few million chunks. Available from nearly every managed Postgres host | HNSW tuning is ours; vector columns need raw SQL |
 | ORM | **Prisma 7.10** (`prisma-client` generator, `@prisma/adapter-pg`) | Drizzle, Kysely | A declarative schema file that reviews well; mature migrations with drift detection; Prisma 7 drops the Rust query engine (smaller images, faster cold starts, works on serverless); partial indexes supported (preview) | No native vector type or HNSW index in the schema: vectors are `Unsupported` columns behind a small raw-SQL module, and HNSW indexes live in an `x_` migration protected by a CI check |
 | Redis server | **Any Redis-compatible server with `noeviction`** (Valkey 8 or Redis 7.2+) | Memcached, platform KV stores | One service covers queues, rate limits, locks, pub/sub and caches. BullMQ requires `noeviction` ([BullMQ docs](https://docs.bullmq.io/guide/going-to-production)) | Servers billed per command are expensive with BullMQ, which polls and holds blocking connections |
-| Auth | **Better Auth** (GitHub OAuth + email magic links) | Auth.js, hosted auth vendors | TypeScript-first, Prisma adapter, sessions in our database with Redis as secondary storage, no per-user fees, nothing to configure outside the app | We own auth security updates |
+| Auth | **Better Auth** (Google OAuth only) | Auth.js, hosted auth vendors | TypeScript-first, Prisma adapter, sessions in our database with Redis as secondary storage, no per-user fees, one Google OAuth web application per deployment | We own auth security updates |
 | Model access | **Vercel AI SDK**, provider chosen by `LLM_PROVIDER` | Provider SDKs directly, LangChain | One interface for structured output (Zod), streaming and switching providers. Self-hosters can use a local OpenAI-compatible server; the AWS reference uses Bedrock with IAM-role auth and no key to leak | The abstraction lags new provider features |
 | Embeddings | **1024 dimensions, model recorded per row** | 1536 or 3072 dimensions | 1024 is native for Titan Text Embeddings V2 and common local models (mxbai-embed-large), and a supported truncation for OpenAI and Gemini embeddings, so providers stay interchangeable; smaller HNSW indexes | Switching models means re-embedding (tracked by `embedding_model`) |
-| Email | **SMTP, or SES through its adapter** | Vendor SDKs | SMTP works with every provider; SES on AWS avoids static credentials | Two transports to test |
 | Packaging and hosting | **Multi-arch container images**; AWS ECS Fargate as the production reference | Kubernetes, VMs, serverless-only | The same images run on Compose, Railway, Render, Fly.io and ECS; the web app also builds natively on Vercel | Autoscaling and blue/green features differ by platform; [section 11](#11-deployment) covers each |
 | Observability | **pino JSON on stdout + OpenTelemetry over OTLP** | Vendor agents, CloudWatch-only metrics | Every platform collects stdout; OTLP works with any backend (Grafana, Honeycomb, Datadog, CloudWatch through ADOT) | A collector to run where the platform has none |
 | Monorepo | **pnpm workspaces + Turborepo** | Nx, separate repos | Web and worker share domain code, Zod schemas and queue contracts at one version; cached builds | Package boundaries must be linted |
@@ -551,12 +551,11 @@ erDiagram
 ### Schema validation
 
 - `prisma format` and `prisma validate` pass on Prisma 7.10.1.
-- `prisma migrate deploy` applies both migrations to PGlite (PostgreSQL 17 compiled to WASM) with
-  pgvector, over the Postgres wire protocol. The integration suite will repeat these checks against a
-  full PostgreSQL 17 server through Testcontainers.
+- `pnpm prisma migrate deploy` applies both migrations to PostgreSQL 17 with pgvector in local Compose.
 - Diffing the migration history against the schema shows only the two documented `x_` HNSW
   indexes, which the CI check in `AGENTS.md` protects.
-- 35 SQL assertions pass against the migrated database. They cover the CANONICAL/FORK shape, cache
+- `pnpm test:int` applies both migrations to a fresh PostgreSQL 17 and pgvector container and runs
+  38 integration tests. They cover the CANONICAL/FORK shape, cache
   key uniqueness and reuse after archiving, rejected cross-course modules and edges, YouTube and https
   source checks, cycle rejection (single row and within one bulk statement), self-loops, an accepted
   diamond-shaped graph, the upvote and fork counters, progress requiring enrollment, the skip shape,
@@ -682,12 +681,14 @@ period: allow 30 seconds for `web` and 120 seconds for `worker` where the platfo
 | PostgreSQL | version 17 with pgvector 0.8+; the migration role can run `CREATE EXTENSION vector`; a direct (unpooled) URL for migrations | `pgvector/pgvector:pg17` in Docker, AWS RDS, Neon, Render Postgres, Crunchy Bridge, a pgvector Postgres template on Railway |
 | Redis-compatible server | Valkey 8 or Redis 7.2+, `maxmemory-policy noeviction`, long-lived connections | `valkey/valkey:8` in Docker, ElastiCache for Valkey, Render Key Value, Railway Redis, a Valkey app on Fly.io |
 | Model provider | one of the `LLM_PROVIDER` options and a 1024-dimension embedding model | OpenAI, Anthropic + an embedding provider, Gemini, Bedrock, Ollama or vLLM |
-| Email | SMTP, or SES | any SMTP provider |
 | Outbound HTTPS | the worker reaches YouTube, Firecrawl, Jina, GitHub and the model provider | |
 
-Configuration is entirely environment variables; [`.env.example`](.env.example) lists them all. The
-required ones are `DATABASE_URL`, `REDIS_URL`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL` and `APP_URL`,
-plus the keys for whichever providers are enabled.
+Configuration comes from environment variables listed in [`.env.example`](.env.example).
+The services use `DATABASE_URL` and `REDIS_URL`. Google sign-in uses `GOOGLE_OAUTH_CLIENT_ID`,
+`GOOGLE_OAUTH_CLIENT_SECRET` and `BETTER_AUTH_SECRET`, plus `BETTER_AUTH_URL` (which defaults to
+`APP_URL`). Register `{BETTER_AUTH_URL}/api/auth/callback/google` as an authorized redirect URI.
+Better Auth uses the Prisma adapter with Redis as secondary session storage. **Continue with Google**
+is the only sign-in and sign-up method.
 
 ### 11.2 Release procedure
 
@@ -765,7 +766,6 @@ Neon for RDS, or Grafana Cloud for CloudWatch) by changing environment variables
 | Redis | `noeviction`, replicated | ElastiCache for Valkey with a custom parameter group |
 | Secrets | injected as environment variables | Secrets Manager, referenced by ECS `secrets` |
 | Model provider | `LLM_PROVIDER` | Amazon Bedrock through the task role |
-| Email | SMTP or SES | Amazon SES through the task role |
 | Logs, metrics, traces | stdout and OTLP | CloudWatch Logs; ADOT collector to CloudWatch metrics and X-Ray |
 | DNS | | Route 53 |
 
@@ -951,11 +951,11 @@ SECRET_ARN=$(jq -n \
   --arg db "postgresql://myllabus:$DB_PASSWORD@$DB_HOST:5432/myllabus?sslmode=require" \
   --arg redis "rediss://$REDIS_HOST:6379" \
   --arg auth "$(openssl rand -base64 32)" \
-  --arg ghid "$GITHUB_OAUTH_CLIENT_ID" --arg ghsec "$GITHUB_OAUTH_CLIENT_SECRET" \
+  --arg googleId "$GOOGLE_OAUTH_CLIENT_ID" --arg googleSecret "$GOOGLE_OAUTH_CLIENT_SECRET" \
   --arg yt "$YOUTUBE_API_KEY" --arg fc "$FIRECRAWL_API_KEYS" \
   --arg jina "${JINA_API_KEY:-}" --arg gh "$GITHUB_TOKEN" \
   '{DATABASE_URL:$db, REDIS_URL:$redis, BETTER_AUTH_SECRET:$auth,
-    GITHUB_OAUTH_CLIENT_ID:$ghid, GITHUB_OAUTH_CLIENT_SECRET:$ghsec,
+    GOOGLE_OAUTH_CLIENT_ID:$googleId, GOOGLE_OAUTH_CLIENT_SECRET:$googleSecret,
     YOUTUBE_API_KEY:$yt, FIRECRAWL_API_KEYS:$fc, JINA_API_KEY:$jina, GITHUB_TOKEN:$gh}' \
   | aws secretsmanager create-secret --name "$APP/prod" --secret-string file:///dev/stdin \
       --query ARN --output text)
@@ -999,8 +999,7 @@ aws iam put-role-policy --role-name "$APP-exec" --policy-name read-app-secret --
 aws iam create-role --role-name "$APP-web-task"    --assume-role-policy-document "$(trust ecs-tasks.amazonaws.com)"
 aws iam create-role --role-name "$APP-worker-task" --assume-role-policy-document "$(trust ecs-tasks.amazonaws.com)"
 # deploy/aws/iam/web-task.json:    bedrock:InvokeModel and InvokeModelWithResponseStream on the
-#                                  configured model and inference-profile ARNs; ses:SendEmail on the
-#                                  domain identity; cloudwatch:PutMetricData with the condition
+#                                  configured model and inference-profile ARNs; cloudwatch:PutMetricData with the condition
 #                                  cloudwatch:namespace = Myllabus/*
 # deploy/aws/iam/worker-task.json: the same Bedrock actions and PutMetricData
 aws iam put-role-policy --role-name "$APP-web-task"    --policy-name app --policy-document file://deploy/aws/iam/web-task.json
@@ -1100,7 +1099,6 @@ reference setup chooses its providers; every other platform sets the same variab
         { "name": "LLM_PROVIDER", "value": "bedrock" },
         { "name": "EMBEDDING_PROVIDER", "value": "bedrock" },
         { "name": "EMBEDDING_MODEL", "value": "amazon.titan-embed-text-v2:0" },
-        { "name": "EMAIL_TRANSPORT", "value": "ses" },
         { "name": "CLIENT_IP_HEADER", "value": "x-forwarded-for" },
         { "name": "TRUSTED_PROXY_COUNT", "value": "2" },
         { "name": "THEATER_MIN_MS", "value": "15000" }
@@ -1108,7 +1106,9 @@ reference setup chooses its providers; every other platform sets the same variab
       "secrets": [
         { "name": "DATABASE_URL", "valueFrom": "${SECRET_ARN}:DATABASE_URL::" },
         { "name": "REDIS_URL", "valueFrom": "${SECRET_ARN}:REDIS_URL::" },
-        { "name": "BETTER_AUTH_SECRET", "valueFrom": "${SECRET_ARN}:BETTER_AUTH_SECRET::" }
+        { "name": "BETTER_AUTH_SECRET", "valueFrom": "${SECRET_ARN}:BETTER_AUTH_SECRET::" },
+        { "name": "GOOGLE_OAUTH_CLIENT_ID", "valueFrom": "${SECRET_ARN}:GOOGLE_OAUTH_CLIENT_ID::" },
+        { "name": "GOOGLE_OAUTH_CLIENT_SECRET", "valueFrom": "${SECRET_ARN}:GOOGLE_OAUTH_CLIENT_SECRET::" }
       ],
       "healthCheck": {
         "command": ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""],
@@ -1254,8 +1254,7 @@ DNS uses Route 53 alias records: `${DOMAIN}` points at the distribution (CloudFr
 zone `Z2FDTNDATAQYW2`) and `origin.${DOMAIN}` at the ALB (its `CanonicalHostedZoneId` from
 `describe-load-balancers`), both through `aws route53 change-resource-record-sets`.
 
-For email, run `aws sesv2 create-email-identity --email-identity "$DOMAIN"`, publish the three DKIM
-CNAMEs, and request SES production access before launch.
+Register the public HTTPS OAuth callback in the Google OAuth web application before launch.
 
 ### 12.13 Alarms and budget
 
@@ -1352,17 +1351,36 @@ single VM.
 
 ## 14. Local development
 
-`deploy/compose/docker-compose.yml` starts:
+From the repository root, copy `.env.example` to `.env` and run:
 
-- `postgres`: `pgvector/pgvector:pg17` on port 5432, with the credentials in `.env.example`;
-- `valkey`: `valkey/valkey:8` with `--maxmemory-policy noeviction` on port 6379.
+```bash
+pnpm install --frozen-lockfile
+docker compose up -d --wait
+pnpm prisma migrate deploy
+pnpm dev
+```
 
-The web app and worker run on the host with `pnpm dev` (Turborepo starts both). Provider calls are
-real only when the developer adds their own keys to `.env`; otherwise those adapters report
-"disabled" and seed data provides a demo course. For a fully local setup with no paid APIs, point
-`LLM_PROVIDER` and `EMBEDDING_PROVIDER` at Ollama through `openai-compatible`. Integration tests use
-Testcontainers with the same images, so development, CI and production run the same PostgreSQL
-major and pgvector.
+The root Compose file includes `deploy/compose/docker-compose.yml`. PostgreSQL 17 with pgvector
+and Valkey 8 expose local ports 5432 and 6379. Valkey uses `maxmemory-policy noeviction`. Both
+services have health checks and named volumes.
+
+Turborepo starts the Next.js web app on port 3000 and the BullMQ worker on port 3001. The web
+endpoints are `/api/health` and `/api/ready`. The worker endpoints are `/health` and `/ready`.
+Readiness checks PostgreSQL and Valkey. The worker opens the maintenance queue connection.
+Course generation and job processors are deferred to later stages.
+
+After `pnpm build`, run `pnpm --filter @myllabus/web start` and
+`pnpm --filter @myllabus/worker start` in separate terminals to check the production builds locally.
+The web build bypasses the Turbo cache because the standalone bundle contains pnpm symlinks that
+exceed Turbo's archive link limits on Windows.
+
+To enable **Continue with Google**, set `BETTER_AUTH_SECRET` to a generated secret of at least
+32 characters and fill in the two `GOOGLE_OAUTH_*` values in `.env`. Register
+`http://localhost:3000/api/auth/callback/google` as the local authorized redirect URI.
+
+Run `pnpm test:int` against a running Docker engine. Testcontainers launches a separate
+PostgreSQL 17 instance with pgvector, applies the real Prisma migrations and tears the container
+down when the tests finish.
 
 ## 15. Known limitations and next steps
 
