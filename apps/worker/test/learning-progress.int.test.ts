@@ -75,7 +75,7 @@ beforeAll(async () => {
       quiz:
         l.cachedQuizJson === null ? null : quizSchema.parse(l.cachedQuizJson),
     });
-  // Both videos fall back to the same description, so content dedup keeps one of them.
+  // Both transcript-less videos stay, although they share one channel description.
   expect(
     [...lessons.values()]
       .map((l) => [l.contentCompleteness, l.quiz !== null])
@@ -85,6 +85,7 @@ beforeAll(async () => {
     ["FULL_TEXT", true],
     ["FULL_TEXT", true],
     ["FULL_TEXT", true],
+    ["METADATA_ONLY", false],
     ["METADATA_ONLY", false],
   ]);
 }, 120_000);

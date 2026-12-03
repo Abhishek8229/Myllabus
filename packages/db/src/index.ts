@@ -38,5 +38,6 @@ export {
   tutorChunks,
   indexSource,
   indexLesson,
+  lessonEmbeddings,
   nearestCourse,
 } from "./vector/generation.ts";

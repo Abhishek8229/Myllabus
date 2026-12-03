@@ -11,7 +11,13 @@ export {
   readProgress,
   cachedEmbedding,
   topicText,
+  courseCacheKey,
 } from "./intake/generate.ts";
+export {
+  applyPriorKnowledgeSkips,
+  priorKnowledgeVectors,
+  cachedPriorKnowledgeVectors,
+} from "./progress/personalize.ts";
 export { planEdges } from "./skill-tree/plan.ts";
 export {
   splitPriorKnowledge,

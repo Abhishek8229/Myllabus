@@ -210,7 +210,8 @@ export const updateLessonProgress = accessUseCase(
     });
   },
 );
-async function enrollmentCompletion(
+/** Sets or clears enrollments.completed_at once every lesson is completed or skipped. */
+export async function enrollmentCompletion(
   tx: Tx,
   userId: string,
   courseId: string,

@@ -2,7 +2,11 @@ import { getDatabase, indexCourse, indexLesson } from "@myllabus/db";
 import { generationConfig } from "@myllabus/config";
 import { vectorModelName } from "@myllabus/ai";
 import type { Plan, Quiz } from "@myllabus/ai";
-import { planEdges } from "@myllabus/core";
+import {
+  applyPriorKnowledgeSkips,
+  cachedPriorKnowledgeVectors,
+  planEdges,
+} from "@myllabus/core";
 import type { VerifiedSource } from "./sources.ts";
 export interface Assignment {
   source: VerifiedSource;
@@ -132,12 +136,19 @@ export async function assemble(
       }
       const requests = await tx.courseRequest.findMany({
         where: { generationJobId: id },
-        select: { userId: true },
+        select: { userId: true, priorKnowledge: true },
       });
       await tx.enrollment.createMany({
         data: requests.map((r) => ({ userId: r.userId, courseId: course.id })),
         skipDuplicates: true,
       });
+      // Statement vectors were cached at intake and warmed before this transaction.
+      for (const r of requests) {
+        if (!r.priorKnowledge) continue;
+        const statements = await cachedPriorKnowledgeVectors(r.priorKnowledge);
+        if (statements)
+          await applyPriorKnowledgeSkips(tx, r.userId, course.id, statements);
+      }
       await tx.courseRequest.updateMany({
         where: { generationJobId: id, resolution: null },
         data: {

@@ -4,6 +4,7 @@ import { cachedEmbedding } from "@myllabus/core";
 import { providerRequest, vectorModelName } from "@myllabus/ai";
 import {
   Sources,
+  contentIdentity,
   digest,
   fixtureTransport,
   candidateSchema,
@@ -101,15 +102,16 @@ export async function ingest(
       cached &&
       cached.expiresAt > new Date() &&
       cached.status === "OK" &&
-      cached.embeddingModel === vectorModelName()
+      cached.embeddingModel === vectorModelName() &&
+      // Before contentIdentity, distinct transcript-less videos were merged. Refetch to repair.
+      !(cached.contentCompleteness === "METADATA_ONLY" && cached.duplicateOfId)
     )
       return cached.duplicateOfId ?? cached.id;
     const doc = documentSchema.parse(
       await sources(id, transport).fetch(candidate),
     );
-    const contentHash = digest(
-      doc.text.normalize("NFKC").replace(/\s+/g, " ").trim(),
-    );
+    const identity = contentIdentity(doc);
+    const contentHash = identity.hash;
     const vector = await cachedEmbedding(doc.text, { generationJobId: id });
     const fields = {
       normalizedUrl: url,
@@ -148,6 +150,7 @@ export async function ingest(
           vector,
           vectorModelName(),
           generationConfig().SOURCE_DEDUP_MAX_DISTANCE,
+          identity.comparable,
         );
         return duplicate ?? row.id;
       },

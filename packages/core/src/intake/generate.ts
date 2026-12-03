@@ -4,7 +4,6 @@ import { generationConfig } from "@myllabus/config";
 import {
   normalizeIntake,
   normalizedSchema,
-  embedText,
   vectorModelName,
 } from "@myllabus/ai";
 import { getDatabase, nearestCourse } from "@myllabus/db";
@@ -14,6 +13,12 @@ import {
   enqueueGeneration,
   getRedis,
 } from "@myllabus/queue";
+import { cachedEmbedding } from "../cache/embeddings.ts";
+import {
+  applyPriorKnowledgeSkips,
+  priorKnowledgeVectors,
+} from "../progress/personalize.ts";
+export { cachedEmbedding } from "../cache/embeddings.ts";
 
 export const intakeSchema = z
   .strictObject({
@@ -26,15 +31,20 @@ export const intakeSchema = z
     error: "Supply prior knowledge when starting above beginner.",
   });
 const hash = (v: string) => createHash("sha256").update(v).digest("hex");
-export async function cachedEmbedding(
-  value: string,
-  ctx: { userId?: string; generationJobId?: string },
+/** sha256 of the normalized (topic, level, steer) tuple (ARCHITECTURE.md section 5.1). */
+export function courseCacheKey(
+  mode: "live" | "fixture",
+  topic: string,
+  level: string,
+  focus: string,
 ) {
-  return cachedValue(
-    "embedding:" + hash(vectorModelName() + "|" + value),
-    z.array(z.number()).length(1024),
-    2592000,
-    () => embedText(value, ctx),
+  return hash(
+    [
+      mode === "fixture" ? "fixture-v1" : "v1",
+      topic.toLowerCase(),
+      level,
+      focus.toLowerCase(),
+    ].join("|"),
   );
 }
 export function topicText(topic: string, level: string, focus: string | null) {
@@ -69,14 +79,16 @@ export async function submitCourse(
     : norm.level === "ADVANCED"
       ? "ADVANCED"
       : "INTERMEDIATE";
-  const cacheKey = hash(
-    [
-      c.GENERATION_MODE === "fixture" ? "fixture-v1" : "v1",
-      norm.topic.toLowerCase(),
-      level,
-      norm.focus.toLowerCase(),
-    ].join("|"),
+  const cacheKey = courseCacheKey(
+    c.GENERATION_MODE,
+    norm.topic,
+    level,
+    norm.focus,
   );
+  // Embedded outside the transaction, and cached for the worker when this becomes a generation.
+  const knowledge = data.priorKnowledge
+    ? await priorKnowledgeVectors(data.priorKnowledge, { userId })
+    : [];
   const db = getDatabase();
   const where = {
     cacheKey,
@@ -122,6 +134,7 @@ export async function submitCourse(
           create: { userId, courseId },
           update: {},
         });
+        await applyPriorKnowledgeSkips(tx, userId, courseId, knowledge);
         return tx.courseRequest.create({
           data: {
             ...base,

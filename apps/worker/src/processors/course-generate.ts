@@ -14,7 +14,12 @@ import {
   boundedText,
 } from "@myllabus/ai";
 import { generationConfig } from "@myllabus/config";
-import { planEdges, cachedEmbedding, topicText } from "@myllabus/core";
+import {
+  planEdges,
+  cachedEmbedding,
+  topicText,
+  priorKnowledgeVectors,
+} from "@myllabus/core";
 import { candidateSchema, digest } from "@myllabus/ingest";
 import {
   queueFor,
@@ -302,6 +307,15 @@ export async function processCourse(job: Work, token: string) {
     topicText(record.topic, record.level, record.steerDirection),
     { generationJobId: id },
   );
+  // Make sure every requester's prior-knowledge vectors are cached before assembly, which
+  // applies the skips inside its transaction without calling a provider.
+  const learners = await db.courseRequest.findMany({
+    where: { generationJobId: id, priorKnowledge: { not: null } },
+    select: { priorKnowledge: true },
+  });
+  for (const { priorKnowledge } of learners)
+    if (priorKnowledge)
+      await priorKnowledgeVectors(priorKnowledge, { generationJobId: id });
   await progress(job, id, "ASSEMBLING", 95);
   await assemble(id, plan, assignments, vector);
   await job.updateProgress({ stage: "ASSEMBLING", pct: 100 });

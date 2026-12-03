@@ -12,7 +12,11 @@ export default defineConfig({
       {
         test: {
           name: "integration",
-          include: ["packages/**/*.int.test.ts", "apps/**/*.int.test.ts"],
+          include: [
+            "packages/**/*.int.test.ts",
+            "apps/**/*.int.test.ts",
+            "prisma/**/*.int.test.ts",
+          ],
           // Provisions an isolated, migrated PostgreSQL database and Redis database per file.
           setupFiles: ["./test/integration.setup.ts"],
           hookTimeout: 180_000,

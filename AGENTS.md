@@ -8,11 +8,13 @@ This file lists the conventions and constraints every change follows. [`ARCHITEC
 explains the reasoning behind them. If a change needs to break one of these rules, update this file
 in the same pull request and explain why (see [Changing these conventions](#16-changing-these-conventions)).
 
-**Project status: pre-alpha, Stage 6.** The learner UI uses the public library and authenticated
+**Project status: pre-alpha, Stage 7.** The learner UI uses the public library and authenticated
 course, progress, quiz, notes and dashboard APIs. Verified source discovery and syllabus assembly
-run through the web app and worker. Stage 6 adds the verification suite: critical-path
-integration tests, the `evals/` quality harness and GitHub Actions CI. Practice-link discovery,
-prior-knowledge skips at enrollment and production deployment below describe the target design.
+run through the web app and worker, and prior-knowledge skips apply at enrollment. Stage 6 added
+the verification suite (critical-path integration tests, the `evals/` harness and GitHub Actions
+CI); Stage 7 adds the starter catalog (`pnpm db:seed`), `README.md` and `CONTRIBUTING.md`.
+Practice-link discovery, container images and production deployment below describe the target
+design.
 
 ---
 
@@ -33,8 +35,10 @@ prior-knowledge skips at enrollment and production deployment below describe the
    it.
 4. **Canonical courses are shared and read-only.** Personalization (skipped nodes, prior
    knowledge) lives per learner in `lesson_progress`. Only the worker writes canonical content and
-   its generate-once artifacts (notes, quiz, embeddings). Users change a course only by forking it
-   (**Fork & Improve**).
+   its generate-once artifacts (notes, quiz, embeddings). The one exception is the operator's
+   `pnpm db:seed`, which inserts starter courses whose slug does not exist yet. On later runs it
+   only refreshes a starter course's vectors and cache key after an embedding-model change, and
+   never touches its content. Users change a course only by forking it (**Fork & Improve**).
 5. **Generate once.** AI notes and quizzes are generated at most once per lesson and stored in
    `lessons`. The quiz answer key never leaves the server; grading happens server-side.
 6. **Bring your own keys.** Every external credential comes from the environment: `.env` locally,
@@ -130,7 +134,9 @@ myllabus/
 │   └── tsconfig/
 ├── prisma/
 │   ├── schema.prisma             # data model (source of truth)
-│   └── migrations/               # generated and reviewed SQL, plus x_* invariants
+│   ├── migrations/               # generated and reviewed SQL, plus x_* invariants
+│   ├── seed.ts                   # `pnpm db:seed` entry (prisma.config.ts migrations.seed)
+│   └── seed/                     # starter catalog: verbatim licensed excerpts, validated quizzes
 ├── deploy/
 │   ├── compose/                  # docker-compose.yml (development) and compose.prod.yml (single host)
 │   ├── platforms/                # fly.toml, render.yaml, railway.json templates
@@ -158,6 +164,7 @@ queue       -> config
 db          -> config
 config      -> nothing internal
 evals       -> ai, core, ingest, db (closing the ledger connection), config
+prisma/seed -> core, ai, ingest, db (including the vector helpers), config
 ```
 
 - `apps/web` never imports `packages/ingest`. All third-party fetching happens in the worker.
@@ -527,6 +534,7 @@ Available now:
 | `pnpm test:int` | Integration tests, each file on its own PostgreSQL 17 + pgvector and Valkey 8 stores |
 | `pnpm evals` | Offline quality evals over `evals/fixtures`; `--json <path>` writes the full report |
 | `pnpm evals --live` | The same suites against the configured providers (needs keys, prices and `DATABASE_URL`) |
+| `pnpm db:seed` | Idempotent starter catalog (`prisma db seed`); embeds through the metered gateway, or seeds without vectors and says so |
 
 The workspace also provides `pnpm dev`, `pnpm build`, `pnpm typecheck`, `pnpm lint`, `pnpm test`
 and `pnpm compose:up`. Add `pnpm e2e` when the learner flows are implemented.

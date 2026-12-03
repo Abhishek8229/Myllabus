@@ -63,6 +63,19 @@ export const documentSchema = candidateSchema.extend({
   durationSeconds: z.number().int().positive().optional(),
 });
 export type Document = z.infer<typeof documentSchema>;
+/**
+ * How a fetched document takes part in duplicate detection (ARCHITECTURE.md section 5.2).
+ * Only full text identifies content. A video without a transcript is stored with its description,
+ * and channels reuse one generic description across many videos, so similar metadata says
+ * nothing about the videos themselves. Metadata-only documents are therefore never merged with
+ * another document, and never serve as the original another document is merged into.
+ */
+export function contentIdentity(doc: Pick<Document, "text" | "completeness">) {
+  return {
+    hash: digest(doc.text.normalize("NFKC").replace(/\s+/g, " ").trim()),
+    comparable: doc.completeness === "FULL_TEXT",
+  };
+}
 export class ProviderError extends Error {
   readonly status: number;
   readonly retryMs: number;

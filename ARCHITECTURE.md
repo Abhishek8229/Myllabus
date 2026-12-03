@@ -2,11 +2,13 @@
 
 > "Free courses. Built around you."
 
-**Status:** Stage 6 adds the verification suite on top of Stage 5's learner UI, public course
-library, authenticated learning and request lists, progress, personal notes and quiz grading:
-critical-path integration tests, the `evals/` quality harness and GitHub Actions CI
-([section 14.1](#141-verification-tests-evals-and-ci)). Practice-link discovery, prior-knowledge
-skips at enrollment and production deployment below describe the target design.
+**Status:** Stage 7 packages Myllabus for open source and self-hosting: the idempotent starter
+catalog (`pnpm db:seed`, [section 14](#14-local-development)), `README.md` and `CONTRIBUTING.md`.
+It also applies prior-knowledge skips at enrollment ([section 5.1](#51-intake-cache-lookup-and-the-progress-screen))
+and keeps transcript-less videos out of content deduplication ([section 5.2](#52-generation-pipeline)).
+This builds on Stage 6's verification suite ([section 14.1](#141-verification-tests-evals-and-ci))
+and Stage 5's learner UI, library, progress, notes and quiz grading. Practice-link discovery,
+container images and production deployment below describe the target design.
 [`AGENTS.md`](AGENTS.md) lists the conventions that follow from it.
 
 ## Contents
@@ -234,10 +236,20 @@ client never reveals the course before it, whatever the cache outcome.
   2 seconds. EventSource reconnects on its own if a platform closes long connections.
 
 **Prior-knowledge skips.** On enrollment, "What Have You Learned So Far?" is split into up to 20
-statements and embedded in one batch call. Each lesson embedding is compared against them with an
-exact scan (a course has at most 40 lessons). Lessons within `PRIOR_KNOWLEDGE_SKIP_MAX_DISTANCE`
-get `lesson_progress.status = SKIPPED` with `skip_reason = PRIOR_KNOWLEDGE_MATCH` and show on the
-roadmap as "Looks like you know this", with undo. No model call is involved.
+statements (`splitPriorKnowledge`) and embedded in one batch call, reusing cached vectors. Each
+lesson embedding is compared against them with an exact scan (a course has at most 40 lessons).
+Lessons within `PRIOR_KNOWLEDGE_SKIP_MAX_DISTANCE` get `lesson_progress.status = SKIPPED` with
+`skip_reason = PRIOR_KNOWLEDGE_MATCH` and show on the roadmap as "Looks like you know this", with
+undo. No chat model is involved.
+
+- **Where it runs.** `submitCourse` embeds the statements before its transaction and applies the
+  skips inside it when the intake resolves to an existing course. For a generation, the worker
+  warms the same cached vectors before assembly and applies every requester's skips inside the
+  assembly transaction, so a course is never revealed before its skips exist.
+- **What it never overwrites.** Skips are inserted only for lessons with no progress row. A lesson
+  the learner completed, started or un-skipped keeps its state, so a later intake can only add
+  skips. Skips are not study activity and do not touch streaks; a course whose every lesson is
+  known is marked complete.
 
 **Calling the Stage 3 API.** With a Google session cookie, send a same-origin
 `POST /api/courses/generate` with `Content-Type: application/json` and a body such as
@@ -246,7 +258,7 @@ roadmap as "Looks like you know this", with undo. No model call is involved.
 and `minRevealAt`. The session owner can poll `GET /api/requests/{id}` or subscribe to
 `GET /api/requests/{id}/events`. The server withholds the slug until the reveal timestamp.
 
-**Running the slice locally.** Run `pnpm compose:up`, `pnpm prisma migrate deploy`, then
+**Running the slice locally.** Run `pnpm compose:up`, `pnpm db:migrate:deploy`, `pnpm db:seed`, then
 `pnpm dev`. For live generation, configure Google OAuth, the selected language and embedding
 models, their credentials and their `MODEL_PRICES_JSON` entries in the root environment.
 Bedrock accepts a bearer token or the AWS SDK's lazy Node credential chain, including ECS task roles.
@@ -302,9 +314,13 @@ flowchart TD
   per course), with results cached in `search_cache`. Each lesson gets at most 8 candidates.
 - **Ingestion is shared across courses.** Each flow owns its child jobs. A lease keyed by URL hash
   coalesces concurrent fetches, and `url_cache` reuses verified content across flows.
-- **Duplicate sources are dropped.** After embedding, a candidate within `SOURCE_DEDUP_MAX_DISTANCE`
-  of an existing document gets `duplicate_of_id` and is skipped, so a course never uses two copies of
-  the same article.
+- **Duplicate sources are dropped.** After embedding, a full-text candidate with the same content
+  hash as an existing full-text document, or within `SOURCE_DEDUP_MAX_DISTANCE` of one, gets
+  `duplicate_of_id` and is skipped, so a course never uses two copies of the same article.
+  Metadata-only documents (videos without a transcript) are never merged in either direction:
+  their text is the channel's description, which channels reuse across unrelated videos.
+  `contentIdentity` in `packages/ingest` makes that decision, and ingestion refetches any
+  metadata-only row an earlier version had merged.
 - **Ranking returns IDs.** `SOURCE_RANK` receives candidate IDs, verified titles, durations and
   short source excerpts. It returns `{ lessonKey, candidateId }`. The worker verifies membership
   in that module's candidate set and assigns each source once. Videos must be public, embeddable
@@ -1424,9 +1440,18 @@ From the repository root, copy `.env.example` to `.env` and run:
 ```bash
 pnpm install --frozen-lockfile
 docker compose up -d --wait
-pnpm prisma migrate deploy
+pnpm db:migrate:deploy
+pnpm db:seed
 pnpm dev
 ```
+
+`pnpm db:seed` (the `migrations.seed` command in `prisma.config.ts`) writes the starter catalog in
+`prisma/seed/courses.ts`: four published canonical courses across four subjects, built from short
+verbatim excerpts of openly licensed documentation and two oEmbed-verified videos, with quizzes
+checked by the production verifier. It is idempotent: a course whose slug exists is never
+rewritten, a course whose cache key a real generation already holds is skipped, and later runs
+only refresh vectors after an embedding-model change. Embeddings go through the metered gateway;
+without a configured provider the courses are seeded without vectors and the command says so.
 
 The root Compose file includes `deploy/compose/docker-compose.yml`. PostgreSQL 17 with pgvector
 and Valkey 8 expose local ports 5432 and 6379. Valkey uses `maxmemory-policy noeviction`. Both
@@ -1476,6 +1501,8 @@ provider fixtures, and `providerStub().inject` replaces chosen calls with faults
 | `generation-resilience.int.test.ts` | A 503 and a 10-second scrape timeout retry with backoff; a provider 429 waits without spending an attempt; a permanent 404 drops one source while the course still publishes with a connected graph; no verifiable sources fails openly over SSE and refunds the quota; a lost queue message is redelivered; a worker stopped mid-flow resumes it |
 | `fork-isolation.int.test.ts` | A fork deep-copies the curriculum, edges and vectors with new ids and no learner state; an injected failure in the middle of the copy leaves nothing behind; concurrent forks and forks of forks keep lineage; a private fork returns 404 (401 signed out, 403 for edits) on every course and lesson endpoint; canonical courses are read-only; concurrent edits resolve to one 200 and one 409 |
 | `learning-progress.int.test.ts` | Quizzes are served without keys and graded on the server (60 fails, 80 passes, best score never drops); malformed, unavailable and tampered quizzes are rejected without writes; completion counts once under concurrent writes; skips, course completion and per-learner privacy; streaks advance, hold and reset on the learner's local day |
+| `personalization.int.test.ts` | Prior-knowledge statements skip matching lessons for every requester of a generated course and immediately on a cache hit; unrelated statements, beginners and `PRIOR_KNOWLEDGE_SKIP_MAX_DISTANCE` are respected; an undo or a completion is never overwritten; distinct transcript-less videos with one shared description stay separate, and a legacy merged row is repaired |
+| `prisma/seed/seed.int.test.ts` | `prisma db seed` twice on a fresh database: the second run changes nothing; `GET /api/courses` returns the catalog as trending with every source type; quizzes are served without keys; seeded courses answer exact and semantic cache lookups |
 | `generation.int.test.ts`, `isolation.int.test.ts` | The Stage 3 to 5 regression suites: joined intakes, deduplication, the live adapter, auth hardening, limits, library and notes |
 
 **Evals** (`evals/`) score what the models produce. Fixtures in `evals/fixtures/` hold a recorded
@@ -1514,7 +1541,8 @@ the repository variables and secrets.
 | Single region | Cross-region read replica and snapshot copies when usage justifies it |
 | Forks cannot propose changes back to their parent | A "suggest improvement" flow (diff and review) is a candidate feature; the lineage columns already support it |
 | The reader view stores article text | Attribution, `robots.txt`, the `BLOCKED` takedown path; a per-domain excerpt-only policy can be added |
-| Prior-knowledge skips are not yet applied at enrollment | `matchPriorKnowledge` in `packages/core` implements section 5.1 and the `prior-knowledge` eval scores it; wiring it into enrollment is the next step |
+| The starter catalog stores excerpts, not full pages | Its lessons are short verbatim excerpts with attribution; generating the same topic live produces full snapshots through ingestion |
+| No container images yet | `apps/web/Dockerfile`, `apps/worker/Dockerfile` and `deploy/compose/compose.prod.yml` are described in section 11 but not written; the README documents running the built processes directly |
 | The offline evals use a lexical embedder | `fixture/hash-v1` has its own operating threshold (0.6), so offline skip metrics check the matcher, not a neural model; `pnpm evals --live` measures the configured model at `PRIOR_KNOWLEDGE_SKIP_MAX_DISTANCE` |
 
 ## 16. Design FAQ

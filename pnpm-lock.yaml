@@ -170,12 +170,27 @@ importers:
 
   .:
     devDependencies:
+      '@myllabus/ai':
+        specifier: workspace:*
+        version: link:packages/ai
       '@myllabus/config':
         specifier: workspace:*
         version: link:packages/config
+      '@myllabus/core':
+        specifier: workspace:*
+        version: link:packages/core
+      '@myllabus/db':
+        specifier: workspace:*
+        version: link:packages/db
       '@myllabus/eslint-config':
         specifier: workspace:*
         version: link:packages/eslint-config
+      '@myllabus/ingest':
+        specifier: workspace:*
+        version: link:packages/ingest
+      '@myllabus/queue':
+        specifier: workspace:*
+        version: link:packages/queue
       '@myllabus/tsconfig':
         specifier: workspace:*
         version: link:packages/tsconfig
@@ -218,6 +233,9 @@ importers:
       vitest:
         specifier: 5.1.2
         version: 5.1.2(@types/node@24.19.4)(msw@2.15.0(@types/node@24.19.4)(typescript@6.0.3))(vite@8.4.0(@types/node@24.19.4)(jiti@2.7.0)(yaml@2.9.1))
+      zod:
+        specifier: ^4
+        version: 4.6.7
 
   apps/web:
     dependencies:

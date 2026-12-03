@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { generationConfig } from "@myllabus/config";
-import { ProviderError } from "./document.ts";
+import { contentIdentity, ProviderError } from "./document.ts";
 import type { request } from "./document.ts";
 import { Sources } from "./providers.ts";
 import { fixtureTransport } from "./fixture-transport.ts";
@@ -34,6 +34,40 @@ describe("verified source adapters", () => {
       minutes: 10,
       text: "A recorded lesson",
     });
+  });
+  it("keeps distinct transcript-less videos out of content deduplication", async () => {
+    const sources = new Sources(
+      {
+        ...generationConfig(),
+        GENERATION_MODE: "fixture",
+        TRANSCRIPT_PROVIDER: "none",
+      },
+      guard,
+      fixtureTransport,
+    );
+    const docs = await Promise.all(
+      ["module 1", "module 2"].map(async (query) => {
+        const [candidate] = await sources.search("YOUTUBE_SEARCH", query);
+        if (!candidate) throw new Error("Missing fixture");
+        return sources.fetch(candidate);
+      }),
+    );
+    const [first, second] = docs.map(contentIdentity);
+    // The channel description is identical, so a content hash alone would merge them.
+    expect(docs[0]?.externalId).not.toBe(docs[1]?.externalId);
+    expect(first?.hash).toBe(second?.hash);
+    expect([first?.comparable, second?.comparable]).toEqual([false, false]);
+    expect(
+      contentIdentity({
+        text: " Row  locks\ncoordinate ",
+        completeness: "FULL_TEXT",
+      }),
+    ).toEqual(
+      contentIdentity({
+        text: "Row locks coordinate",
+        completeness: "FULL_TEXT",
+      }),
+    );
   });
   it("recovers a failed raw README from the GitHub-reported file through the scraper pool", async () => {
     const repo = "https://github.com/myllabus-fixtures/unit-1";
