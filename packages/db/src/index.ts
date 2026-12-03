@@ -3,6 +3,11 @@ import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "./generated/prisma/client.ts";
 
 export type { Prisma } from "./generated/prisma/client.ts";
+export {
+  findPersonalNote,
+  putPersonalNote,
+  deletePersonalNote,
+} from "./notes.ts";
 export { copyCurriculum } from "./vector/fork.ts";
 
 let database: PrismaClient | undefined;

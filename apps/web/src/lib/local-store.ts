@@ -93,33 +93,9 @@ export function useLocal<T>(key: string, schema: z.ZodType<T>, fallback: T) {
 
 // ---------------------------------------------------------------- schemas
 
-export const progressEntry = z.object({
-  status: z.enum(["NOT_STARTED", "IN_PROGRESS", "COMPLETED", "SKIPPED"]),
-  reason: z.enum(["USER_MARKED_KNOWN", "PRIOR_KNOWLEDGE_MATCH"]).optional(),
-  updatedAt: z.string(),
-});
-export type ProgressEntry = z.infer<typeof progressEntry>;
-export const progressMap = z.record(z.string(), progressEntry);
-export type ProgressMap = z.infer<typeof progressMap>;
-
-export const notesMap = z.record(z.string(), z.object({ text: z.string(), updatedAt: z.string() }));
-export const activityMap = z.record(z.string(), z.number());
-
-export const requestIndex = z.array(z.object({ id: z.string(), topic: z.string(), createdAt: z.string() }));
-export type RequestIndex = z.infer<typeof requestIndex>;
-
-export const forkIndex = z.array(z.object({ id: z.string(), title: z.string(), createdAt: z.string() }));
-export const recentIndex = z.array(
-  z.object({ id: z.string(), title: z.string(), lessonId: z.string().nullable(), lessonCount: z.number(), visitedAt: z.string() }),
-);
-export type RecentIndex = z.infer<typeof recentIndex>;
-export const upvoteIndex = z.array(z.object({ id: z.string(), title: z.string() }));
 export const limitHits = z.record(z.string(), z.string());
-export const preferences = z.object({ timezone: z.string().optional(), reduceMotion: z.boolean().optional() });
 
 export const emptyRecord = {};
-export const emptyList: never[] = [];
-export const emptyPrefs = {};
 
 export function scopeKey(userId: string | null, name: string) {
   return `${userId ?? "anon"}:${name}`;
@@ -130,26 +106,4 @@ export function todayKey(date = new Date()) {
   const m = String(date.getMonth() + 1).padStart(2, "0");
   const d = String(date.getDate()).padStart(2, "0");
   return `${y}-${m}-${d}`;
-}
-
-export function streakFrom(activity: Record<string, number>) {
-  const days = new Set(Object.keys(activity).filter((k) => (activity[k] ?? 0) > 0));
-  const cursor = new Date();
-  if (!days.has(todayKey(cursor))) cursor.setDate(cursor.getDate() - 1);
-  let current = 0;
-  while (days.has(todayKey(cursor))) {
-    current++;
-    cursor.setDate(cursor.getDate() - 1);
-  }
-  const sorted = [...days].sort();
-  let longest = 0;
-  let run = 0;
-  let previous: Date | null = null;
-  for (const key of sorted) {
-    const date = new Date(key + "T00:00:00");
-    run = previous && date.getTime() - previous.getTime() === 86400000 ? run + 1 : 1;
-    longest = Math.max(longest, run);
-    previous = date;
-  }
-  return { current, longest, activeDays: days.size };
 }

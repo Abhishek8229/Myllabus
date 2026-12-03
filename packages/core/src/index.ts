@@ -22,3 +22,21 @@ export const forkCourse = accessUseCase(courses.forkCourse);
 export const editCourse = accessUseCase(courses.editCourse);
 export const readCourse = accessUseCase(courses.readCourse);
 export const prepareTutor = accessUseCase(authorizeTutor);
+export { listCourses, changeUpvote } from "./courses/library.ts";
+export {
+  lessonDetail,
+  visitCourse,
+  readLessonProgress,
+  updateLessonProgress,
+  getLessonNote,
+  saveLessonNote,
+  removeLessonNote,
+  getLessonQuiz,
+  gradeLessonQuiz,
+} from "./progress/lessons.ts";
+export {
+  courseProgress,
+  dashboard,
+  updateTimezone,
+  learnerLimits,
+} from "./progress/dashboard.ts";

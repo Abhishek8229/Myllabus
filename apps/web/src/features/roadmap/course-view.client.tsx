@@ -24,7 +24,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Button, LinkButton } from "../../components/ui/button.tsx";
 import { Dialog } from "../../components/ui/dialog.client.tsx";
 import { Badge, Input, Label, ProgressRing, Spinner } from "../../components/ui/primitives.tsx";
@@ -40,7 +40,8 @@ import { editCourseAction, forkCourseAction } from "../forks/actions.ts";
 import { useApiFailure, useSession, useSignIn, useToast } from "../app/providers.client.tsx";
 import { StatusBanner } from "../app/states.tsx";
 import { UpvoteButton } from "../courses/course-card.client.tsx";
-import { useForkIndex, useProgress, useRecentCourses } from "../learner/learner-state.ts";
+import { useProgress, useCourseVisit } from "../learner/learner-state.ts";
+import { useDashboard } from "../learner/dashboard-state.client.tsx";
 import { CurriculumEditor } from "./editor.client.tsx";
 import type { EditCommand } from "./editor.client.tsx";
 import { courseCalendar, courseMarkdown, download } from "./export.ts";
@@ -55,9 +56,9 @@ export function CourseView({ course }: { course: CourseDetail }) {
   const openSignIn = useSignIn();
   const toast = useToast();
   const handle = useApiFailure();
-  const { progress, setStatus } = useProgress();
-  const [, setRecent] = useRecentCourses();
-  const [, setForks] = useForkIndex();
+  const { progress, setStatus } = useProgress(course.id);
+  useCourseVisit(course.id);
+  const { refresh } = useDashboard();
   const [view, setView] = useState<View>("tree");
   const [selected, setSelected] = useState<string | null>(null);
   const [version, setVersion] = useState(course.version);
@@ -80,14 +81,6 @@ export function CourseView({ course }: { course: CourseDetail }) {
     return s === "available" || s === "metadata-only";
   });
   const owner = course.isOwner;
-
-  // Remember this course for the dashboard's Learning tab.
-  useEffect(() => {
-    setRecent((all) => [
-      { id: course.id, title: course.title, lessonId: null, lessonCount: lessons.length, visitedAt: new Date().toISOString() },
-      ...all.filter((r) => r.id !== course.id),
-    ].slice(0, 30));
-  }, [course.id, course.title, lessons.length, setRecent]);
 
   const selectedLesson = lessons.find((l) => l.id === selected) ?? null;
 
@@ -132,8 +125,12 @@ export function CourseView({ course }: { course: CourseDetail }) {
       handle(result, { action: "fork" });
       return;
     }
-    setForks((all) => [{ id: result.value.id, title: course.title, createdAt: new Date().toISOString() }, ...all.filter((f) => f.id !== result.value.id)]);
-    toast({ tone: "success", title: "Fork created", body: "It's a private draft. Edit it, then publish when you're ready." });
+    refresh();
+    toast({
+      tone: "success",
+      title: "Fork created",
+      body: "It's a private draft. Edit it, then publish when you're ready.",
+    });
     router.push(coursePath(result.value.id, course.title));
   }
 
@@ -145,15 +142,31 @@ export function CourseView({ course }: { course: CourseDetail }) {
       handle(result, { action: "edit" });
       return;
     }
-    setForks((all) => all.filter((f) => f.id !== course.id));
+    refresh();
     toast({ tone: "success", title: "Course deleted" });
     router.push("/me");
     router.refresh();
   }
 
-  function onStatus(ids: string[], status: ProgressStatus, reason?: SkipReason) {
-    for (const id of ids) setStatus(id, status, reason);
-    if (status === "SKIPPED") toast({ tone: "success", title: ids.length > 1 ? `Marked ${ids.length} lessons as known` : "Marked as known", body: "Lessons that depend on it are now open." });
+  async function onStatus(
+    ids: string[],
+    status: ProgressStatus,
+    reason?: SkipReason,
+  ) {
+    if (!viewer) {
+      openSignIn({ reason: "Sign in to save your lesson progress." });
+      return;
+    }
+    for (const id of ids) if (!(await setStatus(id, status, reason))) return;
+    if (status === "SKIPPED")
+      toast({
+        tone: "success",
+        title:
+          ids.length > 1
+            ? `Marked ${ids.length} lessons as known`
+            : "Marked as known",
+        body: "Lessons that depend on it are now open.",
+      });
   }
 
   const shareUrl = typeof window === "undefined" ? "" : window.location.href;
@@ -248,7 +261,11 @@ export function CourseView({ course }: { course: CourseDetail }) {
               <GitFork /> Fork &amp; improve
             </Button>
           )}
-          <UpvoteButton courseId={course.id} title={course.title} count={course.upvoteCount} initial={false} />
+          <UpvoteButton
+            courseId={course.id}
+            count={course.upvoteCount}
+            initial={course.viewerUpvoted}
+          />
           <ShareMenu url={shareUrl} title={course.title} />
           <Button variant="ghost" onClick={() => {
             setExportOpen(true);
@@ -309,7 +326,9 @@ export function CourseView({ course }: { course: CourseDetail }) {
         onClose={() => {
           setSelected(null);
         }}
-        onStatus={onStatus}
+        onStatus={(ids, status, reason) => {
+          void onStatus(ids, status, reason);
+        }}
       />
 
       <Dialog

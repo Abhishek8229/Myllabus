@@ -2,8 +2,8 @@
 
 > "Free courses. Built around you."
 
-**Status:** Stage 4 adds session-verified course reads and edits, atomic forks, a lesson tutor
-and user/IP quotas to the generation pipeline. The learner UI, practice-link discovery
+**Status:** Stage 5 connects the learner UI to the public course library, authenticated
+learning and request lists, progress, personal notes, and quiz grading. Practice-link discovery
 and production deployment below describe the target design. [`AGENTS.md`](AGENTS.md) lists the
 conventions that follow from it.
 
@@ -510,9 +510,10 @@ heartbeats while it waits.
   concurrency: `UPDATE courses SET …, version = version + 1 WHERE id = $1 AND version = $2`.
 - **Users never edit canonical courses.** That keeps the cache trustworthy.
 - **Upvotes.** One per user per course (composite primary key), counted by a trigger.
-- **Browse ranking.** "Top" sorts by `upvote_count` (index `courses_browse_idx`). "Trending" uses
-  `log10(max(upvotes, 1)) + published_epoch_seconds / 45000`, recomputed into Redis every 10
-  minutes by a Job Scheduler.
+- **Browse ranking.** `GET /api/courses` searches public published courses by title, topic,
+  summary, and tags, with level and source filters. "Top" sorts by vote count, "New" by
+  publication time, and "Trending" by `log10(max(upvotes, 1)) + published_epoch_seconds / 45000`.
+  PostgreSQL computes the rank and applies a cursor with the course ID as the tie-breaker.
 - **Fork network.** `root_course_id` turns "all forks of X" into one indexed query.
 
 ### 5.7 Exports
@@ -529,6 +530,18 @@ Both exports are generated on request by Route Handlers and streamed; nothing is
   links back to the lesson.
 
 ### 5.8 Streaks
+
+Stage 5 records lesson progress and quiz attempts on the signed-in learner's enrollment.
+A passing quiz completes the lesson in the same transaction. The course row protects the
+authorization check from concurrent fork edits, and a per-user database lock serializes
+activity and streak updates. Revisiting a lesson preserves any completion or skip state.
+
+The dashboard reads enrollments, owned forks, requests, upvotes and activity from PostgreSQL.
+Personal study notes live in `x_personal_lesson_notes`, an additive SQL migration beside the
+locked Prisma schema. The table keys notes by user and lesson and cascades account or lesson
+deletion. Forking copies shared course artifacts and leaves personal notes with their writer.
+The study room reads pinned lesson text, cached AI notes and verified practice links. An absent
+AI artifact produces the study room's unavailable state without contacting a model provider.
 
 A completed lesson or a quiz attempt runs one transaction that:
 

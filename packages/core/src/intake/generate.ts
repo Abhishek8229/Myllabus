@@ -175,25 +175,30 @@ export async function submitCourse(
     minRevealAt: record.minRevealAt.toISOString(),
   } as const;
 }
-export async function readProgress(userId: string, id: string) {
-  if (!z.uuid().safeParse(id).success) return null;
-  const r = await getDatabase().courseRequest.findFirst({
-    where: { userId, id },
+export const requestProgressFields = {
+  minRevealAt: true,
+  resolution: true,
+  course: { select: { id: true, slug: true } },
+  generationJob: {
     select: {
-      minRevealAt: true,
-      resolution: true,
-      course: { select: { id: true, slug: true } },
-      generationJob: {
-        select: {
-          status: true,
-          stage: true,
-          progressPct: true,
-          errorCode: true,
-        },
-      },
+      status: true,
+      stage: true,
+      progressPct: true,
+      errorCode: true,
     },
-  });
-  if (!r) return null;
+  },
+} as const;
+export function requestSnapshot(r: {
+  minRevealAt: Date;
+  resolution: string | null;
+  course: { id: string; slug: string } | null;
+  generationJob: {
+    status: string;
+    stage: string | null;
+    progressPct: number;
+    errorCode: string | null;
+  } | null;
+}) {
   const ready = r.course && Date.now() >= r.minRevealAt.getTime();
   return {
     minRevealAt: r.minRevealAt.toISOString(),
@@ -206,8 +211,18 @@ export async function readProgress(userId: string, id: string) {
     stage: r.generationJob?.stage ?? null,
     pct: r.generationJob?.progressPct ?? (r.course ? 100 : 0),
     error: r.generationJob?.errorCode ?? null,
-    ...(ready && r.course ? { slug: r.course.slug, courseId: r.course.id } : {}),
+    ...(ready && r.course
+      ? { slug: r.course.slug, courseId: r.course.id }
+      : {}),
   };
+}
+export async function readProgress(userId: string, id: string) {
+  if (!z.uuid().safeParse(id).success) return null;
+  const row = await getDatabase().courseRequest.findFirst({
+    where: { userId, id },
+    select: requestProgressFields,
+  });
+  return row ? requestSnapshot(row) : null;
 }
 export async function watchRequest(
   userId: string,

@@ -15,8 +15,15 @@ import { allLessons, coursePath, formatMinutes, lessonPath, sourceHost, sourceKi
 import { useToast } from "../app/providers.client.tsx";
 import { StatusBanner } from "../app/states.tsx";
 import { SourceIcon, sourceLabel } from "../courses/course-card.client.tsx";
-import { useProgress, useRecentCourses } from "../learner/learner-state.ts";
-import { NotesPanel, PracticePanel, QuizPanel, SummaryPanel, TutorPanel } from "./panels.client.tsx";
+import { useProgress } from "../learner/learner-state.ts";
+import { useDashboard } from "../learner/dashboard-state.client.tsx";
+import {
+  NotesPanel,
+  PracticePanel,
+  QuizPanel,
+  SummaryPanel,
+  TutorPanel,
+} from "./panels.client.tsx";
 
 type Tab = "summary" | "notes" | "quiz" | "practice" | "tutor";
 
@@ -28,9 +35,12 @@ export function StudyRoom({ course, lessonId, tutorDaily, tutorBurst }: { course
   const next = lessons[index + 1];
   const [tab, setTab] = useState<Tab>("summary");
   const [pane, setPane] = useState<"source" | "study">("source");
-  const [detail, setDetail] = useState<LessonDetail | null | "loading">("loading");
-  const { progress, setStatus } = useProgress();
-  const [, setRecent] = useRecentCourses();
+  const [detail, setDetail] = useState<LessonDetail | null | "loading">(
+    "loading",
+  );
+  const { progress, setStatus, reload } = useProgress(course.id);
+  const { refresh } = useDashboard();
+  const [savingProgress, setSavingProgress] = useState(false);
   const toast = useToast();
 
   const status = progress[lessonId]?.status ?? "NOT_STARTED";
@@ -50,13 +60,8 @@ export function StudyRoom({ course, lessonId, tutorDaily, tutorBurst }: { course
 
   // Opening a lesson starts it, and records where the learner is for the dashboard.
   useEffect(() => {
-    if (!progress[lessonId]) setStatus(lessonId, "IN_PROGRESS");
-    setRecent((all) => [
-      { id: course.id, title: course.title, lessonId, lessonCount: lessons.length, visitedAt: new Date().toISOString() },
-      ...all.filter((r) => r.id !== course.id),
-    ].slice(0, 30));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lessonId]);
+    void setStatus(lessonId, "IN_PROGRESS", undefined, true);
+  }, [lessonId, setStatus]);
 
   if (!lesson) return null;
   const kind = sourceKind(lesson);
@@ -65,9 +70,18 @@ export function StudyRoom({ course, lessonId, tutorDaily, tutorBurst }: { course
     return s === "COMPLETED" || s === "SKIPPED";
   }).length;
 
-  const complete = () => {
-    setStatus(lessonId, "COMPLETED");
-    toast({ tone: "success", title: "Lesson complete", body: next ? `Up next: ${next.title}` : "That was the last lesson in this course." });
+  const complete = async () => {
+    setSavingProgress(true);
+    const saved = await setStatus(lessonId, "COMPLETED");
+    setSavingProgress(false);
+    if (!saved) return;
+    toast({
+      tone: "success",
+      title: "Lesson complete",
+      body: next
+        ? `Up next: ${next.title}`
+        : "That was the last lesson in this course.",
+    });
   };
 
   return (
@@ -178,7 +192,16 @@ export function StudyRoom({ course, lessonId, tutorDaily, tutorBurst }: { course
             <div role="tabpanel" className="min-h-0 flex-1 overflow-y-auto p-5">
               {tab === "summary" ? <SummaryPanel lesson={lesson} detail={detail} /> : null}
               {tab === "notes" ? <NotesPanel lessonId={lesson.id} /> : null}
-              {tab === "quiz" ? <QuizPanel lessonId={lesson.id} metadataOnly={metadataOnly} onPassed={complete} /> : null}
+              {tab === "quiz" ? (
+                <QuizPanel
+                  lessonId={lesson.id}
+                  metadataOnly={metadataOnly}
+                  onGraded={() => {
+                    reload();
+                    refresh();
+                  }}
+                />
+              ) : null}
               {tab === "practice" ? <PracticePanel detail={detail} /> : null}
               {tab === "tutor" ? <TutorPanel lesson={lesson} metadataOnly={metadataOnly} tutorDaily={tutorDaily} tutorBurst={tutorBurst} /> : null}
             </div>
@@ -188,14 +211,22 @@ export function StudyRoom({ course, lessonId, tutorDaily, tutorBurst }: { course
                   <Badge tone="success" className="h-8 px-3 text-[13px]">
                     <Check /> {status === "SKIPPED" ? "Marked as known" : "Completed"}
                   </Badge>
-                  <Button variant="ghost" size="sm" onClick={() => {
-                    setStatus(lessonId, "IN_PROGRESS");
-                  }}>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => {
+                      void setStatus(lessonId, "IN_PROGRESS");
+                    }}
+                  >
                     <Undo2 /> Undo
                   </Button>
                 </>
               ) : (
-                <Button size="sm" onClick={complete}>
+                <Button
+                  size="sm"
+                  disabled={savingProgress}
+                  onClick={() => void complete()}
+                >
                   <Check /> Mark complete
                 </Button>
               )}

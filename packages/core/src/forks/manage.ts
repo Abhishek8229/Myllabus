@@ -71,6 +71,11 @@ export async function readCourse(actor: string | null, id: string, ip: string) {
       level: true,
       estimatedMinutes: true,
       upvoteCount: true,
+      upvotes: {
+        where: { userId: actor ?? "" },
+        select: { userId: true },
+        take: 1,
+      },
       forkCount: true,
       enrollmentCount: true,
       parentCourseId: true,
@@ -109,11 +114,15 @@ export async function readCourse(actor: string | null, id: string, ip: string) {
   });
   if (!row) throw new AccessError(404, "NOT_FOUND");
   // The owner's user ID stays server-side; readers only learn whether they own the course.
-  const { ownerId, skillTreeEdges, ...course } = row;
+  const { ownerId, skillTreeEdges, upvotes, ...course } = row;
   return {
     ...course,
     isOwner: actor !== null && ownerId === actor,
-    edges: skillTreeEdges.map((e) => ({ from: e.fromLessonId, to: e.toLessonId })),
+    viewerUpvoted: upvotes.length > 0,
+    edges: skillTreeEdges.map((e) => ({
+      from: e.fromLessonId,
+      to: e.toLessonId,
+    })),
   };
 }
 export async function forkCourse(actor: string, id: string, ip: string) {

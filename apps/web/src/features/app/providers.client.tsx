@@ -13,6 +13,7 @@ import type { ApiFailure } from "../../lib/errors.ts";
 import { describeError, formatWait } from "../../lib/errors.ts";
 import { limitHits, scopeKey, writeLocal, readLocal } from "../../lib/local-store.ts";
 import type { Viewer } from "../auth/session.ts";
+import { DashboardProvider } from "../learner/dashboard-state.client.tsx";
 import { GoogleSignInButton } from "../auth/components/google-sign-in.client.tsx";
 
 // ---------------------------------------------------------------- session
@@ -85,7 +86,12 @@ export function AppProviders({ viewer, authAvailable, children }: SessionValue &
     <SessionContext value={session}>
       <ToastContext value={push}>
         <SignInContext value={openSignIn}>
-          {children}
+          <DashboardProvider
+            key={viewer?.id ?? "anonymous"}
+            userId={viewer?.id ?? null}
+          >
+            {children}
+          </DashboardProvider>
           <Dialog
             open={signIn !== null}
             onClose={() => {

@@ -13,7 +13,8 @@ import { Countdown, useApiFailure, useNow } from "../app/providers.client.tsx";
 import { StatusBanner } from "../app/states.tsx";
 import { OrbitFrame, useTypedPlaceholder } from "../landing/prompt-box.client.tsx";
 import { exampleTopics } from "../../lib/topics.ts";
-import { useLimitHits, useRequestIndex } from "../learner/learner-state.ts";
+import { useLimitHits } from "../learner/learner-state.ts";
+import { useDashboard } from "../learner/dashboard-state.client.tsx";
 
 type Failure = { status: number; error: string; retryAfter?: number | undefined } | null;
 
@@ -26,7 +27,7 @@ export function IntakeForm({ initialTopic, dailyGenerations }: { initialTopic: s
   const router = useRouter();
   const handle = useApiFailure();
   const now = useNow();
-  const [, setRequests] = useRequestIndex();
+  const { refresh } = useDashboard();
   const [hits, setHits] = useLimitHits();
   const [topic, setTopic] = useState(initialTopic.slice(0, 200));
   const [beginner, setBeginner] = useState(true);
@@ -65,7 +66,7 @@ export function IntakeForm({ initialTopic, dailyGenerations }: { initialTopic: s
     setPending(true);
     const result = await generateCourse(input);
     if (result.ok) {
-      setRequests((all) => [{ id: result.data.requestId, topic: input.topic, createdAt: new Date().toISOString() }, ...all.filter((r) => r.id !== result.data.requestId)].slice(0, 50));
+      refresh();
       router.push(`/requests/${result.data.requestId}`);
       return;
     }

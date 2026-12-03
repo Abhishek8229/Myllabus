@@ -27,6 +27,28 @@ import {
 import { POST as fork } from "../../web/src/app/api/courses/[id]/fork/route.ts";
 import { POST as tutor } from "../../web/src/app/api/tutor/[lessonId]/route.ts";
 import { POST as generate } from "../../web/src/app/api/courses/generate/route.ts";
+import { GET as browse } from "../../web/src/app/api/courses/route.ts";
+import {
+  POST as upvote,
+  DELETE as unvote,
+} from "../../web/src/app/api/courses/[id]/upvote/route.ts";
+import {
+  GET as readNote,
+  PUT as saveNote,
+  DELETE as removeNote,
+} from "../../web/src/app/api/lessons/[id]/notes/route.ts";
+import {
+  GET as readLessonProgress,
+  PUT as saveLessonProgress,
+} from "../../web/src/app/api/lessons/[id]/progress/route.ts";
+import { GET as lessonDetail } from "../../web/src/app/api/lessons/[id]/route.ts";
+import { GET as getQuiz } from "../../web/src/app/api/lessons/[id]/quiz/route.ts";
+import { POST as gradeQuiz } from "../../web/src/app/api/lessons/[id]/quiz/attempts/route.ts";
+import {
+  GET as me,
+  PATCH as timezone,
+} from "../../web/src/app/api/me/route.ts";
+import { GET as limits } from "../../web/src/app/api/me/limits/route.ts";
 import { editCourseAction } from "../../web/src/features/forks/actions.ts";
 // Resolve Next from the web workspace; this test harness also runs the worker.
 const { actionHeaders, headersModule } = await vi.hoisted(async () => {
@@ -506,4 +528,221 @@ it("exchanges a Google code from a NextRequest and redirects with a session cook
   } finally {
     vi.unstubAllGlobals();
   }
+});
+
+it("serves trending and filters public courses, and persists an idempotent upvote", async () => {
+  vi.stubEnv("LIMIT_READS_PER_IP_PER_DAY", "10000");
+  const user = await session("library-reader");
+  const ip = "192.0.2.105";
+  const list = async (query: string) => {
+    const r = await browse(
+      request("GET", user, undefined, ip, "/api/courses?" + query),
+    );
+    expect(r.status).toBe(200);
+    return z
+      .object({
+        items: z.array(
+          z.object({
+            id: z.string(),
+            viewerUpvoted: z.boolean(),
+            sourceMix: z.array(z.string()),
+          }),
+        ),
+        nextCursor: z.string().nullable(),
+      })
+      .parse(await r.json());
+  };
+  expect(
+    (await list("sort=trending&limit=6&q=SQL&level=BEGINNER&source=article"))
+      .items,
+  ).toEqual([{ id: canonical, viewerUpvoted: false, sourceMix: ["article"] }]);
+  expect((await list("sort=new&source=video")).items).toEqual([]);
+  const endpoint = ctx(canonical);
+  expect(
+    (await upvote(request("POST", "", undefined, ip), endpoint)).status,
+  ).toBe(401);
+  for (let i = 0; i < 2; i++) {
+    const response = await upvote(
+      request("POST", user, undefined, ip),
+      endpoint,
+    );
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      upvoteCount: 1,
+      viewerUpvoted: true,
+    });
+  }
+  expect(
+    await getDatabase().courseUpvote.count({
+      where: { courseId: canonical, userId: "library-reader" },
+    }),
+  ).toBe(1);
+  expect((await list("sort=top")).items[0]?.viewerUpvoted).toBe(true);
+  const dashboardResponse = await me(request("GET", user, undefined, ip));
+  expect(await dashboardResponse.json()).toMatchObject({
+    upvoted: [{ id: canonical }],
+  });
+  expect(
+    (await unvote(request("DELETE", user, undefined, ip), endpoint)).status,
+  ).toBe(200);
+  expect(
+    await getDatabase().courseUpvote.count({
+      where: { courseId: canonical, userId: "library-reader" },
+    }),
+  ).toBe(0);
+});
+
+it("persists private notes, completion, streak and graded quizzes for the verified learner", async () => {
+  const learner = await session("stage-five");
+  const other = await session("other-learner");
+  const ip = "192.0.2.106";
+  const endpoint = ctx(lessonId);
+  const req = (method: string, body?: unknown) =>
+    request(method, learner, body, ip);
+  expect(
+    (await timezone(req("PATCH", { timezone: "Asia/Kolkata" }))).status,
+  ).toBe(200);
+  expect(
+    (await readNote(request("GET", "", undefined, ip), endpoint)).status,
+  ).toBe(401);
+  expect(
+    (
+      await saveNote(
+        req("PUT", { markdown: "My **private** notes", userId: "alice" }),
+        endpoint,
+      )
+    ).status,
+  ).toBe(422);
+  const saved = await saveNote(
+    req("PUT", { markdown: "My **private** notes" }),
+    endpoint,
+  );
+  expect(saved.status).toBe(200);
+  expect(await (await readNote(req("GET"), endpoint)).json()).toMatchObject({
+    markdown: "My **private** notes",
+  });
+  expect(
+    await (
+      await readNote(request("GET", other, undefined, ip), endpoint)
+    ).json(),
+  ).toEqual({ markdown: "", updatedAt: null });
+  expect(
+    (await removeNote(request("DELETE", other, undefined, ip), endpoint))
+      .status,
+  ).toBe(200);
+  expect(await (await readNote(req("GET"), endpoint)).json()).toMatchObject({
+    markdown: "My **private** notes",
+  });
+  expect((await removeNote(req("DELETE"), endpoint)).status).toBe(200);
+  expect(await (await readNote(req("GET"), endpoint)).json()).toEqual({
+    markdown: "",
+    updatedAt: null,
+  });
+
+  const completed = await Promise.all([
+    saveLessonProgress(req("PUT", { status: "COMPLETED" }), endpoint),
+    saveLessonProgress(req("PUT", { status: "COMPLETED" }), endpoint),
+  ]);
+  expect(completed.map((r) => r.status)).toEqual([200, 200]);
+  expect(
+    (
+      await saveLessonProgress(
+        req("PUT", { status: "IN_PROGRESS", viewed: true }),
+        endpoint,
+      )
+    ).status,
+  ).toBe(200);
+  expect(
+    await (await readLessonProgress(req("GET"), endpoint)).json(),
+  ).toMatchObject({ status: "COMPLETED" });
+  expect(
+    await (
+      await readLessonProgress(request("GET", other, undefined, ip), endpoint)
+    ).json(),
+  ).toMatchObject({ status: "NOT_STARTED" });
+  const db = getDatabase();
+  expect(
+    await db.userActivityDay.findFirstOrThrow({
+      where: { userId: "stage-five" },
+    }),
+  ).toMatchObject({ lessonsCompleted: 1 });
+  expect(
+    await db.userStreak.findUniqueOrThrow({ where: { userId: "stage-five" } }),
+  ).toMatchObject({ currentDays: 1, longestDays: 1 });
+  expect(
+    await db.enrollment.findUniqueOrThrow({
+      where: { userId_courseId: { userId: "stage-five", courseId: canonical } },
+    }),
+  ).toHaveProperty("completedAt", expect.any(Date));
+
+  const questions = Array.from({ length: 5 }, (_, index) => ({
+    id: "q" + String(index),
+    prompt: "Question " + String(index),
+    choices: ["one", "two", "three", "four"].map((id) => ({ id, text: id })),
+    correctChoiceId: "one",
+    explanation: "A table has rows.",
+    evidence: "A table has rows.",
+    sourceRef: { chunkOrdinal: 0 },
+  }));
+  await db.lesson.update({
+    where: { id: lessonId },
+    data: { cachedQuizJson: { version: 1, questions } },
+  });
+  const detail = await lessonDetail(
+    request("GET", "", undefined, ip),
+    endpoint,
+  );
+  expect(detail.status).toBe(200);
+  expect(await detail.json()).toMatchObject({
+    aiNotesMarkdown: null,
+    practiceLinks: [{ title: "Practice" }],
+  });
+  const quiz = await getQuiz(request("GET", "", undefined, ip), endpoint);
+  expect(quiz.status).toBe(200);
+  expect(await quiz.text()).not.toContain("correctChoiceId");
+  const answers = questions.map((q) => ({ questionId: q.id, choiceId: "one" }));
+  const invalid = await gradeQuiz(
+    req("POST", { answers: answers.map((a) => ({ ...a, questionId: "q0" })) }),
+    endpoint,
+  );
+  expect(invalid.status).toBe(422);
+  const graded = await gradeQuiz(req("POST", { answers }), endpoint);
+  expect(graded.status).toBe(200);
+  const score = z
+    .object({
+      score: z.number(),
+      bestScore: z.number(),
+      results: z.array(z.record(z.string(), z.unknown())),
+    })
+    .parse(await graded.json());
+  expect(score).toMatchObject({ score: 100, bestScore: 100 });
+  expect(score.results[0]).not.toHaveProperty("correctChoiceId");
+  expect(
+    await db.quizAttempt.count({ where: { userId: "stage-five", lessonId } }),
+  ).toBe(1);
+  expect(
+    await db.userActivityDay.findFirstOrThrow({
+      where: { userId: "stage-five" },
+    }),
+  ).toMatchObject({ lessonsCompleted: 1, quizzesTaken: 1 });
+
+  const dashboardResponse = await me(req("GET"));
+  expect(dashboardResponse.status).toBe(200);
+  expect(await dashboardResponse.json()).toMatchObject({
+    learning: [{ id: canonical, lessonId }],
+    totalCompleted: 1,
+    streak: { current: 1 },
+    timezone: "Asia/Kolkata",
+    requests: [],
+  });
+  expect((await limits(req("GET"))).status).toBe(200);
+  const otherResponse = await me(request("GET", other, undefined, ip));
+  expect(await otherResponse.json()).toMatchObject({
+    learning: [],
+    streak: { current: 0 },
+  });
+  const requester = await me(request("GET", owner, undefined, ip));
+  expect(await requester.json()).toMatchObject({
+    requests: [{ topic: "math", status: "WAITING" }],
+  });
 });

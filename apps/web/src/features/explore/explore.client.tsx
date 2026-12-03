@@ -1,7 +1,13 @@
 "use client";
 
-import { ArrowUpRight, Compass, FileText, Library, Plus, Search, SlidersHorizontal, X } from "lucide-react";
-import Link from "next/link";
+import {
+  Compass,
+  FileText,
+  Plus,
+  Search,
+  SlidersHorizontal,
+  X,
+} from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
@@ -14,14 +20,25 @@ import { cn } from "../../lib/cn.ts";
 import { describeError } from "../../lib/errors.ts";
 import { Countdown } from "../app/providers.client.tsx";
 import { EmptyState, StatusBanner } from "../app/states.tsx";
-import { CourseCard, CourseCardSkeleton } from "../courses/course-card.client.tsx";
-import { exampleTopics } from "../../lib/topics.ts";
+import {
+  CourseCard,
+  CourseCardSkeleton,
+} from "../courses/course-card.client.tsx";
 
 type Sort = CourseListQuery["sort"];
 type Loaded =
-  | { kind: "ready"; items: CourseCardData[]; next: string | null; more: boolean }
-  | { kind: "unavailable" }
-  | { kind: "error"; status: number; error: string; retryAfter?: number | undefined };
+  | {
+      kind: "ready";
+      items: CourseCardData[];
+      next: string | null;
+      more: boolean;
+    }
+  | {
+      kind: "error";
+      status: number;
+      error: string;
+      retryAfter?: number | undefined;
+    };
 type State = { kind: "loading" } | Loaded;
 
 const levels = [
@@ -81,15 +98,25 @@ export function ExploreLibrary() {
   useEffect(() => {
     const ticket = ++live.current;
     const forKey = JSON.stringify([query, sort, level, source, attempt]);
-    void fetchCourseList({ q: query, sort, level, source, limit: 12 }).then((r) => {
-      if (ticket !== live.current) return;
-      const value: Loaded = r.ok
-        ? { kind: "ready", items: r.data.items, next: r.data.nextCursor, more: false }
-        : r.error === "NOT_AVAILABLE"
-          ? { kind: "unavailable" }
-          : { kind: "error", status: r.status, error: r.error, retryAfter: r.retryAfter };
-      setLoaded({ key: forKey, value });
-    });
+    void fetchCourseList({ q: query, sort, level, source, limit: 12 }).then(
+      (r) => {
+        if (ticket !== live.current) return;
+        const value: Loaded = r.ok
+          ? {
+              kind: "ready",
+              items: r.data.items,
+              next: r.data.nextCursor,
+              more: false,
+            }
+          : {
+              kind: "error",
+              status: r.status,
+              error: r.error,
+              retryAfter: r.retryAfter,
+            };
+        setLoaded({ key: forKey, value });
+      },
+    );
   }, [query, sort, level, source, attempt]);
 
   async function loadMore() {
@@ -226,31 +253,6 @@ export function ExploreLibrary() {
             Be the first. Courses you build show up here for everyone once they&apos;re ready.
           </EmptyState>
         )
-      ) : state.kind === "unavailable" ? (
-        <div className="space-y-6">
-          <EmptyState
-            icon={<Library />}
-            title="The shared library opens soon"
-            action={
-              <LinkButton href={query ? `/new?topic=${encodeURIComponent(query)}` : "/new"}>
-                <Plus /> {query ? `Build “${query}”` : "Build a course"}
-              </LinkButton>
-            }
-          >
-            Browsing and search across everyone&apos;s courses are on their way. Building a course already reuses a matching one if it exists, so starting from a topic is the quickest way in.
-          </EmptyState>
-          <div>
-            <p className="mb-3 font-mono text-[11px] tracking-[0.16em] text-stone-500 uppercase">Popular starting points</p>
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-              {exampleTopics.map((t) => (
-                <Link key={t} href={`/new?topic=${encodeURIComponent(t)}`} className="group flex items-center justify-between gap-3 rounded-2xl bg-white p-4 text-[15px] font-medium text-stone-900 shadow-card hover:shadow-lift">
-                  {t}
-                  <ArrowUpRight className="size-4 shrink-0 text-stone-400 group-hover:text-ember-600" />
-                </Link>
-              ))}
-            </div>
-          </div>
-        </div>
       ) : (
         <StatusBanner tone={state.status === 429 ? "ember" : "danger"} title={describeError(state.error, state.status).title} action={
           <Button size="sm" variant="outline" onClick={() => {

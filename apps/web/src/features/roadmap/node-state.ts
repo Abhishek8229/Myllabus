@@ -1,5 +1,5 @@
 import type { CourseDetail } from "../../lib/course.ts";
-import type { ProgressMap } from "../../lib/local-store.ts";
+import type { LessonProgress } from "../../lib/api.ts";
 
 export type NodeState = "locked" | "available" | "in-progress" | "completed" | "known" | "prior-match" | "metadata-only";
 
@@ -20,7 +20,10 @@ const isDone = (s: NodeState) => s === "completed" || s === "known" || s === "pr
  * is done. Without edges, modules unlock in order: everything up to the first unfinished
  * module is open.
  */
-export function computeStates(course: Pick<CourseDetail, "modules" | "edges">, progress: ProgressMap) {
+export function computeStates(
+  course: Pick<CourseDetail, "modules" | "edges">,
+  progress: Record<string, LessonProgress>,
+) {
   const own = new Map<string, NodeState | null>();
   for (const m of course.modules)
     for (const l of m.lessons) {

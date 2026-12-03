@@ -1,24 +1,8 @@
 import { z } from "zod";
 import type { ApiFailure } from "./errors.ts";
 
-/**
- * Browser-side adapters for the Myllabus HTTP API.
- *
- * Existing routes (Stages 1-4) are called directly. Routes planned for Stage 5 go through the
- * same helpers; when a route does not exist yet, Next.js answers with its HTML 404 page, which
- * `request()` reports as `{ ok: false, status: 404, error: "NOT_AVAILABLE" }` so the UI can fall
- * back to an empty state or on-device storage without treating it as a real "not found".
- */
 export type ApiResult<T> = { ok: true; data: T; status: number } | ApiFailure;
-
 const errorBody = z.object({ error: z.string() });
-
-// Planned routes that answered with Next's HTML 404 are skipped for the rest of the session,
-// so pages don't re-request endpoints that don't exist yet.
-const missingRoutes = new Set<string>();
-function routeKey(url: string, method: string) {
-  return `${method} ${url.split("?")[0]?.replace(/\/[0-9a-f-]{36}(?=\/|$)/gi, "/:id") ?? url}`;
-}
 
 function retryAfterOf(response: Response) {
   const retry = Number(response.headers.get("retry-after"));
@@ -31,8 +15,7 @@ export async function request<T>(
   init: RequestInit & { json?: unknown } = {},
 ): Promise<ApiResult<T>> {
   const { json, headers: extra, ...rest } = init;
-  const key = routeKey(url, (init.method ?? "GET").toUpperCase());
-  if (missingRoutes.has(key)) return { ok: false, status: 404, error: "NOT_AVAILABLE" };
+
   const headers = new Headers(extra);
   headers.set("Accept", "application/json");
   if (json !== undefined) headers.set("Content-Type", "application/json");
@@ -50,11 +33,12 @@ export async function request<T>(
   const isJson = response.headers.get("content-type")?.includes("application/json") ?? false;
   const retryAfter = retryAfterOf(response);
   if (!isJson) {
-    if (response.status === 404 || response.status === 405) {
-      missingRoutes.add(key);
-      return { ok: false, status: 404, error: "NOT_AVAILABLE" };
-    }
-    return { ok: false, status: response.status, error: response.ok ? "INVALID_RESPONSE" : "UNAVAILABLE", ...(retryAfter ? { retryAfter } : {}) };
+    return {
+      ok: false,
+      status: response.status,
+      error: response.ok ? "INVALID_RESPONSE" : "UNAVAILABLE",
+      ...(retryAfter ? { retryAfter } : {}),
+    };
   }
   const body: unknown = await response.json().catch(() => null);
   if (!response.ok) {
@@ -70,8 +54,6 @@ export async function request<T>(
   if (!parsed.success) return { ok: false, status: response.status, error: "INVALID_RESPONSE" };
   return { ok: true, data: parsed.data, status: response.status };
 }
-
-export const isUnavailable = (r: ApiResult<unknown>) => !r.ok && r.error === "NOT_AVAILABLE";
 
 // ---------------------------------------------------------------- Stage 1-4 routes
 
@@ -256,7 +238,12 @@ export const quizResult = z.object({
   totalCount: z.number(),
   bestScore: z.number().nullable(),
   results: z.array(
-    z.object({ questionId: z.string(), correct: z.boolean(), correctChoiceId: z.string(), explanation: z.string(), evidence: z.string() }),
+    z.object({
+      questionId: z.string(),
+      correct: z.boolean(),
+      explanation: z.string(),
+      evidence: z.string(),
+    }),
   ),
 });
 export type QuizResult = z.infer<typeof quizResult>;
@@ -285,17 +272,70 @@ export function fetchLessonDetail(lessonId: string) {
   return request(`/api/lessons/${encodeURIComponent(lessonId)}`, lessonDetail);
 }
 
-export type ProgressStatus = "NOT_STARTED" | "IN_PROGRESS" | "COMPLETED" | "SKIPPED";
+const progressStatus = z.enum([
+  "NOT_STARTED",
+  "IN_PROGRESS",
+  "COMPLETED",
+  "SKIPPED",
+]);
+export type ProgressStatus = z.infer<typeof progressStatus>;
+const lessonProgress = z.object({
+  status: progressStatus,
+  reason: z.enum(["USER_MARKED_KNOWN", "PRIOR_KNOWLEDGE_MATCH"]).nullable(),
+  updatedAt: z.string().nullable(),
+  bestQuizScore: z.number().nullable(),
+  videoPositionSeconds: z.number().nullable(),
+});
+export type LessonProgress = z.infer<typeof lessonProgress>;
+export function fetchCourseProgress(id: string) {
+  return request(
+    `/api/courses/${encodeURIComponent(id)}/progress`,
+    z.record(z.string(), lessonProgress),
+  );
+}
+export function visitCourse(id: string) {
+  return request(
+    `/api/courses/${encodeURIComponent(id)}/enrollment`,
+    z.object({ id: z.string() }),
+    { method: "PUT" },
+  );
+}
 export type SkipReason = "USER_MARKED_KNOWN" | "PRIOR_KNOWLEDGE_MATCH";
 
 /** PUT /api/lessons/[id]/progress (Stage 5). */
-export function saveLessonProgress(lessonId: string, body: { status: ProgressStatus; reason?: SkipReason; videoPositionSeconds?: number }) {
-  return request(`/api/lessons/${encodeURIComponent(lessonId)}/progress`, z.object({ status: z.string() }), { method: "PUT", json: body });
+export function saveLessonProgress(
+  lessonId: string,
+  body: {
+    status: ProgressStatus;
+    reason?: SkipReason;
+    videoPositionSeconds?: number;
+    viewed?: true;
+  },
+) {
+  return request(
+    `/api/lessons/${encodeURIComponent(lessonId)}/progress`,
+    lessonProgress,
+    { method: "PUT", json: body },
+  );
 }
 
 /** PUT /api/lessons/[id]/notes (Stage 5): personal notes. */
+const personalNote = z.object({
+  markdown: z.string(),
+  updatedAt: z.string().nullable(),
+});
+export function fetchNotes(lessonId: string) {
+  return request(
+    `/api/lessons/${encodeURIComponent(lessonId)}/notes`,
+    personalNote,
+  );
+}
 export function saveNotesRemote(lessonId: string, markdown: string) {
-  return request(`/api/lessons/${encodeURIComponent(lessonId)}/notes`, z.object({ updatedAt: z.string() }), { method: "PUT", json: { markdown } });
+  return request(
+    `/api/lessons/${encodeURIComponent(lessonId)}/notes`,
+    personalNote,
+    markdown ? { method: "PUT", json: { markdown } } : { method: "DELETE" },
+  );
 }
 
 export const limitsSchema = z.object({
@@ -308,3 +348,42 @@ export type Limits = z.infer<typeof limitsSchema>;
 export function fetchLimits() {
   return request("/api/me/limits", limitsSchema, { cache: "no-store" });
 }
+const dashboardSchema = z.object({
+  learning: z.array(
+    z.object({
+      id: z.string(),
+      title: z.string(),
+      lessonId: z.string().nullable(),
+      lessonCount: z.number(),
+      visitedAt: z.string(),
+    }),
+  ),
+  forks: z.array(
+    z.object({ id: z.string(), title: z.string(), createdAt: z.string() }),
+  ),
+  requests: z.array(
+    progressSchema.extend({
+      id: z.string(),
+      topic: z.string(),
+      createdAt: z.string(),
+    }),
+  ),
+  upvoted: z.array(z.object({ id: z.string(), title: z.string() })),
+  activity: z.record(z.string(), z.number()),
+  totalCompleted: z.number(),
+  streak: z.object({
+    current: z.number(),
+    longest: z.number(),
+    activeDays: z.number(),
+    today: z.string(),
+  }),
+  timezone: z.string(),
+});
+export type DashboardData = z.infer<typeof dashboardSchema>;
+export const fetchDashboard = () =>
+  request("/api/me", dashboardSchema, { cache: "no-store" });
+export const saveTimezone = (timezone: string) =>
+  request("/api/me", z.object({ timezone: z.string() }), {
+    method: "PATCH",
+    json: { timezone },
+  });

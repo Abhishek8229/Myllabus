@@ -10,7 +10,6 @@ import { exampleTopics } from "../../lib/topics.ts";
 
 type State = { kind: "loading" } | { kind: "ready"; items: CourseCardData[] } | { kind: "fallback" };
 
-/** Trending courses from GET /api/courses; until that route ships, popular starting points. */
 export function TrendingCourses() {
   const [state, setState] = useState<State>({ kind: "loading" });
   useEffect(() => {

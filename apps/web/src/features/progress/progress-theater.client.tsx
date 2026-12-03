@@ -11,7 +11,7 @@ import { fetchProgress, progressSchema } from "../../lib/api.ts";
 import type { Progress } from "../../lib/api.ts";
 import { cn } from "../../lib/cn.ts";
 import { describeError } from "../../lib/errors.ts";
-import { useRequestIndex } from "../learner/learner-state.ts";
+import { useDashboard } from "../learner/dashboard-state.client.tsx";
 
 const stages = [
   { key: "PLANNING", label: "Plan", pill: "Planning the syllabus", line: "Breaking the topic into modules and lessons." },
@@ -39,8 +39,10 @@ export function ProgressTheater({ requestId, initial }: { requestId: string; ini
   const [connection, setConnection] = useState<Connection>("stream");
   const [now, setNow] = useState(() => Date.now());
   const [line, setLine] = useState(0);
-  const [requests] = useRequestIndex();
-  const topic = requests.find((r) => r.id === requestId)?.topic ?? null;
+  const { result } = useDashboard();
+  const topic = result?.ok
+    ? (result.data.requests.find((r) => r.id === requestId)?.topic ?? null)
+    : null;
   const redirected = useRef(false);
 
   // Live updates: SSE first, with GET polling as the fallback.

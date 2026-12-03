@@ -1,14 +1,30 @@
 "use client";
 
-import { ArrowRight, BookOpen, CircleCheck, CircleX, Clock, Eye, Flame, GitFork, Globe, Hourglass, Lock, Plus, ThumbsUp, Trash, Trophy, X } from "lucide-react";
+import {
+  ArrowRight,
+  BookOpen,
+  CircleCheck,
+  CircleX,
+  Clock,
+  Eye,
+  Flame,
+  GitFork,
+  Globe,
+  Hourglass,
+  Lock,
+  Plus,
+  ThumbsUp,
+  Trash,
+  Trophy,
+} from "lucide-react";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { Button, LinkButton } from "../../components/ui/button.tsx";
 import { Dialog } from "../../components/ui/dialog.client.tsx";
 import { Badge, Skeleton, Spinner } from "../../components/ui/primitives.tsx";
 import { Tabs } from "../../components/ui/tabs.client.tsx";
-import { deleteCourse, fetchCourse, fetchProgress } from "../../lib/api.ts";
-import type { CourseSummary, Progress } from "../../lib/api.ts";
+import { deleteCourse, fetchCourse } from "../../lib/api.ts";
+import type { CourseSummary, DashboardData } from "../../lib/api.ts";
 import { cn } from "../../lib/cn.ts";
 import { coursePath, lessonPath } from "../../lib/course.ts";
 import { describeError } from "../../lib/errors.ts";
@@ -17,7 +33,7 @@ import { todayKey } from "../../lib/local-store.ts";
 import { editCourseAction } from "../forks/actions.ts";
 import { useApiFailure, useNow, useToast } from "../app/providers.client.tsx";
 import { EmptyState } from "../app/states.tsx";
-import { useActivity, useForkIndex, useRecentCourses, useRequestIndex, useStreak, useUpvoteIndex } from "../learner/learner-state.ts";
+import { useDashboard } from "../learner/dashboard-state.client.tsx";
 
 type Tab = "learning" | "forks" | "requests" | "upvoted";
 
@@ -32,15 +48,27 @@ function relative(iso: string, now: number) {
 
 export function Dashboard() {
   const [tab, setTab] = useState<Tab>("learning");
-  const [recent] = useRecentCourses();
-  const [forks] = useForkIndex();
-  const [requests] = useRequestIndex();
-  const [upvotes] = useUpvoteIndex();
-  const count = (n: number) => (n ? <span className="rounded-full bg-stone-200/70 px-1.5 font-mono text-[11px] text-stone-600">{n}</span> : null);
+  const { result, refresh } = useDashboard();
+  if (!result) return <Skeleton className="min-h-52 w-full rounded-3xl" />;
+  if (!result.ok)
+    return (
+      <EmptyState
+        icon={<BookOpen />}
+        title={describeError(result.error, result.status).title}
+        action={<Button onClick={refresh}>Retry</Button>}
+      />
+    );
+  const { learning: recent, forks, requests, upvoted: upvotes } = result.data;
+  const count = (n: number) =>
+    n ? (
+      <span className="rounded-full bg-stone-200/70 px-1.5 font-mono text-[11px] text-stone-600">
+        {n}
+      </span>
+    ) : null;
 
   return (
     <div className="space-y-6">
-      <Stats />
+      <Stats data={result.data} />
       <div className="rounded-3xl bg-white shadow-card">
         <div className="px-4 pt-2 sm:px-6">
           <Tabs
@@ -57,21 +85,19 @@ export function Dashboard() {
           />
         </div>
         <div role="tabpanel" className="p-4 sm:p-6">
-          {tab === "learning" ? <LearningTab /> : null}
-          {tab === "forks" ? <ForksTab /> : null}
-          {tab === "requests" ? <RequestsTab /> : null}
-          {tab === "upvoted" ? <UpvotedTab /> : null}
+          {tab === "learning" ? <LearningTab recent={recent} /> : null}
+          {tab === "forks" ? <ForksTab forks={forks} /> : null}
+          {tab === "requests" ? <RequestsTab requests={requests} /> : null}
+          {tab === "upvoted" ? <UpvotedTab upvotes={upvotes} /> : null}
         </div>
       </div>
     </div>
   );
 }
 
-function Stats() {
-  const streak = useStreak();
-  const [activity] = useActivity();
-  const total = Object.values(activity).reduce((a, b) => a + b, 0);
-  const today = activity[todayKey()] ?? 0;
+function Stats({ data }: { data: DashboardData }) {
+  const { streak, activity, totalCompleted: total } = data;
+  const today = activity[streak.today] ?? 0;
   return (
     <div className="grid gap-4 lg:grid-cols-[320px_1fr]">
       <div className="relative overflow-hidden rounded-3xl bg-ink-950 p-6 text-white shadow-lift">
@@ -152,8 +178,7 @@ function Heatmap({ activity }: { activity: Record<string, number> }) {
   );
 }
 
-function LearningTab() {
-  const [recent, setRecent] = useRecentCourses();
+function LearningTab({ recent }: { recent: DashboardData["learning"] }) {
   const now = useNow(60000);
   if (!recent.length)
     return (
@@ -190,16 +215,6 @@ function LearningTab() {
           <LinkButton href={r.lessonId ? lessonPath(r.id, r.lessonId) : coursePath(r.id, r.title)} size="sm" variant="dark">
             Continue <ArrowRight />
           </LinkButton>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label={`Remove ${r.title} from this list`}
-            onClick={() => {
-              setRecent((all) => all.filter((x) => x.id !== r.id));
-            }}
-          >
-            <X />
-          </Button>
         </li>
       ))}
     </ul>
@@ -212,8 +227,8 @@ interface ForkRow {
 }
 
 /** Owned forks, read live from GET /api/courses/[id]; visibility and delete use the real routes. */
-function ForksTab() {
-  const [forks, setForks] = useForkIndex();
+function ForksTab({ forks }: { forks: DashboardData["forks"] }) {
+  const { refresh } = useDashboard();
   const [rows, setRows] = useState<Record<string, ForkRow>>({});
   const [deleting, setDeleting] = useState<CourseSummary | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -227,17 +242,19 @@ function ForksTab() {
     for (const id of ids ? ids.split(",") : []) {
       void fetchCourse(id).then((res) => {
         if (!live) return;
-        if (!res.ok && res.status === 404 && res.error !== "NOT_AVAILABLE") {
-          setForks((all) => all.filter((x) => x.id !== id));
-          return;
-        }
-        setRows((r) => ({ ...r, [id]: { data: res.ok ? res.data : null, failure: res.ok ? null : res } }));
+        setRows((r) => ({
+          ...r,
+          [id]: {
+            data: res.ok ? res.data : null,
+            failure: res.ok ? null : res,
+          },
+        }));
       });
     }
     return () => {
       live = false;
     };
-  }, [ids, setForks]);
+  }, [ids]);
 
   async function setVisibility(c: CourseSummary, visibility: CourseSummary["visibility"]) {
     setBusy(c.id);
@@ -264,7 +281,7 @@ function ForksTab() {
       handle(r, { action: "edit" });
       return;
     }
-    setForks((all) => all.filter((x) => x.id !== target.id));
+    refresh();
     setDeleting(null);
     toast({ tone: "success", title: "Fork deleted" });
   }
@@ -372,28 +389,17 @@ function ForksTab() {
   );
 }
 
-/** Course requests from this device, with live status from GET /api/requests/[id]. */
-function RequestsTab() {
-  const [requests, setRequests] = useRequestIndex();
-  const [status, setStatus] = useState<Record<string, Progress | "missing">>({});
+function RequestsTab({ requests }: { requests: DashboardData["requests"] }) {
   const now = useNow(60000);
-  const ids = requests
-    .slice(0, 20)
-    .map((r) => r.id)
-    .join(",");
-
+  const { refresh } = useDashboard();
+  const waiting = requests.some((item) => item.status === "WAITING");
   useEffect(() => {
-    let live = true;
-    for (const id of ids ? ids.split(",") : []) {
-      void fetchProgress(id).then((res) => {
-        if (live) setStatus((s) => ({ ...s, [id]: res.ok ? res.data : "missing" }));
-      });
-    }
+    if (!waiting) return;
+    const timer = window.setInterval(refresh, 10000);
     return () => {
-      live = false;
+      window.clearInterval(timer);
     };
-  }, [ids]);
-
+  }, [refresh, waiting]);
   if (!requests.length)
     return (
       <EmptyState
@@ -412,48 +418,63 @@ function RequestsTab() {
   return (
     <ul className="divide-y divide-stone-100">
       {requests.map((r) => {
-        const s = status[r.id];
-        const known = s && s !== "missing" ? s : null;
+        const s = r;
         return (
           <li key={r.id} className="flex flex-wrap items-center gap-4 py-4">
             <span
               className={cn(
                 "grid size-11 shrink-0 place-items-center rounded-xl ring-1",
-                !known ? "bg-stone-50 text-stone-400 ring-stone-200" : known.status === "READY" ? "bg-success-soft text-green-700 ring-green-200" : known.status === "FAILED" ? "bg-danger-soft text-red-700 ring-red-200" : "bg-ember-50 text-ember-700 ring-ember-200",
+                s.status === "READY"
+                  ? "bg-success-soft text-green-700 ring-green-200"
+                  : s.status === "FAILED"
+                    ? "bg-danger-soft text-red-700 ring-red-200"
+                    : "bg-ember-50 text-ember-700 ring-ember-200",
               )}
             >
-              {s === undefined ? <Spinner /> : s === "missing" ? <X className="size-5" /> : s.status === "READY" ? <CircleCheck className="size-5" /> : s.status === "FAILED" ? <CircleX className="size-5" /> : <Hourglass className="size-5" />}
+              {s.status === "READY" ? (
+                <CircleCheck className="size-5" />
+              ) : s.status === "FAILED" ? (
+                <CircleX className="size-5" />
+              ) : (
+                <Hourglass className="size-5" />
+              )}
             </span>
             <div className="min-w-0 flex-1">
               <p className="truncate font-medium text-stone-900">{r.topic}</p>
               <p className="text-xs text-stone-500">
                 Requested {relative(r.createdAt, now)} ·{" "}
-                {s === undefined ? "Checking…" : s === "missing" ? "No longer available" : s.status === "READY" ? "Ready" : s.status === "FAILED" ? describeError(s.error, 503).title : `In progress · ${Math.round(s.pct)}%`}
+                {s.status === "READY"
+                  ? "Ready"
+                  : s.status === "FAILED"
+                    ? describeError(s.error, 503).title
+                    : `In progress · ${Math.round(s.pct)}%`}
               </p>
             </div>
-            {known?.status === "READY" && known.courseId ? (
-              <LinkButton href={`/c/${known.courseId}/${known.slug ?? "course"}`} size="sm" variant="dark">
+            {s.status === "READY" && s.courseId ? (
+              <LinkButton
+                href={`/c/${s.courseId}/${s.slug ?? "course"}`}
+                size="sm"
+                variant="dark"
+              >
                 Open course <ArrowRight />
               </LinkButton>
-            ) : known?.status === "FAILED" ? (
-              <LinkButton href={`/new?topic=${encodeURIComponent(r.topic)}`} size="sm" variant="outline">
+            ) : s.status === "FAILED" ? (
+              <LinkButton
+                href={`/new?topic=${encodeURIComponent(r.topic)}`}
+                size="sm"
+                variant="outline"
+              >
                 Try again
               </LinkButton>
-            ) : known ? (
-              <LinkButton href={`/requests/${r.id}`} size="sm" variant="outline">
+            ) : (
+              <LinkButton
+                href={`/requests/${r.id}`}
+                size="sm"
+                variant="outline"
+              >
                 Watch progress
               </LinkButton>
-            ) : null}
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label={`Remove ${r.topic} from this list`}
-              onClick={() => {
-                setRequests((all) => all.filter((x) => x.id !== r.id));
-              }}
-            >
-              <X />
-            </Button>
+            )}
           </li>
         );
       })}
@@ -461,8 +482,7 @@ function RequestsTab() {
   );
 }
 
-function UpvotedTab() {
-  const [upvotes] = useUpvoteIndex();
+function UpvotedTab({ upvotes }: { upvotes: DashboardData["upvoted"] }) {
   if (!upvotes.length)
     return (
       <EmptyState icon={<Trophy />} title="Nothing upvoted yet" action={<LinkButton href="/explore">Explore courses</LinkButton>}>

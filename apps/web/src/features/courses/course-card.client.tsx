@@ -10,8 +10,12 @@ import { setUpvote } from "../../lib/api.ts";
 import { cn } from "../../lib/cn.ts";
 import { coursePath, formatMinutes, levelLabel } from "../../lib/course.ts";
 import type { SourceKind } from "../../lib/course.ts";
-import { useApiFailure, useSession, useSignIn } from "../app/providers.client.tsx";
-import { useUpvoteIndex } from "../learner/learner-state.ts";
+import {
+  useApiFailure,
+  useSession,
+  useSignIn,
+} from "../app/providers.client.tsx";
+import { useDashboard } from "../learner/dashboard-state.client.tsx";
 
 export function SourceIcon({ kind, className }: { kind: SourceKind; className?: string }) {
   switch (kind) {
@@ -32,13 +36,23 @@ export function sourceLabel(kind: SourceKind) {
   return kind === "video" ? "Video" : kind === "readme" ? "README" : "Article";
 }
 
-export function UpvoteButton({ courseId, title, count, initial, size = "md" }: { courseId: string; title: string; count: number; initial: boolean; size?: "sm" | "md" }) {
+export function UpvoteButton({
+  courseId,
+  count,
+  initial,
+  size = "md",
+}: {
+  courseId: string;
+  count: number;
+  initial: boolean;
+  size?: "sm" | "md";
+}) {
   const { viewer } = useSession();
   const openSignIn = useSignIn();
   const handle = useApiFailure();
-  const [index, setIndex] = useUpvoteIndex();
-  const local = index.some((u) => u.id === courseId);
-  const [state, setState] = useState({ on: initial || local, count });
+  const { refresh } = useDashboard();
+  const [state, setState] = useState({ on: initial, count });
+  const [pending, setPending] = useState(false);
 
   async function toggle() {
     if (!viewer) {
@@ -46,22 +60,24 @@ export function UpvoteButton({ courseId, title, count, initial, size = "md" }: {
       return;
     }
     const next = !state.on;
+    setPending(true);
     setState({ on: next, count: state.count + (next ? 1 : -1) });
     const result = await setUpvote(courseId, next);
-    if (result.ok) setState({ on: next, count: result.data.upvoteCount });
-    else if (result.error !== "NOT_AVAILABLE") {
+    setPending(false);
+    if (result.ok) {
+      setState({ on: next, count: result.data.upvoteCount });
+      refresh();
+    } else {
       setState(state);
       handle(result, { action: "upvote" });
-      return;
     }
-    // Until the upvote route ships, remember the vote on this device.
-    setIndex((all) => (next ? [...all.filter((u) => u.id !== courseId), { id: courseId, title }] : all.filter((u) => u.id !== courseId)));
   }
 
   return (
     <button
       type="button"
       aria-pressed={state.on}
+      disabled={pending}
       onClick={() => {
         void toggle();
       }}
@@ -115,7 +131,12 @@ export function CourseCard({ course }: { course: CourseCardData }) {
           <span className="inline-flex items-center gap-1">
             <GitFork className="size-3.5" /> {course.forkCount}
           </span>
-          <UpvoteButton courseId={course.id} title={course.title} count={course.upvoteCount} initial={course.viewerUpvoted} size="sm" />
+          <UpvoteButton
+            courseId={course.id}
+            count={course.upvoteCount}
+            initial={course.viewerUpvoted}
+            size="sm"
+          />
         </span>
       </div>
     </article>

@@ -12,8 +12,10 @@ import { clearLocal } from "../../lib/local-store.ts";
 import { site } from "../../lib/site.ts";
 import type { Viewer } from "../auth/session.ts";
 import { signOut } from "../auth/components/google-sign-in.client.tsx";
-import { useToast } from "../app/providers.client.tsx";
-import { useDeviceScope, usePreferences } from "../learner/learner-state.ts";
+import { saveTimezone } from "../../lib/api.ts";
+import { useDashboard } from "../learner/dashboard-state.client.tsx";
+import { useApiFailure, useToast } from "../app/providers.client.tsx";
+import { useDeviceScope } from "../learner/learner-state.ts";
 
 function Section({ icon, title, description, children }: { icon: ReactNode; title: string; description: string; children: ReactNode }) {
   return (
@@ -34,7 +36,10 @@ export function SettingsView({ viewer }: { viewer: Viewer }) {
   const router = useRouter();
   const toast = useToast();
   const scope = useDeviceScope();
-  const [prefs, setPrefs] = usePreferences();
+  const { result, refresh } = useDashboard();
+  const handle = useApiFailure();
+  const [savingZone, setSavingZone] = useState(false);
+  const [savedZone, setSavedZone] = useState<string | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
   const detected = typeof Intl === "undefined" ? "UTC" : Intl.DateTimeFormat().resolvedOptions().timeZone;
   const zones = useMemo(() => {
@@ -44,7 +49,19 @@ export function SettingsView({ viewer }: { viewer: Viewer }) {
       return [detected];
     }
   }, [detected]);
-  const timezone = prefs.timezone ?? detected;
+  const timezone = savedZone ?? (result?.ok ? result.data.timezone : "UTC");
+  async function changeTimezone(zone: string) {
+    setSavingZone(true);
+    const saved = await saveTimezone(zone);
+    setSavingZone(false);
+    if (!saved.ok) {
+      handle(saved, { action: "settings" });
+      return;
+    }
+    setSavedZone(saved.data.timezone);
+    refresh();
+    toast({ tone: "success", title: "Time zone saved" });
+  }
 
   function exportData() {
     const dump: Record<string, unknown> = {};
@@ -90,21 +107,23 @@ export function SettingsView({ viewer }: { viewer: Viewer }) {
             id="tz"
             className="mt-2"
             value={timezone}
-            onChange={(e) => {
-              setPrefs((p) => ({ ...p, timezone: e.target.value }));
-              toast({ tone: "success", title: "Time zone saved" });
-            }}
+            disabled={savingZone || !result?.ok}
+            onChange={(e) => void changeTimezone(e.target.value)}
           >
-            {zones.map((z) => (
+            {[...new Set(["UTC", timezone, ...zones])].map((z) => (
               <option key={z} value={z}>
                 {z.replace(/_/g, " ")}
               </option>
             ))}
           </Select>
           {timezone !== detected ? (
-            <button type="button" className="mt-2 text-xs font-medium text-ember-700 hover:underline" onClick={() => {
-              setPrefs((p) => ({ ...p, timezone: detected }));
-            }}>
+            <button
+              type="button"
+              className="mt-2 text-xs font-medium text-ember-700 hover:underline"
+              onClick={() => {
+                if (!savingZone) void changeTimezone(detected);
+              }}
+            >
               Use this device&apos;s time zone ({detected.replace(/_/g, " ")})
             </button>
           ) : (
@@ -115,7 +134,11 @@ export function SettingsView({ viewer }: { viewer: Viewer }) {
         </div>
       </Section>
 
-      <Section icon={<HardDrive />} title="Data on this device" description="Notes, progress, streak activity and your request list are stored in this browser for now.">
+      <Section
+        icon={<HardDrive />}
+        title="Data on this device"
+        description="Notes, progress and activity are saved to your account. You can manage older browser data here."
+      >
         <div className="flex flex-wrap gap-2">
           <Button variant="outline" onClick={exportData}>
             <Download /> Download my device data
@@ -160,7 +183,7 @@ export function SettingsView({ viewer }: { viewer: Viewer }) {
           setConfirmClear(false);
         }}
         title="Clear data on this device?"
-        description="This removes your notes, lesson progress, streak activity and request history from this browser. It can't be undone."
+        description="This clears data stored by this browser. Your account data remains available."
         footer={
           <>
             <Button variant="outline" onClick={() => {

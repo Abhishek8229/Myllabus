@@ -4,15 +4,27 @@ import { ArrowRight, Check, CircleCheck, CircleX, Code, ExternalLink, Eye, Hourg
 import { useEffect, useId, useRef, useState } from "react";
 import { Markdown } from "../../components/markdown.tsx";
 import { Button } from "../../components/ui/button.tsx";
-import { Badge, CharCount, ProgressRing, Skeleton, Spinner, Textarea } from "../../components/ui/primitives.tsx";
-import { askTutor, fetchQuiz, saveNotesRemote, submitQuiz } from "../../lib/api.ts";
+import {
+  Badge,
+  CharCount,
+  ProgressRing,
+  Skeleton,
+  Spinner,
+  Textarea,
+} from "../../components/ui/primitives.tsx";
+import {
+  askTutor,
+  fetchNotes,
+  fetchQuiz,
+  saveNotesRemote,
+  submitQuiz,
+} from "../../lib/api.ts";
 import type { LessonDetail, QuizResult, QuizView } from "../../lib/api.ts";
 import { cn } from "../../lib/cn.ts";
 import type { CourseLesson } from "../../lib/course.ts";
 import { describeError } from "../../lib/errors.ts";
 import { Countdown, useApiFailure, useNow, useSession, useSignIn } from "../app/providers.client.tsx";
 import { EmptyState, StatusBanner } from "../app/states.tsx";
-import { useNotes } from "../learner/learner-state.ts";
 
 // ---------------------------------------------------------------- Summary
 
@@ -52,7 +64,8 @@ export function SummaryPanel({ lesson, detail }: { lesson: CourseLesson; detail:
           </Markdown>
         ) : (
           <p className="mt-2 rounded-xl bg-stone-50 p-4 text-sm leading-6 text-stone-600 ring-1 ring-stone-200">
-            Detailed notes for this lesson aren&apos;t written yet. They&apos;re generated once per lesson and shared with every learner, so check back soon.
+            AI notes are unavailable for this lesson. You can still study the
+            original source and save your own notes.
           </p>
         )}
       </section>
@@ -63,32 +76,86 @@ export function SummaryPanel({ lesson, detail }: { lesson: CourseLesson; detail:
 // ---------------------------------------------------------------- My notes
 
 export function NotesPanel({ lessonId }: { lessonId: string }) {
-  const [notes, setNotes] = useNotes();
-  const saved = notes[lessonId];
-  const [text, setText] = useState(saved?.text ?? "");
+  const { viewer } = useSession();
+  const openSignIn = useSignIn();
+  if (!viewer)
+    return (
+      <EmptyState
+        icon={<NotebookPen />}
+        title="Save your lesson notes"
+        action={
+          <Button
+            onClick={() => {
+              openSignIn();
+            }}
+          >
+            Sign in
+          </Button>
+        }
+      >
+        Your notes are private to your account.
+      </EmptyState>
+    );
+  return <SignedInNotes key={viewer.id + ":" + lessonId} lessonId={lessonId} />;
+}
+function SignedInNotes({ lessonId }: { lessonId: string }) {
+  const [saved, setSaved] = useState<{
+    markdown: string;
+    updatedAt: string | null;
+  } | null>(null);
+  const [text, setText] = useState("");
   const [mode, setMode] = useState<"write" | "preview">("write");
-  const [status, setStatus] = useState<"idle" | "saving" | "device" | "account">("idle");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [loadVersion, retryLoad] = useState(0);
   const id = useId();
-  const first = useRef(true);
-
   useEffect(() => {
-    if (first.current) {
-      first.current = false;
-      return;
-    }
-    setStatus("saving");
-    const t = window.setTimeout(() => {
-      setNotes((all) => ({ ...all, [lessonId]: { text, updatedAt: new Date().toISOString() } }));
-      void saveNotesRemote(lessonId, text).then((r) => {
-        setStatus(r.ok ? "account" : "device");
+    let active = true;
+    void fetchNotes(lessonId).then((result) => {
+      if (!active) return;
+      if (result.ok) {
+        setSaved(result.data);
+        setText(result.data.markdown);
+        setError(null);
+      } else setError(describeError(result.error, result.status).title);
+    });
+    return () => {
+      active = false;
+    };
+  }, [lessonId, loadVersion]);
+  useEffect(() => {
+    if (!saved || saving || error || text === saved.markdown) return;
+    const timer = window.setTimeout(() => {
+      setSaving(true);
+      void saveNotesRemote(lessonId, text).then((result) => {
+        setSaving(false);
+        if (result.ok) setSaved(result.data);
+        else setError(describeError(result.error, result.status).title);
       });
     }, 700);
     return () => {
-      window.clearTimeout(t);
+      window.clearTimeout(timer);
     };
-  }, [text, lessonId, setNotes]);
-
-  const when = saved ? new Date(saved.updatedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : null;
+  }, [error, lessonId, saved, saving, text]);
+  if (!saved)
+    return error ? (
+      <EmptyState
+        icon={<NotebookPen />}
+        title={error}
+        action={
+          <Button
+            onClick={() => {
+              setError(null);
+              retryLoad((v) => v + 1);
+            }}
+          >
+            Retry
+          </Button>
+        }
+      />
+    ) : (
+      <Skeleton className="min-h-72 w-full rounded-xl" />
+    );
 
   return (
     <div className="flex h-full flex-col">
@@ -129,18 +196,32 @@ export function NotesPanel({ lessonId }: { lessonId: string }) {
           {text.trim() ? <Markdown>{text}</Markdown> : <p className="text-sm text-stone-500">Nothing to preview yet.</p>}
         </div>
       )}
-      <p className="mt-2 flex items-center gap-1.5 text-xs text-stone-500" aria-live="polite">
-        {status === "saving" ? (
+      <p
+        className="mt-2 flex items-center gap-1.5 text-xs text-stone-500"
+        aria-live="polite"
+      >
+        {saving ? (
           <>
             <Spinner className="size-3" /> Saving…
           </>
-        ) : status === "account" ? (
+        ) : error ? (
+          <>
+            <span role="alert">{error}. Your draft is still open.</span>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                setError(null);
+              }}
+            >
+              Retry
+            </Button>
+          </>
+        ) : text !== saved.markdown ? (
+          "Unsaved changes"
+        ) : saved.updatedAt ? (
           <>
             <Check className="size-3 text-success" /> Saved to your account
-          </>
-        ) : when ? (
-          <>
-            <Check className="size-3 text-success" /> Saved on this device at {when}
           </>
         ) : (
           "Notes save automatically as you type."
@@ -154,7 +235,15 @@ export function NotesPanel({ lessonId }: { lessonId: string }) {
 
 type QuizState = { kind: "loading" } | { kind: "missing"; reason: "unavailable" | "metadata" | "error" } | { kind: "ready"; quiz: QuizView };
 
-export function QuizPanel({ lessonId, metadataOnly, onPassed }: { lessonId: string; metadataOnly: boolean; onPassed: () => void }) {
+export function QuizPanel({
+  lessonId,
+  metadataOnly,
+  onGraded,
+}: {
+  lessonId: string;
+  metadataOnly: boolean;
+  onGraded: () => void;
+}) {
   const handle = useApiFailure();
   const { viewer } = useSession();
   const openSignIn = useSignIn();
@@ -193,7 +282,7 @@ export function QuizPanel({ lessonId, metadataOnly, onPassed }: { lessonId: stri
           ? "Quizzes are written from a source's transcript or text, and this one doesn't have any."
           : state.reason === "error"
             ? "Try again in a moment."
-            : "Every lesson with source text gets five questions, each backed by a quote from the source. This one is still on its way."}
+            : "A verified quiz is unavailable for this lesson. You can still study the source and mark the lesson complete."}
       </EmptyState>
     );
 
@@ -220,7 +309,7 @@ export function QuizPanel({ lessonId, metadataOnly, onPassed }: { lessonId: stri
     setSubmitting(false);
     if (r.ok) {
       setResult(r.data);
-      if (r.data.score >= 80) onPassed();
+      onGraded();
     } else handle(r, { action: "quiz" });
   }
 
@@ -306,16 +395,26 @@ function QuizResults({ quiz, result, answers, onRetake }: { quiz: QuizView; resu
           const r = result.results.find((x) => x.questionId === q.id);
           if (!r) return null;
           const mine = q.choices.find((c) => c.id === answers[q.id]);
-          const right = q.choices.find((c) => c.id === r.correctChoiceId);
+
           return (
             <li key={q.id} className="rounded-2xl p-4 ring-1 ring-stone-200">
               <p className="flex gap-2 text-sm font-semibold text-stone-900">
                 {r.correct ? <CircleCheck className="mt-0.5 size-4 shrink-0 text-success" /> : <CircleX className="mt-0.5 size-4 shrink-0 text-danger" />}
                 {i + 1}. {q.prompt}
               </p>
-              {!r.correct && mine ? <p className="mt-2 pl-6 text-sm text-red-800 line-through decoration-red-300">{mine.text}</p> : null}
-              {right ? <p className="mt-1 pl-6 text-sm font-medium text-green-800">{right.text}</p> : null}
-              <p className="mt-2 pl-6 text-sm leading-6 text-stone-600">{r.explanation}</p>
+              {!r.correct && mine ? (
+                <p className="mt-2 pl-6 text-sm text-red-800 line-through decoration-red-300">
+                  {mine.text}
+                </p>
+              ) : null}
+              {r.correct && mine ? (
+                <p className="mt-1 pl-6 text-sm font-medium text-green-800">
+                  {mine.text}
+                </p>
+              ) : null}
+              <p className="mt-2 pl-6 text-sm leading-6 text-stone-600">
+                {r.explanation}
+              </p>
               <figure className="mt-3 ml-6 rounded-xl border-l-2 border-ember-400 bg-ember-50/60 py-2.5 pr-3 pl-4">
                 <Quote className="size-3.5 text-ember-500" />
                 <blockquote className="mt-1 text-[13.5px] leading-6 text-stone-700 italic">{r.evidence}</blockquote>

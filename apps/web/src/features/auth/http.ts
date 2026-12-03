@@ -36,7 +36,10 @@ function sameSite(origin: string, request: Request) {
   }
   return allowed.has(origin);
 }
-export async function jsonBody(request: Request): Promise<unknown> {
+export async function jsonBody(
+  request: Request,
+  maxBytes = 16384,
+): Promise<unknown> {
   if (request.headers.get("content-type")?.split(";")[0] !== "application/json")
     throw new AccessError(415, "CONTENT_TYPE");
   const reader = request.body?.getReader();
@@ -47,7 +50,7 @@ export async function jsonBody(request: Request): Promise<unknown> {
     const chunk = await reader.read();
     if (chunk.done) break;
     size += chunk.value.byteLength;
-    if (size > 16384) {
+    if (size > maxBytes) {
       await reader.cancel();
       throw new AccessError(413, "TOO_LARGE");
     }
