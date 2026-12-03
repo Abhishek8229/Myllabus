@@ -7,6 +7,67 @@ import {
   lessonArtifactSchema,
   verifyLessonArtifact,
 } from "./schemas.ts";
+import { z } from "zod";
+import { prompt as revisePrompt } from "./prompts/course-plan.fork-revision.v1.ts";
+export async function reviseForkLesson(
+  title: string,
+  excerpt: string,
+  ctx: Context,
+) {
+  const result = await generate(
+    "COURSE_PLAN",
+    z.strictObject({
+      summary: z.string().min(1).max(800),
+      evidence: z.string().min(1).max(300),
+    }),
+    revisePrompt,
+    { title, excerpt: boundedText(excerpt, 2600) },
+    () => ({ summary: excerpt.slice(0, 300), evidence: excerpt.slice(0, 100) }),
+    ctx,
+    "fork-revision.v1",
+  );
+  if (!excerpt.includes(result.evidence))
+    throw new Error("INVALID_LESSON_EVIDENCE");
+  return result;
+}
+import { prompt as tutorPrompt } from "./prompts/tutor-reply.v1.ts";
+export async function tutorReply(
+  message: string,
+  objectives: string[],
+  chunks: { id: string; text: string }[],
+  history: { role: string; content: string }[],
+  actor: string,
+) {
+  const excerpts = chunks.map((c) => ({
+    ...c,
+    text: boundedText(c.text, 420),
+  }));
+  const reply = await generate(
+    "TUTOR_REPLY",
+    z.strictObject({
+      answer: z.string().min(1).max(4000),
+      citations: z.array(z.uuid()).max(6),
+    }),
+    tutorPrompt,
+    {
+      message,
+      objectives,
+      excerpts,
+      history: history.map((h) => ({
+        ...h,
+        content: boundedText(h.content, 150),
+      })),
+    },
+    () => ({
+      answer: excerpts[0]?.text ?? "The lesson has no supporting excerpt.",
+      citations: excerpts.slice(0, 1).map((c) => c.id),
+    }),
+    { userId: actor },
+  );
+  if (!reply.citations.every((id) => chunks.some((c) => c.id === id)))
+    throw new Error("INVALID_CITATION");
+  return reply;
+}
 import { fixturePlan, fixtureQuiz } from "./fixtures.ts";
 import { prompt as intakePrompt } from "./prompts/intake-normalize.v1.ts";
 import { prompt as planPrompt } from "./prompts/course-plan.v1.ts";

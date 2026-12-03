@@ -57,3 +57,4 @@ export {
   chargeGeneration,
 } from "./limits.ts";
 export * from "./generation.ts";
+export { admit, RateLimited } from "./access-limits.ts";

@@ -1,5 +1,5 @@
 import { prismaAdapter } from "@better-auth/prisma-adapter";
-import { getGoogleAuthConfig } from "@myllabus/config";
+import { getGoogleAuthConfig, accessConfig } from "@myllabus/config";
 import { getDatabase } from "@myllabus/db";
 import { getRedis, incrementWithExpiry } from "@myllabus/queue";
 import { betterAuth } from "better-auth/minimal";
@@ -21,7 +21,9 @@ function createAuth(
     },
     disabledPaths: ["/get-access-token", "/refresh-token"],
     advanced: {
+      ipAddress: { ipAddressHeaders: [accessConfig().CLIENT_IP_HEADER] },
       useSecureCookies: new URL(config.baseURL).protocol === "https:",
+      defaultCookieAttributes: { httpOnly: true, sameSite: "lax" },
     },
     user: {
       additionalFields: {
@@ -40,7 +42,8 @@ function createAuth(
         },
       },
     },
-    session: { storeSessionInDatabase: true },
+    rateLimit: { enabled: true, storage: "secondary-storage" },
+    session: { storeSessionInDatabase: true, cookieCache: { enabled: false } },
     secondaryStorage: {
       async get(key) {
         return getRedis().get(`auth:${key}`);

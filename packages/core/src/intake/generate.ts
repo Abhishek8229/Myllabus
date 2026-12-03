@@ -8,7 +8,12 @@ import {
   vectorModelName,
 } from "@myllabus/ai";
 import { getDatabase, nearestCourse } from "@myllabus/db";
-import { cachedValue, enqueueGeneration, getRedis } from "@myllabus/queue";
+import {
+  admit,
+  cachedValue,
+  enqueueGeneration,
+  getRedis,
+} from "@myllabus/queue";
 
 export const intakeSchema = z
   .strictObject({
@@ -35,7 +40,11 @@ export async function cachedEmbedding(
 export function topicText(topic: string, level: string, focus: string | null) {
   return "topic: " + topic + "; level: " + level + "; focus: " + (focus ?? "");
 }
-export async function submitCourse(userId: string, input: unknown) {
+export async function submitCourse(
+  userId: string,
+  input: unknown,
+  ip = "unknown",
+) {
   const parsed = intakeSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: "INVALID_INTAKE" } as const;
   const c = generationConfig();
@@ -136,7 +145,7 @@ export async function submitCourse(userId: string, input: unknown) {
             steerDirection: norm.focus || null,
           },
         }));
-      return tx.courseRequest.create({
+      const request = await tx.courseRequest.create({
         data: {
           ...base,
           generationJobId: job.id,
@@ -144,6 +153,14 @@ export async function submitCourse(userId: string, input: unknown) {
           resolvedAt: existing ? createdAt : null,
         },
       });
+      if (!existing) {
+        await tx.generationJob.update({
+          where: { id: job.id },
+          data: { bullmqJobId: "course-generate-" + job.id },
+        });
+        await admit("gen", userId, ip, job.id);
+      }
+      return request;
     },
     { isolationLevel: "ReadCommitted" },
   );

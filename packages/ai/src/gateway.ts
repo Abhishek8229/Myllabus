@@ -17,6 +17,7 @@ const limits = {
   COURSE_PLAN: [4000, 6000, 0.2],
   SOURCE_RANK: [12000, 1500, 0.2],
   LESSON_QUIZ: [12000, 2000, 0.3],
+  TUTOR_REPLY: [6000, 600, 0.4],
 } as const;
 export function boundedText(text: string, maxBytes: number) {
   const bytes = Buffer.from(text);
@@ -40,6 +41,7 @@ export async function generate<T>(
   data: unknown,
   fixture: () => unknown,
   ctx: Context,
+  promptVersion = "v1",
 ) {
   const c = generationConfig();
   const [maxIn, maxOut, temperature] = limits[operation];
@@ -60,7 +62,7 @@ export async function generate<T>(
     "</data>";
   const maxCost = Math.ceil(maxIn * price.input + maxOut * price.output);
   const charge = await reserveUsage(
-    { ...ctx, operation, provider, model, promptVersion: "v1" },
+    { ...ctx, operation, provider, model, promptVersion },
     maxCost,
   );
   let cost = maxCost,

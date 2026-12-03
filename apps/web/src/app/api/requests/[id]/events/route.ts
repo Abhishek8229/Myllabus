@@ -1,4 +1,6 @@
 import { getAuth } from "@myllabus/core/auth";
+import { admit, clientIp } from "@myllabus/core";
+import { failure, sessionActor } from "../../../../../features/auth/http.ts";
 import { readProgress, watchRequest } from "@myllabus/core";
 export async function GET(
   request: Request,
@@ -6,6 +8,11 @@ export async function GET(
 ) {
   const session = await getAuth()?.api.getSession({ headers: request.headers });
   if (!session) return new Response(null, { status: 401 });
+  try {
+    await admit("read", session.user.id, clientIp(request.headers));
+  } catch (error) {
+    return failure(error);
+  }
   const { id } = await context.params;
   const userId = session.user.id;
   const initial = await readProgress(userId, id);
@@ -52,7 +59,8 @@ export async function GET(
       function refresh() {
         if (stopped || busy) return;
         busy = true;
-        void readProgress(userId, id)
+        void sessionActor(request)
+          .then((actor) => (actor === userId ? readProgress(userId, id) : null))
           .then((value) => {
             if (value) send(value);
             else close();

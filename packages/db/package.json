@@ -15,7 +15,8 @@
   "dependencies": {
     "@myllabus/config": "workspace:*",
     "@prisma/adapter-pg": "7.10.1",
-    "@prisma/client": "7.10.1"
+    "@prisma/client": "7.10.1",
+    "uuidv7": "^1.2.1"
   },
   "devDependencies": {
     "@myllabus/tsconfig": "workspace:*",

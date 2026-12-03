@@ -14,3 +14,11 @@ export {
 } from "./intake/generate.ts";
 export { planEdges } from "./skill-tree/plan.ts";
 export { BudgetExceeded } from "@myllabus/ai";
+export * from "./courses/access.ts";
+import { accessUseCase } from "./courses/access.ts";
+import * as courses from "./forks/manage.ts";
+import { prepareTutor as authorizeTutor } from "./courses/tutor.ts";
+export const forkCourse = accessUseCase(courses.forkCourse);
+export const editCourse = accessUseCase(courses.editCourse);
+export const readCourse = accessUseCase(courses.readCourse);
+export const prepareTutor = accessUseCase(authorizeTutor);

@@ -1,0 +1,74 @@
+import { isIP } from "node:net";
+import { accessConfig } from "@myllabus/config";
+import type { Prisma } from "@myllabus/db";
+import { z } from "zod";
+import { RateLimited } from "@myllabus/queue";
+export { admit, RateLimited } from "@myllabus/queue";
+export type AccessResult<T> =
+  | { ok: true; value: T }
+  | { ok: false; status: number; error: string; retryAfter?: number };
+// Inside a transaction, a rejection must unwind all writes. Convert it at the use-case boundary.
+export function accessUseCase<Args extends unknown[], T>(
+  operation: (...args: Args) => Promise<T>,
+) {
+  return async (...args: Args): Promise<AccessResult<T>> => {
+    try {
+      return { ok: true, value: await operation(...args) };
+    } catch (error) {
+      if (error instanceof RateLimited)
+        return {
+          ok: false,
+          status: 429,
+          error: "RATE_LIMITED",
+          retryAfter: error.retryAfter,
+        };
+      if (error instanceof AccessError)
+        return { ok: false, status: error.status, error: error.message };
+      throw error;
+    }
+  };
+}
+export class AccessError extends Error {
+  readonly status: number;
+  constructor(status: number, code: string) {
+    super(code);
+    this.status = status;
+  }
+}
+const courseKey = z.uuid().brand<"CourseId">();
+const lessonKey = z.uuid().brand<"LessonId">();
+export type CourseId = z.infer<typeof courseKey>;
+export type LessonId = z.infer<typeof lessonKey>;
+export function courseId(raw: string): CourseId {
+  const result = courseKey.safeParse(raw);
+  if (!result.success) throw new AccessError(404, "NOT_FOUND");
+  return result.data;
+}
+export function lessonId(raw: string): LessonId {
+  const result = lessonKey.safeParse(raw);
+  if (!result.success) throw new AccessError(404, "NOT_FOUND");
+  return result.data;
+}
+export function clientIp(headers: Headers) {
+  const c = accessConfig(),
+    name = c.CLIENT_IP_HEADER.toLowerCase(),
+    value = headers.get(name);
+  const ip = (
+    name === "x-forwarded-for"
+      ? value?.split(",").at(-c.TRUSTED_PROXY_COUNT)
+      : value
+  )?.trim();
+  if (!ip || !isIP(ip)) return "unknown";
+  if (isIP(ip) !== 6) return ip;
+  if (ip.includes("%")) return "unknown";
+  return new URL("http://[" + ip + "]").hostname.slice(1, -1);
+}
+export function readable(actor: string | null): Prisma.CourseWhereInput {
+  return {
+    deletedAt: null,
+    OR: [
+      { status: "PUBLISHED", visibility: { in: ["PUBLIC", "UNLISTED"] } },
+      ...(actor ? [{ ownerId: actor }] : []),
+    ],
+  };
+}

@@ -2,9 +2,9 @@
 
 > "Free courses. Built around you."
 
-**Status:** Stage 3 runs authenticated topic intake through BullMQ discovery, verified resource
-selection and atomic publication of courses with source-grounded quizzes. Learner UI, tutor,
-practice links and production deployment below describe the target design. [`AGENTS.md`](AGENTS.md) lists the
+**Status:** Stage 4 adds session-verified course reads and edits, atomic forks, a lesson tutor
+and user/IP quotas to the generation pipeline. The learner UI, practice-link discovery
+and production deployment below describe the target design. [`AGENTS.md`](AGENTS.md) lists the
 conventions that follow from it.
 
 ## Contents
@@ -182,7 +182,8 @@ learner, so two learners with different backgrounds share one canonical course.
    existing job, so ten learners asking for "Rust basics" at once cause one generation.
 4. **Generate:** create the request and generation row under the cache-key lock. Dispatch
    `course-generate-<generationId>` after commit. Maintenance redelivers undispatched rows.
-   The worker charges the initiating learner once and refunds failed jobs.
+   Before committing a new job, intake reserves the generation ID in the user and IP quotas.
+   A rejected reservation rolls back the new request and job. Terminal failures refund both quotas.
 
 ```mermaid
 sequenceDiagram
@@ -448,11 +449,13 @@ explanations with "review this part" links to the timestamp or heading.
    day, 5 a minute), then the daily budget.
 2. It embeds the question and runs an exact nearest-neighbor search over that lesson's
    `lesson_chunks` (top 6).
-3. The prompt holds the lesson objectives, the chunks with timestamps or heading paths inside
-   delimiters marked as untrusted, and the last 6 turns: at most 6,000 input and 600 output tokens.
-4. `streamText` streams the answer with a heartbeat every 15 seconds. When it finishes, both
-   messages are saved with `cited_chunk_ids`, token counts and an `llm_usage` row.
-5. The rendered answer passes the verified-link filter. Answers cite "see 12:34", not URLs.
+3. The prompt includes the lesson objectives, excerpts with opaque chunk IDs, and the last six
+   messages from the requesting learner's thread. The gateway caps input at 6,000 tokens and output at 600.
+4. The SSE connection sends a heartbeat every 15 seconds. Before publishing the reply, the server
+   checks its links and citations, rechecks course visibility, and saves the two messages together.
+   The usage ledger records the model cost and tokens.
+5. The reply event contains answer text and verified chunk IDs. The session is checked again
+   before that event is sent.
 
 **Practice links** come from the allowed providers (Exercism, LeetCode, HackerRank, Codewars,
 freeCodeCamp, Kaggle, GitHub) through their public APIs or Firecrawl search with `site:` filters.
@@ -475,6 +478,26 @@ Every URL is HTTP-checked before insert, and `PracticeLink.provider` picks the i
   Layout runs in a Web Worker for large trees.
 
 ### 5.6 Fork & Improve, upvotes and ranking
+
+**Stage 4 access rules.** `GET /api/courses/{id}` returns the published curriculum. Unlisted
+courses are readable by direct ID. Private and draft courses return 404 to anyone except the
+owner. Quiz answer keys are excluded from the response. Authenticated learners can fork a
+readable course with `POST /api/courses/{id}/fork`. A fork starts as a private draft.
+`PATCH /api/courses/{id}` accepts a version and one action: `update` for course metadata,
+`rename`, `remove`, `reorder`, or `regenerate` for owned modules and lessons. Reorder supplies
+the complete list of sibling IDs, and a module ID for lessons. Regeneration revises summaries
+from the pinned source, preserving the original quiz and its answer key. `DELETE` accepts
+`{"version":1}` and soft-deletes the fork. Versions advance on successful edits. Mutations
+return 401 for a missing session, 403 for a non-owner and 409 for a stale version.
+Server Actions for fork and edit use the same session verification and core permissions.
+
+Valkey atomically admits an operation against all applicable rolling windows. Daily limits
+are configurable separately for a user and an IP. Tutor messages and anonymous reads also
+have minute limits. HTTP quota failures include `Retry-After` in seconds. Missing or invalid
+trusted IP headers share one quota. Health and readiness probes stay public. The auth handler
+exposes Google OAuth initiation and callback, session lookup and sign-out. The tutor holds its
+reply until citation and link validation and the final visibility check complete, sending SSE
+heartbeats while it waits.
 
 - **Forking** is one transaction: a new `FORK` course (`owner_id`, `parent_course_id`,
   `root_course_id = parent.root_course_id ?? parent.id`, `forked_at`, status `DRAFT`), then

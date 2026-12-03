@@ -147,7 +147,10 @@ export async function processCourse(job: Work, token: string) {
     where: { generationJobId: id, resolution: null },
     select: { userId: true },
   });
+  // Before Stage 4 the worker admitted generations after enqueue.
   if (
+    record.status === "QUEUED" &&
+    !record.bullmqJobId &&
     !(await chargeGeneration(
       owner.userId,
       id,
@@ -332,7 +335,13 @@ export async function refundFailedGeneration(id: string) {
   });
   if (!owner) return;
   // Keep the unresolved owner until the idempotent Redis refund succeeds. Maintenance can replay it.
-  await getRedis().zrem("gen:user:" + owner.userId, id);
+  await getRedis().eval(
+    "local ip=redis.call('GET',KEYS[2]); if ip then redis.call('ZREM',ip,ARGV[1]);redis.call('DEL',KEYS[2]) end;return redis.call('ZREM',KEYS[1],ARGV[1])",
+    2,
+    "gen:user:" + owner.userId,
+    "gen:refund:" + id,
+    id,
+  );
   await db.courseRequest.updateMany({
     where: { generationJobId: id },
     data: { resolution: "FAILED", resolvedAt: new Date() },

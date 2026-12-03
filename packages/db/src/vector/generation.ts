@@ -1,3 +1,4 @@
+import { getDatabase as getDatabaseForTutor } from "../index.ts";
 import type { Prisma } from "../index.ts";
 type Tx = Prisma.TransactionClient;
 export function vectorLiteral(values: number[]) {
@@ -60,6 +61,16 @@ export async function indexSource(
     exact?.id ?? (row && row.distance <= threshold ? row.id : null);
   await tx.$executeRaw`UPDATE url_cache SET duplicate_of_id=${duplicate}::uuid, embedding=${vectorLiteral(values)}::vector, embedding_model=${model}, updated_at=now() WHERE id=${id}::uuid`;
   return duplicate;
+}
+export async function tutorChunks(
+  lessonId: string,
+  values: number[],
+  model: string,
+) {
+  const db = getDatabaseForTutor();
+  return db.$queryRaw<
+    { id: string; text: string }[]
+  >`SELECT id,text FROM lesson_chunks WHERE lesson_id=${lessonId}::uuid AND embedding_model=${model} AND embedding IS NOT NULL ORDER BY embedding <=> ${vectorLiteral(values)}::vector LIMIT 6`;
 }
 export async function indexCourse(
   tx: Tx,

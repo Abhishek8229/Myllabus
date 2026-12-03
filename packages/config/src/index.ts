@@ -1,3 +1,4 @@
+export { accessConfig } from "./access.ts";
 import { z } from "zod";
 
 const httpOrigin = z

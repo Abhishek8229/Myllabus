@@ -8,7 +8,8 @@ This file lists the conventions and constraints every change follows. [`ARCHITEC
 explains the reasoning behind them. If a change needs to break one of these rules, update this file
 in the same pull request and explain why (see [Changing these conventions](#16-changing-these-conventions)).
 
-**Project status: pre-alpha, Stage 3.** Authenticated intake, progress, verified source discovery,
+**Project status: pre-alpha, Stage 4.** Session-verified course reads, owned forks, tutor messages
+and user/IP quotas are implemented. Authenticated intake, progress, verified source discovery,
 deduplication, syllabus assembly and grounded quizzes run through the web app and worker. The
 course UI, learner features and production deployment configurations below describe the target design.
 
@@ -218,7 +219,8 @@ config      -> nothing internal
   player, quiz, tutor chat, intake form.
 - Server Actions handle mutations in five steps: parse with Zod, check the session, check the rate
   limit, call one `packages/core` use case, return a serializable `Result`.
-- Route Handlers include authenticated intake (`POST /api/courses/generate`), progress polling
+- Route Handlers include course read/edit/delete (`/api/courses/[id]`), atomic fork
+  (`/api/courses/[id]/fork`), authenticated intake (`POST /api/courses/generate`), progress polling
   (`GET /api/requests/[id]`), SSE (`/api/requests/[id]/events`), tutor streaming
   (`/api/tutor/[lessonId]`), exports (`/api/courses/[id]/export.md` and `.../schedule.ics`), Better
   Auth (`/api/auth/[...all]`), `/api/health` (liveness) and `/api/ready` (database and Redis).
