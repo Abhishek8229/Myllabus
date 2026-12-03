@@ -1,5 +1,11 @@
-import { createHmac, randomBytes } from "node:crypto";
+import {
+  createHmac,
+  generateKeyPairSync,
+  randomBytes,
+  sign,
+} from "node:crypto";
 import { execFileSync } from "node:child_process";
+import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import { PostgreSqlContainer } from "@testcontainers/postgresql";
 import { GenericContainer, Wait } from "testcontainers";
@@ -35,7 +41,10 @@ const { actionHeaders, headersModule } = await vi.hoisted(async () => {
 vi.mock(headersModule, () => ({
   headers: () => Promise.resolve(actionHeaders.value),
 }));
-import { POST as authRoute } from "../../web/src/app/api/auth/[...all]/route.ts";
+import {
+  GET as authGet,
+  POST as authRoute,
+} from "../../web/src/app/api/auth/[...all]/route.ts";
 let owner: string,
   peer: string,
   canonical: string,
@@ -102,6 +111,9 @@ beforeAll(async () => {
     { cwd: root, env: { DATABASE_URL: pg.getConnectionUri() } },
   );
   vi.stubEnv("BETTER_AUTH_SECRET", randomBytes(32).toString("hex"));
+  vi.stubEnv("BETTER_AUTH_URL", "http://localhost:3000");
+  vi.stubEnv("CLIENT_IP_HEADER", "x-forwarded-for");
+  vi.stubEnv("TRUSTED_PROXY_COUNT", "1");
   vi.stubEnv("GOOGLE_OAUTH_CLIENT_ID", "fixture");
   vi.stubEnv("GOOGLE_OAUTH_CLIENT_SECRET", "fixture");
   owner = await session("alice");
@@ -375,4 +387,123 @@ it("blocks alternate auth methods and rejects a tampered session", async () => {
   );
   expect(signout.status).toBe(200);
   expect((await fork(request("POST", peer), ctx(canonical))).status).toBe(401);
+});
+
+it("exchanges a Google code from a NextRequest and redirects with a session cookie", async () => {
+  const requireWeb = createRequire(
+    new URL("../../web/package.json", import.meta.url),
+  );
+  const { NextRequest } = z
+    .object({
+      NextRequest: z.custom<new (url: string, init?: RequestInit) => Request>(
+        (value) => typeof value === "function",
+      ),
+    })
+    .parse(requireWeb("next/server"));
+  const login = await authRoute(
+    new NextRequest("http://localhost:3000/api/auth/sign-in/social", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin: "http://localhost:3000",
+        "x-forwarded-for": "192.0.2.20",
+      },
+      body: JSON.stringify({ provider: "google", callbackURL: "/" }),
+    }),
+  );
+  expect(login.status).toBe(200);
+  const authorizationUrl = new URL(
+    z.object({ url: z.url() }).parse(await login.json()).url,
+  );
+  const state = z
+    .string()
+    .min(1)
+    .parse(authorizationUrl.searchParams.get("state"));
+  const stateCookies = login.headers
+    .getSetCookie()
+    .map((cookie) => cookie.split(";")[0])
+    .join("; ");
+  expect(stateCookies).toContain("better-auth.state=");
+
+  const { privateKey, publicKey } = generateKeyPairSync("rsa", {
+    modulusLength: 2048,
+  });
+  const now = Math.floor(Date.now() / 1000);
+  const jwtSegments = [
+    { alg: "RS256", kid: "test-google-key" },
+    {
+      iss: "https://accounts.google.com",
+      aud: "fixture",
+      sub: "google-callback-regression",
+      email: "callback@example.test",
+      email_verified: true,
+      name: "Callback learner",
+      iat: now,
+      exp: now + 300,
+    },
+  ]
+    .map((value) => Buffer.from(JSON.stringify(value)).toString("base64url"))
+    .join(".");
+  const idToken =
+    jwtSegments +
+    "." +
+    sign("sha256", Buffer.from(jwtSegments), privateKey).toString("base64url");
+  const tokenRequest = vi.fn(async (...args: Parameters<typeof fetch>) => {
+    const request = new Request(...args);
+    if (request.url === "https://www.googleapis.com/oauth2/v3/certs")
+      return Response.json({
+        keys: [
+          {
+            ...publicKey.export({ format: "jwk" }),
+            kid: "test-google-key",
+            alg: "RS256",
+          },
+        ],
+      });
+    expect(request.url).toBe("https://oauth2.googleapis.com/token");
+    const body = new URLSearchParams(await request.text());
+    expect(body.get("code")).toBe("fixture-code");
+    expect(body.get("code_verifier")).toBeTruthy();
+    return Response.json({
+      access_token: "fixture-token",
+      id_token: idToken,
+      token_type: "Bearer",
+      expires_in: 300,
+    });
+  });
+  // Replace outbound provider I/O while keeping the Next and Node request classes intact.
+  vi.stubGlobal("fetch", tokenRequest);
+  try {
+    const callback = new URL("http://localhost:3000/api/auth/callback/google");
+    callback.search = new URLSearchParams({
+      state,
+      code: "fixture-code",
+    }).toString();
+    const callbackRequest = new NextRequest(callback.href, {
+      headers: {
+        cookie: stateCookies,
+        "x-forwarded-for": "192.0.2.99, 192.0.2.20",
+      },
+    });
+    const redirected = await authGet(callbackRequest);
+    expect(redirected.status).toBe(302);
+    const location = z.string().parse(redirected.headers.get("location"));
+    expect(new URL(location, callback).href).toBe("http://localhost:3000/");
+    expect(redirected.headers.getSetCookie()).toEqual(
+      expect.arrayContaining([
+        expect.stringMatching(/^better-auth\.session_token=.+;.*HttpOnly/i),
+      ]),
+    );
+    const account = await getDatabase().account.findFirstOrThrow({
+      where: { providerId: "google", accountId: "google-callback-regression" },
+    });
+    expect(
+      await getDatabase().session.findFirst({
+        where: { userId: account.userId },
+        select: { ipAddress: true },
+      }),
+    ).toEqual({ ipAddress: "192.0.2.20" });
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

@@ -37,7 +37,13 @@ async function handleAuth(request: Request) {
   const header = accessConfig().CLIENT_IP_HEADER;
   incoming.delete(header);
   if (ip !== "unknown") incoming.set(header, ip);
-  request = new Request(request, { headers: incoming });
+  // NextRequest wraps Request. Forward its public fields to the native constructor.
+  const { url, method, body } = request;
+  const init =
+    method === "GET" || method === "HEAD"
+      ? { method, headers: incoming }
+      : { method, headers: incoming, body, duplex: "half" as const };
+  request = new Request(url, init);
   const auth = getAuth();
   return auth
     ? auth.handler(request)
