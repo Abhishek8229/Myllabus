@@ -1496,8 +1496,9 @@ budget and usage ledger apply.
 schema validation, the `x_` migration guard, typecheck, lint, unit tests and offline evals. The
 `integration` job starts `pgvector/pgvector:pg17` and `valkey/valkey:8` service containers with
 health checks, confirms `noeviction`, applies the migrations, fails on schema drift other than the
-SQL-owned `x_` objects and runs the integration tests. `pnpm audit` reports advisories without
-blocking. A manual run with `live-evals` enabled runs the evals against the providers configured in
+SQL-owned `x_` objects and runs the integration tests. The `audit` job fails on any high or
+critical advisory. Transitive fixes are targeted ranges under `overrides` in `pnpm-workspace.yaml`.
+A manual run with `live-evals` enabled runs the evals against the providers configured in
 the repository variables and secrets.
 
 ## 15. Known limitations and next steps

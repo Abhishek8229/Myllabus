@@ -470,8 +470,11 @@ not.
   `TRUSTED_PROXY_COUNT` positions from the right is used.
 - When a CDN sits in front of the app, the origin accepts traffic only from that CDN. The AWS
   reference setup uses the CloudFront prefix list and a secret origin header.
-- Dependencies: lockfile committed, `pnpm audit` in CI, Renovate for updates, and install scripts
-  allowed only for packages listed under `allowBuilds` in `pnpm-workspace.yaml`.
+- Dependencies: lockfile committed, `pnpm audit --audit-level high` blocking in CI, Renovate for
+  updates, and install scripts allowed only for packages listed under `allowBuilds` in
+  `pnpm-workspace.yaml`. Fix a transitive advisory with a targeted `overrides` range there (only
+  the vulnerable versions, staying in a compatible major), with a comment naming the advisory and
+  the dependency path. Remove the override once the parent package ships the fix.
 
 ## 12. Testing rules
 

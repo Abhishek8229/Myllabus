@@ -2,7 +2,7 @@
 #
 #   checks       schema validation, migration guard, typecheck, lint, unit tests, offline evals
 #   integration  migrations, drift check and integration tests on PostgreSQL 17 + pgvector and Valkey 8
-#   audit        dependency advisories (reported, not blocking)
+#   audit        dependency advisories at high severity or above (blocking)
 #   live-evals   manual only: evals against the configured model providers
 #
 # No job needs provider keys except live-evals. Integration tests use deterministic fixture
@@ -197,9 +197,8 @@ jobs:
     name: Dependency audit
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    # Advisories in transitive dependencies need an upstream release; report them without
-    # blocking unrelated changes. The job still shows as failed in the run summary.
-    continue-on-error: true
+    # Blocking. Fix transitive advisories with a targeted range under `overrides` in
+    # pnpm-workspace.yaml, as done for effect and glob.
     steps:
       - name: Check out
         uses: actions/checkout@v4

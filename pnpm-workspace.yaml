@@ -14,3 +14,14 @@ allowBuilds:
 
 minimumReleaseAgeExclude:
   - lucide-react@1.87.0
+
+# Security overrides for transitive dependencies (pnpm audit). Each range only rewrites the
+# vulnerable versions; remove an entry once its parent package ships the fix.
+overrides:
+  # GHSA-7589-6fvf-x4pw (high): prisma > @prisma/config pins effect 3.20.0. Same major, patched.
+  "effect@<=3.22.0": ">=3.22.1 <4"
+  # glob GHSA-3g3m-2fjr-6pw4 and GHSA-qxr8-q827-836c, and through glob's minimatch (^11, which
+  # resolves to a patched 11.0.8+) GHSA-g3hv-75wg-m249 and GHSA-c859-jr93-m5j4 (all moderate).
+  # Dev-only: testcontainers > archiver > archiver-utils, whose latest release still asks for
+  # glob ^10. It only calls require("glob").sync(pattern, options), which glob 14 keeps.
+  "glob@>=9.0.0 <14.0.6": ">=14.0.6 <15"
