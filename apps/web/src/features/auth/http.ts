@@ -1,4 +1,5 @@
 import { getAuth } from "@myllabus/core/auth";
+import { getGoogleAuthConfig } from "@myllabus/config";
 import { AccessError, RateLimited, BudgetExceeded } from "@myllabus/core";
 export const sessionActor = async (request: Request) =>
   (await getAuth()?.api.getSession({ headers: request.headers }))?.user.id ??
@@ -18,9 +19,22 @@ export async function requireActor(request: Request) {
   const actor = await sessionActor(request);
   if (!actor) throw new AccessError(401, "UNAUTHENTICATED");
   const origin = request.headers.get("origin");
-  if (origin && origin !== new URL(request.url).origin)
-    throw new AccessError(403, "ORIGIN");
+  if (origin && !sameSite(origin, request)) throw new AccessError(403, "ORIGIN");
   return actor;
+}
+// Behind a proxy or in the standalone server, request.url can carry the bind address
+// (for example 0.0.0.0), so compare the browser's Origin with the public app URL and the Host
+// the browser actually sent, as Next.js does for Server Actions.
+function sameSite(origin: string, request: Request) {
+  const allowed = new Set([new URL(request.url).origin]);
+  const base = getGoogleAuthConfig()?.baseURL;
+  if (base) allowed.add(new URL(base).origin);
+  const host = request.headers.get("x-forwarded-host") ?? request.headers.get("host");
+  if (host) {
+    const proto = request.headers.get("x-forwarded-proto") ?? new URL(request.url).protocol.replace(":", "");
+    allowed.add(`${proto}://${host}`);
+  }
+  return allowed.has(origin);
 }
 export async function jsonBody(request: Request): Promise<unknown> {
   if (request.headers.get("content-type")?.split(";")[0] !== "application/json")

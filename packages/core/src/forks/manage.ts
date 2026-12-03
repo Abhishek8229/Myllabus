@@ -66,9 +66,17 @@ export async function readCourse(actor: string | null, id: string, ip: string) {
       summary: true,
       status: true,
       visibility: true,
+      kind: true,
+      ownerId: true,
+      level: true,
+      estimatedMinutes: true,
+      upvoteCount: true,
+      forkCount: true,
+      enrollmentCount: true,
       parentCourseId: true,
       rootCourseId: true,
       version: true,
+      skillTreeEdges: { select: { fromLessonId: true, toLessonId: true } },
       modules: {
         orderBy: { position: "asc" },
         select: {
@@ -82,7 +90,16 @@ export async function readCourse(actor: string | null, id: string, ip: string) {
               title: true,
               position: true,
               summary: true,
+              objectives: true,
               sourceUrl: true,
+              sourceType: true,
+              sourceTitle: true,
+              sourceAuthor: true,
+              sourceLicense: true,
+              youtubeVideoId: true,
+              videoStartSeconds: true,
+              videoEndSeconds: true,
+              contentCompleteness: true,
               estimatedMinutes: true,
             },
           },
@@ -91,7 +108,13 @@ export async function readCourse(actor: string | null, id: string, ip: string) {
     },
   });
   if (!row) throw new AccessError(404, "NOT_FOUND");
-  return row;
+  // The owner's user ID stays server-side; readers only learn whether they own the course.
+  const { ownerId, skillTreeEdges, ...course } = row;
+  return {
+    ...course,
+    isOwner: actor !== null && ownerId === actor,
+    edges: skillTreeEdges.map((e) => ({ from: e.fromLessonId, to: e.toLessonId })),
+  };
 }
 export async function forkCourse(actor: string, id: string, ip: string) {
   await admit("fork", actor, ip);

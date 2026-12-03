@@ -182,7 +182,7 @@ export async function readProgress(userId: string, id: string) {
     select: {
       minRevealAt: true,
       resolution: true,
-      course: { select: { slug: true } },
+      course: { select: { id: true, slug: true } },
       generationJob: {
         select: {
           status: true,
@@ -206,7 +206,7 @@ export async function readProgress(userId: string, id: string) {
     stage: r.generationJob?.stage ?? null,
     pct: r.generationJob?.progressPct ?? (r.course ? 100 : 0),
     error: r.generationJob?.errorCode ?? null,
-    ...(ready && r.course ? { slug: r.course.slug } : {}),
+    ...(ready && r.course ? { slug: r.course.slug, courseId: r.course.id } : {}),
   };
 }
 export async function watchRequest(

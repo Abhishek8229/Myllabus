@@ -1,0 +1,312 @@
+@import "tailwindcss";
+@import "@fontsource-variable/plus-jakarta-sans";
+@import "@fontsource-variable/inter";
+@import "@fontsource-variable/jetbrains-mono";
+
+/*
+ * Myllabus design tokens.
+ * Primitive layer: ink (near-black), ember (warm orange), stone (warm neutrals).
+ * Semantic layer: background, foreground, muted, border, ring, success, danger.
+ * Components use the semantic names; the landing gradients use the primitives.
+ */
+@theme {
+  --font-display: "Plus Jakarta Sans Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, SFMono-Regular, monospace;
+
+  --color-ink-950: #0a0a0b;
+  --color-ink-900: #111113;
+  --color-ink-800: #1a1a1d;
+  --color-ink-700: #27272b;
+  --color-ink-600: #3a3a40;
+
+  /* Ember: vibrant, clean orange. 500-600 carry the brand; 700+ stay dark enough for text on white. */
+  --color-ember-50: #fff7f1;
+  --color-ember-100: #ffeadb;
+  --color-ember-200: #ffd3b5;
+  --color-ember-300: #ffb486;
+  --color-ember-400: #ff8f52;
+  --color-ember-500: #f9661a;
+  --color-ember-600: #ea540b;
+  --color-ember-700: #c2440a;
+  --color-ember-800: #983509;
+  --color-ember-900: #6a2608;
+  --color-ember-950: #381304;
+  --color-stone-50: #fafaf9;
+  --color-stone-100: #f5f5f4;
+  --color-stone-200: #e7e5e4;
+  --color-stone-300: #d6d3d1;
+  --color-stone-400: #a8a29e;
+  --color-stone-500: #78716c;
+  --color-stone-600: #57534e;
+  --color-stone-700: #44403c;
+  --color-stone-800: #292524;
+  --color-stone-900: #1c1917;
+
+  --color-background: #ffffff;
+  --color-foreground: var(--color-stone-900);
+  --color-muted: var(--color-stone-100);
+  --color-muted-foreground: var(--color-stone-600);
+  --color-border: var(--color-stone-200);
+  --color-ring: var(--color-ember-500);
+  --color-success: #16a34a;
+  --color-success-soft: #dcfce7;
+  --color-danger: #dc2626;
+  --color-danger-soft: #fee2e2;
+  --color-info: #2563eb;
+  --color-info-soft: #dbeafe;
+
+  --radius-xl: 0.875rem;
+  --radius-2xl: 1.125rem;
+  --radius-3xl: 1.5rem;
+
+  --shadow-card: 0 0 0 1px rgb(28 25 23 / 0.06), 0 1px 2px rgb(28 25 23 / 0.04), 0 8px 24px -12px rgb(28 25 23 / 0.12);
+  --shadow-lift: 0 0 0 1px rgb(28 25 23 / 0.06), 0 2px 4px rgb(28 25 23 / 0.05), 0 18px 40px -18px rgb(28 25 23 / 0.28);
+  --shadow-ember: 0 0 0 1px #d24a0a, 0 1px 2px rgb(194 68 10 / 0.3), inset 0 1px 0 rgb(255 255 255 / 0.28);
+
+  --animate-blur-in: blur-in 0.9s cubic-bezier(0.22, 1, 0.36, 1) both;
+  --animate-fade-up: fade-up 0.6s cubic-bezier(0.22, 1, 0.36, 1) both;
+  --animate-orbit: orbit 4.2s linear infinite;
+  --animate-marquee: marquee 38s linear infinite;
+  --animate-drift: drift 9s ease-in-out infinite;
+  --animate-shimmer: shimmer 1.6s linear infinite;
+  --animate-caret: caret 1s steps(1) infinite;
+  --animate-pop: pop 0.35s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  --animate-pulse-ring: pulse-ring 2.4s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+
+  @keyframes blur-in {
+    from { opacity: 0; filter: blur(8px); transform: translateY(18px); }
+    to { opacity: 1; filter: blur(0); transform: translateY(0); }
+  }
+  @keyframes fade-up {
+    from { opacity: 0; transform: translateY(10px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  @keyframes orbit {
+    from { stroke-dashoffset: 0; }
+    to { stroke-dashoffset: -100; }
+  }
+  @keyframes marquee {
+    from { transform: translateX(0); }
+    to { transform: translateX(-50%); }
+  }
+  @keyframes drift {
+    0%, 100% { transform: translate3d(0, 0, 0); }
+    50% { transform: translate3d(0, -8px, 0); }
+  }
+  @keyframes shimmer {
+    from { background-position: 200% 0; }
+    to { background-position: -200% 0; }
+  }
+  @keyframes caret {
+    0%, 49% { opacity: 1; }
+    50%, 100% { opacity: 0; }
+  }
+  @keyframes pop {
+    from { opacity: 0; transform: scale(0.92); }
+    to { opacity: 1; transform: scale(1); }
+  }
+  @keyframes pulse-ring {
+    0% { transform: scale(0.85); opacity: 0.55; }
+    80%, 100% { transform: scale(1.45); opacity: 0; }
+  }
+  @keyframes draw {
+    from { stroke-dashoffset: 100; }
+    to { stroke-dashoffset: 0; }
+  }
+  @keyframes slide-in-right {
+    from { transform: translateX(100%); }
+    to { transform: translateX(0); }
+  }
+  @keyframes slide-in-up {
+    from { transform: translateY(100%); }
+    to { transform: translateY(0); }
+  }
+}
+
+@layer base {
+  html {
+    background-color: var(--color-ink-950);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+  body {
+    @apply bg-background font-sans text-foreground;
+  }
+  h1, h2, h3, h4 {
+    @apply font-display tracking-tight;
+    text-wrap: balance;
+  }
+  p {
+    text-wrap: pretty;
+  }
+  ::selection {
+    @apply bg-ember-200 text-ember-950;
+  }
+  :focus-visible {
+    @apply outline-2 outline-offset-2 outline-ember-500;
+  }
+  button, [role="button"], summary, label[for] {
+    cursor: pointer;
+  }
+  button:disabled {
+    cursor: not-allowed;
+  }
+  dialog::backdrop {
+    background: rgb(10 10 11 / 0.55);
+    backdrop-filter: blur(4px);
+  }
+}
+
+@layer components {
+  /*
+   * Landing gradient flow: black navbar -> vibrant orange hero -> white body -> vibrant orange CTA
+   * -> black footer. The black handoffs use fixed pixel stops so black stays tight to the navbar
+   * and footer at every section height; only the fades into white use percentages. Text sits on
+   * #e9550b-#f2600f, which keeps white headlines above 3:1 (WCAG large text).
+   */
+  .bg-hero {
+    background:
+      radial-gradient(70% 50% at 50% 100%, rgb(255 255 255 / 0.85) 0%, rgb(255 255 255 / 0) 70%),
+      radial-gradient(38% 34% at 8% 30%, rgb(255 168 104 / 0.3) 0%, rgb(255 168 104 / 0) 100%),
+      radial-gradient(38% 34% at 92% 30%, rgb(255 168 104 / 0.3) 0%, rgb(255 168 104 / 0) 100%),
+      linear-gradient(
+        180deg,
+        #0a0a0b 0px,
+        #1f0b03 12px,
+        #8c2d06 38px,
+        #dc4d0a 70px,
+        #e9550b 112px,
+        #ef5a0d 260px,
+        #f2600f 410px,
+        #ff8b48 470px,
+        #ffbf96 530px,
+        #ffe2cf 590px,
+        #fff3ea 660px,
+        #ffffff 100%
+      );
+  }
+  .bg-page-top {
+    background:
+      radial-gradient(45% 120% at 92% 0%, rgb(255 168 104 / 0.28) 0%, rgb(255 168 104 / 0) 100%),
+      linear-gradient(
+        180deg,
+        #0a0a0b 0px,
+        #1f0b03 8px,
+        #8c2d06 22px,
+        #dc4d0a 40px,
+        #e9550b 64px,
+        #f2600f calc(100% - 92px),
+        #ff9c62 calc(100% - 58px),
+        #ffdcc6 calc(100% - 30px),
+        #ffffff 100%
+      );
+  }
+  /* Study room: same black-to-orange handoff, then down to the light work surface. */
+  .bg-study-top {
+    background: linear-gradient(180deg, #0a0a0b 0px, #1f0b03 10px, #8c2d06 30px, #dc4d0a 56px, #f2600f 120px, #ffa56f 200px, #ffe3d1 280px, #fafaf9 380px);
+  }
+  .bg-soft-center {
+    background: linear-gradient(180deg, #ffffff 0%, #fffaf7 35%, #fff7f1 65%, #ffffff 100%);
+  }
+  .bg-cta {
+    background: linear-gradient(
+      180deg,
+      #ffffff 0px,
+      #fff3ea 30px,
+      #ffd3b5 64px,
+      #ffa266 96px,
+      #f7690f 128px,
+      #f2600f 150px,
+      #ec580c calc(100% - 96px),
+      #d94c0a calc(100% - 60px),
+      #8c2d06 calc(100% - 30px),
+      #1f0b03 calc(100% - 10px),
+      #0a0a0b 100%
+    );
+  }
+  .bg-footer-fade {
+    background: linear-gradient(
+      180deg,
+      rgb(255 255 255 / 0) 0%,
+      #fff3ea 22%,
+      #ffc49b 40%,
+      #f8701e 60%,
+      #e9550b 72%,
+      #c2440a 82%,
+      #8c2d06 89%,
+      #1f0b03 96%,
+      #0a0a0b 100%
+    );
+  }
+  /* Warm shadow that lifts white text off the orange without darkening the surface. */
+  .text-on-ember {
+    text-shadow: 0 1px 2px rgb(110 34 0 / 0.28), 0 0 18px rgb(150 46 0 / 0.18);
+  }
+  .btn-ember {
+    background-image: linear-gradient(to bottom, #fb7128, #ea540b);
+    box-shadow: var(--shadow-ember);
+  }
+  .btn-ember:hover:not(:disabled) {
+    background-image: linear-gradient(to bottom, #f6631a, #d94b08);
+  }
+  .skeleton {
+    background: linear-gradient(90deg, #f5f5f4 0%, #ececea 50%, #f5f5f4 100%);
+    background-size: 200% 100%;
+    animation: var(--animate-shimmer);
+  }
+  .grid-dots {
+    background-image: radial-gradient(circle at 1px 1px, rgb(120 113 108 / 0.18) 1px, transparent 0);
+    background-size: 22px 22px;
+  }
+  .mask-fade-x {
+    mask-image: linear-gradient(to right, transparent 0, #000 12%, #000 88%, transparent 100%);
+  }
+  .mask-fade-b {
+    mask-image: linear-gradient(to bottom, #000 0%, #000 60%, transparent 100%);
+  }
+  .sheet-right {
+    animation: slide-in-right 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .sheet-up {
+    animation: slide-in-up 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .draw-path {
+    stroke-dasharray: 100;
+    animation: draw 1.4s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  /* Reader typography for article and README content. */
+  .prose-reader {
+    @apply font-sans text-[15.5px] leading-7 text-stone-800;
+  }
+  .prose-reader :where(h1, h2, h3, h4) {
+    @apply mt-8 mb-3 font-display font-semibold text-stone-900;
+  }
+  .prose-reader :where(h1) { @apply text-2xl; }
+  .prose-reader :where(h2) { @apply text-xl; }
+  .prose-reader :where(h3) { @apply text-lg; }
+  .prose-reader :where(p, ul, ol, pre, blockquote, table) { @apply my-4; }
+  .prose-reader :where(ul) { @apply list-disc pl-6; }
+  .prose-reader :where(ol) { @apply list-decimal pl-6; }
+  .prose-reader :where(li) { @apply my-1; }
+  .prose-reader :where(a) { @apply font-medium text-ember-700 underline decoration-ember-300 underline-offset-2 hover:decoration-ember-600; }
+  .prose-reader :where(code) { @apply rounded-md bg-stone-100 px-1.5 py-0.5 font-mono text-[13px] text-stone-800; }
+  .prose-reader :where(pre) { @apply overflow-x-auto rounded-xl bg-ink-900 p-4 font-mono text-[13px] leading-6 text-stone-100; }
+  .prose-reader :where(pre code) { @apply bg-transparent p-0 text-inherit; }
+  .prose-reader :where(blockquote) { @apply border-l-2 border-ember-300 pl-4 text-stone-600 italic; }
+  .prose-reader :where(img) { @apply my-6 rounded-xl border border-stone-200; }
+  .prose-reader :where(table) { @apply w-full border-collapse text-sm; }
+  .prose-reader :where(th, td) { @apply border border-stone-200 px-3 py-2 text-left; }
+  .prose-reader :where(hr) { @apply my-8 border-stone-200; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

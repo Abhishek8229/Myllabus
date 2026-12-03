@@ -21,3 +21,5 @@ packages/db/src/generated/
 # Next.js-generated TypeScript declarations
 next-env.d.ts
 *.tsbuildinfo
+
+.ref/

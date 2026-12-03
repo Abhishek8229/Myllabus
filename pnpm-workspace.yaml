@@ -10,3 +10,6 @@ allowBuilds:
   protobufjs: false
   ssh2: false
   msw: false
+
+minimumReleaseAgeExclude:
+  - lucide-react@1.87.0
