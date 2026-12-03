@@ -124,8 +124,22 @@ export async function startGenerationWorkers(
             await queueFor(name).rateLimit(ms);
             throw Worker.RateLimitError();
           }
+          // Record only known categories and status codes; SDK messages may contain credentials.
+          const reason = providerError
+            ? "HTTP " + error.status.toString()
+            : error instanceof Error &&
+                [
+                  "NO_QUIZ_EVIDENCE",
+                  "INVALID_QUIZ_EVIDENCE",
+                  "INVALID_LESSON_EVIDENCE",
+                  "MODEL_OUTPUT_LINK",
+                ].includes(error.message)
+              ? error.message
+              : "Provider, validation or storage failure";
+          await job.log(reason);
           const permanent =
             error instanceof UnrecoverableError ||
+            reason === "NO_QUIZ_EVIDENCE" ||
             error instanceof BudgetExceeded ||
             (providerError &&
               error.status >= 400 &&

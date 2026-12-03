@@ -76,7 +76,7 @@ export async function releaseFirecrawl(
     .zrem(k + ":leases", lease);
   // Concurrent requests for the same key can finish out of order.
   // A late cooldown must never re-enable a disabled or exhausted key.
-  if (status === 401 || status === 403) tx.set(k + ":blocked", "disabled");
+  if (status === 401) tx.set(k + ":blocked", "disabled");
   else if (status === 402 || status === 429)
     tx.eval(
       `
@@ -91,14 +91,6 @@ export async function releaseFirecrawl(
       status === 402 ? "exhausted" : "cooldown",
       status === 402 ? Math.max(1, reset) : Math.max(1000, delayMs),
     );
-  else if (status >= 500)
-    tx.eval(
-      "local n=redis.call('INCR',KEYS[1]); if n==1 then redis.call('EXPIRE',KEYS[1],300) end; if n>=3 then redis.call('SET',KEYS[2],'cooldown','EX',120,'NX') end",
-      2,
-      k + ":failures",
-      k + ":blocked",
-    );
-  if (status === 200) tx.del(k + ":failures");
   const results = await tx.exec();
   if (!results || results.some(([error]) => error))
     throw new Error("Lease release failed");

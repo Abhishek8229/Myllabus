@@ -84,7 +84,7 @@ export class FirecrawlPool {
                 },
               );
             } catch (error) {
-              status = error instanceof ProviderError ? error.status : 503;
+              status = error instanceof ProviderError ? error.httpStatus : 503;
               ms = error instanceof ProviderError ? error.retryMs : 60000;
               throw error;
             } finally {
@@ -97,11 +97,10 @@ export class FirecrawlPool {
         return { provider: "FIRECRAWL" as const, data };
       } catch (error) {
         if (error instanceof NoActiveKey) break;
-        if (
-          !(error instanceof ProviderError) ||
-          ![401, 402, 403, 429].includes(error.status)
-        )
-          throw error;
+        if (!(error instanceof ProviderError)) throw error;
+        // A scrape refusal applies to this URL. Skip key rotation and try Jina.
+        if (operation === "scrape" && error.httpStatus === 403) break;
+        if (![401, 402, 429].includes(error.httpStatus)) throw error;
       }
     }
     if (!(await this.guard.units("jina:rpm", 1, c.JINA_RPM, 60)))

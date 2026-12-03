@@ -12,6 +12,7 @@ export const stagePayload = generationPayload.extend({
 });
 export const options = {
   attempts: 5,
+  keepLogs: 20,
   backoff: { type: "exponential", delay: 1000, jitter: 0.5 },
   removeOnComplete: { age: 86400, count: 10000 },
   removeOnFail: { age: 604800, count: 5000 },

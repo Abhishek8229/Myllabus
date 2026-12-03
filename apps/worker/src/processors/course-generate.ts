@@ -20,6 +20,7 @@ import {
   topicText,
   priorKnowledgeVectors,
 } from "@myllabus/core";
+import type { Candidate } from "@myllabus/ingest";
 import { candidateSchema, digest } from "@myllabus/ingest";
 import {
   queueFor,
@@ -111,11 +112,26 @@ async function progress(
 export async function processChild(job: Work, transport?: Transport) {
   const { generationId: id, itemId: item } = stagePayload.parse(job.data);
   if (job.queueName === queueNames.sourceDiscover) {
-    const [i, p] = item.split("-");
+    const [i, p, lessonIndex] = item.split("-");
     const provider = z.enum(providers).parse(p);
     const module = (await outline(id)).modules[Number(i)];
     if (!module) throw new UnrecoverableError("INVALID_MODULE");
-    return discover(id, provider, module.query, transport);
+    const lesson =
+      lessonIndex === undefined
+        ? undefined
+        : module.lessons[Number(lessonIndex)];
+    if (lessonIndex !== undefined && !lesson)
+      throw new UnrecoverableError("INVALID_LESSON");
+    return discover(
+      id,
+      provider,
+      lesson
+        ? [module.title, lesson.title, ...lesson.objectives]
+            .join(" ")
+            .slice(0, 300)
+        : module.query,
+      transport,
+    );
   }
   if (job.queueName === queueNames.embedBatch) {
     const source = await loadSource(item);
@@ -142,6 +158,40 @@ export async function processChild(job: Work, transport?: Transport) {
   const serialized = await getRedis().get(prefix(id) + "candidate:" + item);
   const candidate = candidateSchema.parse(JSON.parse(serialized ?? "null"));
   return ingest(id, candidate, transport);
+}
+async function fetchCandidates(
+  job: Work,
+  token: string,
+  id: string,
+  phase: string,
+  candidates: Candidate[],
+) {
+  const urls = new Map(candidates.map((c) => [digest(c.url), c]));
+  const fetchTasks: Task[] = [];
+  for (const [hash, c] of urls) {
+    await getRedis().set(
+      prefix(id) + "candidate:" + hash,
+      JSON.stringify(c),
+      "EX",
+      ttl,
+    );
+    fetchTasks.push({
+      item: hash,
+      queue:
+        c.type === "YOUTUBE_VIDEO"
+          ? queueNames.ingestYoutube
+          : c.type === "GITHUB_README"
+            ? queueNames.ingestGithub
+            : queueNames.ingestWeb,
+    });
+  }
+  await progress(job, id, "INGESTING", 40);
+  const sourceIds = await children(job, token, phase, fetchTasks);
+  const lookup = new Map(fetchTasks.map((t, i) => [t.item, sourceIds[i]]));
+  const sources = await Promise.all(
+    [...new Set(sourceIds.filter((s) => s !== null))].map(loadSource),
+  );
+  return { sources, lookup };
 }
 export async function processCourse(job: Work, token: string) {
   const { generationId: id } = generationPayload.parse(job.data);
@@ -188,7 +238,7 @@ export async function processCourse(job: Work, token: string) {
   const byId = new Map(
     rows.map((r) => [r.id, z.array(candidateSchema).parse(r.resultsJson)]),
   );
-  const byModule = plan.modules.map((_, i) => {
+  const byModule = plan.modules.map((module, i) => {
     const lists = searchIds
       .slice(i * 3, i * 3 + 3)
       .map((s) => (s ? (byId.get(s) ?? []) : []));
@@ -197,40 +247,26 @@ export async function processCourse(job: Work, token: string) {
       lists.flatMap((list) => (list[n] ? [list[n]] : [])),
     )
       .flat()
-      .slice(0, 8);
+      .slice(0, Math.min(8, 4 * module.lessons.length));
   });
-  const urls = new Map(byModule.flat().map((c) => [digest(c.url), c]));
-  const fetchTasks: Task[] = [];
-  for (const [hash, c] of urls) {
-    await getRedis().set(
-      prefix(id) + "candidate:" + hash,
-      JSON.stringify(c),
-      "EX",
-      ttl,
-    );
-    fetchTasks.push({
-      item: hash,
-      queue:
-        c.type === "YOUTUBE_VIDEO"
-          ? queueNames.ingestYoutube
-          : c.type === "GITHUB_README"
-            ? queueNames.ingestGithub
-            : queueNames.ingestWeb,
-    });
-  }
-  await progress(job, id, "INGESTING", 40);
-  const sourceIds = await children(job, token, "fetch", fetchTasks);
-  const lookup = new Map(fetchTasks.map((t, i) => [t.item, sourceIds[i]]));
-  const sources = await Promise.all(
-    [...new Set(sourceIds.filter((s) => s !== null))].map(loadSource),
+  const initial = await fetchCandidates(
+    job,
+    token,
+    id,
+    "fetch",
+    byModule.flat(),
   );
-  const verified = new Map(sources.map((s) => [s.id, s]));
   const assignments = new Map<string, Assignment>();
   const used = new Set<string>();
   await progress(job, id, "RANKING", 70);
-  for (const [i, m] of plan.modules.entries()) {
+  async function assign(
+    lessons: (typeof plan.modules)[number]["lessons"],
+    options: Candidate[],
+    { sources, lookup }: Awaited<ReturnType<typeof fetchCandidates>>,
+    cacheKey: string,
+  ) {
     const available = new Set(
-      (byModule[i] ?? [])
+      options
         .map((c) => lookup.get(digest(c.url)))
         .filter((s) => typeof s === "string" && !used.has(s)),
     );
@@ -242,15 +278,12 @@ export async function processCourse(job: Work, token: string) {
         excerpt: boundedText(s.contentMarkdown, 900),
         minutes: s.metadata.minutes,
       }));
-    if (!candidates.length) continue;
-    const ranking = await cachedValue(
-      prefix(id) + "ranking:" + i.toString(),
-      rankingSchema,
-      ttl,
-      () => rankSources(m.lessons, candidates, { generationJobId: id }),
+    if (!candidates.length) return;
+    const ranking = await cachedValue(cacheKey, rankingSchema, ttl, () =>
+      rankSources(lessons, candidates, { generationJobId: id }),
     );
     for (const match of ranking.matches) {
-      const source = verified.get(match.candidateId);
+      const source = sources.find((s) => s.id === match.candidateId);
       if (
         !source ||
         !available.has(source.id) ||
@@ -258,7 +291,7 @@ export async function processCourse(job: Work, token: string) {
         assignments.has(match.lessonKey)
       )
         continue;
-      const lesson = m.lessons.find((l) => l.key === match.lessonKey);
+      const lesson = lessons.find((l) => l.key === match.lessonKey);
       if (!lesson) continue;
       used.add(source.id);
       const embedding = await cachedEmbedding(
@@ -274,9 +307,82 @@ export async function processCourse(job: Work, token: string) {
       });
     }
   }
+  for (const [i, m] of plan.modules.entries())
+    await assign(
+      m.lessons,
+      byModule[i] ?? [],
+      initial,
+      prefix(id) + "ranking:" + i.toString(),
+    );
   const count = plan.modules.reduce((n, m) => n + m.lessons.length, 0);
-  if (assignments.size < 5 || assignments.size < count * 0.7)
-    throw new UnrecoverableError("NO_VERIFIED_SOURCES");
+  const minimum = Math.max(5, Math.ceil(count * 0.7));
+  let verifiedCount = initial.sources.length;
+  if (assignments.size < minimum) {
+    // Only uncovered lessons get a second, lesson-specific web search. Keep their
+    // independent BullMQ retries, provider admission and verification on the normal queues.
+    const missing = plan.modules.flatMap((m, i) =>
+      m.lessons.flatMap((lesson, j) =>
+        assignments.has(lesson.key)
+          ? []
+          : [
+              {
+                lesson,
+                item: [i, "FIRECRAWL_SEARCH", j].join("-"),
+                // Share module discovery cost across its lessons and keep total
+                // verification fan-out within eight candidates per planned lesson.
+                remaining:
+                  8 - Math.ceil((byModule[i]?.length ?? 0) / m.lessons.length),
+              },
+            ],
+      ),
+    );
+    const ids = await children(
+      job,
+      token,
+      "lesson-search",
+      missing.map(({ item }) => ({ queue: queueNames.sourceDiscover, item })),
+    );
+    const results = await db.searchCache.findMany({
+      where: { id: { in: ids.filter((id) => id !== null) } },
+    });
+    const options = new Map(
+      results.map((row) => [
+        row.id,
+        z.array(candidateSchema).max(8).parse(row.resultsJson),
+      ]),
+    );
+    const lists = missing.map(({ remaining }, i) =>
+      (options.get(ids[i] ?? "") ?? []).slice(0, remaining),
+    );
+    const recovered = await fetchCandidates(
+      job,
+      token,
+      id,
+      "lesson-fetch",
+      lists.flat(),
+    );
+    verifiedCount = new Set(
+      [...initial.sources, ...recovered.sources].map((s) => s.id),
+    ).size;
+    for (const [i, { lesson }] of missing.entries())
+      await assign(
+        [lesson],
+        lists[i] ?? [],
+        recovered,
+        prefix(id) + "lesson-ranking:" + lesson.key,
+      );
+  }
+  if (assignments.size < minimum) {
+    const failures = Object.values(await job.getIgnoredChildrenFailures());
+    await job.log(
+      `Coverage: ${assignments.size}/${count} lessons, ${verifiedCount} verified sources, ${failures.length} failed dependencies`,
+    );
+    if (failures.includes("TRANSIENT_PROVIDER_OR_STORAGE_FAILURE"))
+      throw new UnrecoverableError("SOURCE_VERIFICATION_RETRIES_EXHAUSTED");
+    throw new UnrecoverableError(
+      verifiedCount ? "INSUFFICIENT_SOURCE_COVERAGE" : "NO_VERIFIED_SOURCES",
+    );
+  }
   const enrichment = [...assignments.values()]
     .filter((a) => a.source.contentCompleteness === "FULL_TEXT")
     .map((a) => ({ queue: queueNames.lessonEnrich, item: a.source.id }));
@@ -295,7 +401,12 @@ export async function processCourse(job: Work, token: string) {
   for (const a of assignments.values())
     if (a.source.contentCompleteness === "FULL_TEXT") {
       const stored = await getRedis().get(prefix(id) + "lesson:" + a.source.id);
-      if (!stored) throw new UnrecoverableError("QUIZ_UNAVAILABLE");
+      if (!stored) {
+        await job.log(
+          "Quiz enrichment unavailable for verified source " + a.source.id,
+        );
+        continue;
+      }
       const artifact = verifyLessonArtifact(
         lessonArtifactSchema.parse(JSON.parse(stored)),
         a.chunks[0]?.text ?? "",

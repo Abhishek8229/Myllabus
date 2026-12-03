@@ -79,10 +79,12 @@ export function contentIdentity(doc: Pick<Document, "text" | "completeness">) {
 export class ProviderError extends Error {
   readonly status: number;
   readonly retryMs: number;
-  constructor(status: number, retryMs = 60000) {
+  readonly httpStatus: number;
+  constructor(status: number, retryMs = 60000, httpStatus = status) {
     super("Provider status " + status.toString());
     this.status = status;
     this.retryMs = retryMs;
+    this.httpStatus = httpStatus;
   }
 }
 export class ProviderBusy extends Error {
@@ -119,6 +121,7 @@ export async function request(
         ? 429
         : res.status,
       Number.isFinite(ms) ? Math.max(1000, ms) : 60000,
+      res.status,
     );
   }
   const reader = res.body?.getReader();

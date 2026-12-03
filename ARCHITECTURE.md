@@ -299,7 +299,9 @@ flowchart TD
   F --> G[RANKING: SOURCE_RANK per module<br/>model returns candidateId per lesson]
   G --> H{coverage check}
   H -->|at least 70% of lessons and at least 5| J[lesson-enrich: grounded summaries and quizzes]
-  H -->|too few verified sources| X[FAILED: NO_VERIFIED_SOURCES<br/>refund gen token, notify]
+  H -->|below minimum| R[Discover, verify and rank sources for uncovered lessons once]
+  R -->|coverage restored| J
+  R -->|still below minimum| X[Record coverage failure and refund generation quota]
   J --> K[embed-batch: source chunks]
   K --> I[ASSEMBLING: publish curriculum, artifacts and progress in one transaction]
 ```
@@ -326,8 +328,12 @@ flowchart TD
   in that module's candidate set and assigns each source once. Videos must be public, embeddable
   and between 3 and 60 minutes long. Stage 3 uses whole videos.
 - **Coverage rule.** A lesson with no verified source is removed, and its prerequisites are linked
-  to its dependents so the graph stays connected. Below 70% coverage or 5 lessons, the job fails
-  openly instead of shipping a thin course.
+  to its dependents so the graph stays connected. Below 70% coverage or five lessons, the worker runs one targeted Firecrawl search per
+  uncovered lesson, verifies up to eight candidates through the ingestion queues, and ranks the
+  results for that lesson. The same minimum applies after recovery. Exhausted transient retries
+  and insufficient ranked coverage have separate terminal codes.
+- Quiz evidence references select verbatim passages from chunk zero. If enrichment exhausts its
+  retries, that lesson retains its objectives and verified source and publishes without a quiz.
 - **Assembly is atomic.** All provider work completes before the transaction. The worker inserts
   the published course, modules, lessons with verified source snapshots, quizzes, prerequisite
   edges, chunks, embeddings and enrollments. The same commit marks the job `SUCCEEDED` and
@@ -356,7 +362,7 @@ Redis.
 | `fc:global:leases` | ZSET `leaseId -> expiresAtMs` | Global concurrency semaphore (max 4) |
 | `fc:key:{fp}:rpm` | ZSET | Per-key rolling request window, `FIRECRAWL_PER_KEY_RPM` |
 | `fc:key:{fp}:leases` | ZSET | Per-key semaphore, `FIRECRAWL_PER_KEY_CONCURRENCY` (default 2, the free plan's browser limit) |
-| `fc:key:{fp}:blocked` / `:failures` | strings with expiry for transient states | Cooldown, exhaustion, disabled keys and circuit failures |
+| `fc:key:{fp}:blocked` | string with expiry for transient states | Cooldown, exhaustion and disabled keys |
 | `fc:key:{fp}:credits` | counter | Monthly UTC allowance per key, configurable up to 50,000 |
 | `fc:key:{fp}:used` | sequence number | Least recently admitted key wins the next lease |
 
@@ -372,11 +378,12 @@ flowchart TD
   acquire -->|active keys at capacity| ratelimit[worker.rateLimit wait<br/>throw RateLimitError<br/>job back to waiting, attempt not burned]
   acquire -->|no keys or all unavailable| jina[Jina Reader<br/>own bucket JINA_RPM]
   scrape --> outcome{response}
-  outcome -->|200| ok[release lease, failures = 0<br/>upsert url_cache OK]
+  outcome -->|200| ok[release lease<br/>upsert url_cache OK]
   outcome -->|429| cool[key COOLDOWN until Retry-After or 60 s<br/>release lease, retry with another key]
   outcome -->|402| exh[key EXHAUSTED until 1st of next month UTC<br/>alarm]
-  outcome -->|401 or 403| dis[key DISABLED, alarm]
-  outcome -->|5xx or timeout| fail[failures + 1, 3 in 5 min means<br/>COOLDOWN 2 min, circuit breaker]
+  outcome -->|401| dis[key DISABLED, alarm]
+  outcome -->|scrape 403| jina
+  outcome -->|5xx or timeout| fail[release lease<br/>normal job retry]
   outcome -->|target page 404 or blocked| bad[url_cache FAILED<br/>exponential backoff via expires_at]
   jina -->|200| ok
   jina -->|429 or error| ratelimit
@@ -386,7 +393,8 @@ flowchart TD
   with two or more. Extra keys raise throughput only up to the global cap.
 - **More workers do not mean more scraping.** The limits live in Redis, so worker autoscaling
   ignores the `ingest-web` backlog (see [section 12.11](#1211-ecs-cluster-tasks-and-services)).
-- **Key health is shared.** A 429 seen by one instance cools that key for all of them at once.
+- **Key health is shared.** A Firecrawl HTTP 429 seen by one instance cools that key for all of
+  them at once. A scrape HTTP 403 releases the lease and goes straight to Jina for that URL.
 - **Fallback use is tracked.** A metric counts Jina fetches, and an alert fires when Jina serves
   more than 10% of web fetches in an hour, since steady fallback usually means the keys need
   attention.

@@ -168,7 +168,6 @@ export const quizGroundingSuite: Suite = {
             );
           }
         }
-        if (sample.origin === "live") continue;
         for (const [name, apply] of guardDefects)
           guarded.record(
             fixture.id,

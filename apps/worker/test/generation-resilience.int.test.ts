@@ -228,6 +228,99 @@ describe("worker retry, timeout and failure paths", () => {
     expect(shape.edges).toHaveLength(5);
   }, 60_000);
 
+  it("recovers omitted rankings with lesson searches and isolates an unavailable quiz", async () => {
+    const topic = "Cryptographic certificates";
+    const db = getDatabase();
+    // Simulate an under-matching model response before discovery finishes.
+    stub.inject(
+      "partial ranking",
+      (url) =>
+        url.pathname.endsWith("/search") &&
+        url.searchParams.get("q")?.includes(topic) === true,
+      async () => {
+        const job = await db.generationJob.findFirstOrThrow({
+          where: { topic },
+        });
+        await getRedis().set(
+          "generation:" + job.id + ":ranking:0",
+          JSON.stringify({ matches: [] }),
+          "EX",
+          300,
+        );
+        return undefined;
+      },
+    );
+    const recovery = stub.inject(
+      "lesson search",
+      (url, body) => url.pathname === "/v2/search" && body.includes("Explain "),
+      async (request) => {
+        const body = await request.text();
+        const n = body.includes("Index scans")
+          ? 0
+          : body.includes("Join order")
+            ? 1
+            : 2;
+        return HttpResponse.json({
+          success: true,
+          data: {
+            web: [
+              {
+                url: "https://docs.example.test/recovery-" + n.toString(),
+                title: ["Index scans", "Join order", "Window frames"][n],
+              },
+            ],
+          },
+        });
+      },
+      3,
+    );
+    stub.inject(
+      "verified recovery articles",
+      (url, body) =>
+        url.pathname === "/v2/scrape" && body.includes("/recovery-"),
+      async (request) => {
+        const { url } = z
+          .object({ url: z.string() })
+          .parse(await request.json());
+        const n = url.slice(-1);
+        return HttpResponse.json({
+          success: true,
+          data: {
+            markdown:
+              n === "0"
+                ? "Index."
+                : "A distinct verified source for lesson " +
+                  n +
+                  ". Indexes speed up matching.",
+            metadata: {
+              title: "Recovered source " + n,
+              url,
+              sourceURL: url,
+              statusCode: 200,
+            },
+          },
+        });
+      },
+      3,
+    );
+    try {
+      const { requestId } = await submitIntake(cookie("beta"), { topic });
+      const job = await settledJob(requestId);
+      expect(job.status).toBe("SUCCEEDED");
+      expect(recovery.hits).toBe(3);
+      const lessons = await db.lesson.findMany({
+        where: { courseId: job.courseId ?? "" },
+      });
+      expect(lessons).toHaveLength(6);
+      expect(
+        lessons.find((l) => l.sourceUrl.endsWith("/recovery-0")),
+      ).toMatchObject({ cachedQuizJson: null });
+      expect(lessons.some((l) => l.cachedQuizJson !== null)).toBe(true);
+    } finally {
+      stub.clear();
+    }
+  }, 120_000);
+
   it("fails a course with no verifiable sources openly, streams the failure and refunds the quota", async () => {
     vi.stubEnv("LIMIT_COURSE_GENERATIONS_PER_DAY", "1");
     const db = getDatabase();

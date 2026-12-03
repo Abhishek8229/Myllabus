@@ -377,9 +377,9 @@ Defined in `prisma/migrations/20261202000100_db_invariants/migration.sql` unless
   before any network call.
 - **Firecrawl is only called through `FirecrawlPool`** (`packages/ingest/src/firecrawl-pool/`).
   The pool counts every dispatch in a shared rolling 60-second window (`FIRECRAWL_GLOBAL_RPM`, maximum 16;
-  `FIRECRAWL_GLOBAL_CONCURRENCY`, default 4) and per-key limits, and falls back to Jina Reader only
-  when every key is cooling down, exhausted or disabled. The algorithm and Redis keys are in
-  [ARCHITECTURE.md section 5.3](ARCHITECTURE.md#53-ingestion-queue-and-firecrawl-key-rotation).
+  `FIRECRAWL_GLOBAL_CONCURRENCY`, default 4) and per-key limits. It falls back to Jina Reader when
+  the pool has no active keys or Firecrawl refuses the current scrape with HTTP 403. The algorithm
+  and Redis keys are in [ARCHITECTURE.md section 5.3](ARCHITECTURE.md#53-ingestion-queue-and-firecrawl-key-rotation).
 - The key pool spreads load and fails over across keys the operator is entitled to use (several
   paid seats, team keys, a self-hosted Firecrawl). Operators are responsible for each provider's
   terms. Features that create accounts or get around a provider's limits are out of scope.
@@ -411,7 +411,7 @@ prompt version.
 | --- | --- | --- | --- | --- | --- |
 | `INTAKE_NORMALIZE` | FAST | 1,000 | 300 | every intake | by raw-input hash, 30 days |
 | `COURSE_PLAN` | SMART | 4,000 | 6,000 | cache miss only | stored as the course |
-| `SOURCE_RANK` | FAST | 12,000 | 1,500 | per module, cache miss only | stored as the lesson's source |
+| `SOURCE_RANK` | FAST | 12,000 | 1,500 | per module and per uncovered lesson during coverage recovery, cache miss only | stored as the lesson's source |
 | `LESSON_NOTES` | FAST | 16,000 | 1,500 | first time a lesson is opened | once, in `lessons` |
 | `LESSON_QUIZ` | FAST | 12,000 | 2,000 | assembly for lessons with verified full text | once, in `lessons` |
 | `TUTOR_REPLY` | FAST | 6,000 (top 6 chunks + last 6 turns) | 600 | each learner message | no; rate limited |

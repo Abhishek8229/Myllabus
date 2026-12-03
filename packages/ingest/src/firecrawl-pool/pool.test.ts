@@ -1,8 +1,8 @@
-import { describe, it, expect, vi } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
 import { generationConfig } from "@myllabus/config";
 import { FirecrawlPool } from "./pool.ts";
 import type { ProviderGuard } from "./pool.ts";
-import { ProviderBusy, ProviderError, digest } from "../document.ts";
+import { ProviderBusy, ProviderError, digest, request } from "../document.ts";
 function setup() {
   const config = { ...generationConfig(), FIRECRAWL_API_KEYS: ["a", "b"] };
   const acquire = vi.fn<ProviderGuard["acquire"]>(),
@@ -16,7 +16,7 @@ function setup() {
       return run();
     },
   };
-  const transport = vi.fn<(url: string) => Promise<unknown>>();
+  const transport = vi.fn<typeof request>();
   return {
     pool: new FirecrawlPool(config, guard, transport),
     acquire,
@@ -24,6 +24,10 @@ function setup() {
     transport,
   };
 }
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
 describe("Firecrawl admission and fallback", () => {
   it("never calls another provider to evade a busy global window", async () => {
     const { pool, acquire, transport } = setup();
@@ -53,6 +57,83 @@ describe("Firecrawl admission and fallback", () => {
     expect(transport.mock.calls[2]?.[0]).toBe(
       "https://r.jina.ai/https://docs.example.test/test",
     );
+  });
+  it("rotates after an HTTP 401 invalidates a key", async () => {
+    const { pool, acquire, release, transport } = setup();
+    const a = digest("a").slice(0, 8),
+      b = digest("b").slice(0, 8);
+    acquire
+      .mockResolvedValueOnce({ fp: a, lease: "1" })
+      .mockResolvedValueOnce({ fp: b, lease: "2" });
+    transport
+      .mockRejectedValueOnce(new ProviderError(401))
+      .mockResolvedValueOnce({});
+    await expect(pool.call("search", "SQL")).resolves.toMatchObject({
+      provider: "FIRECRAWL",
+    });
+    expect(release.mock.calls).toEqual([
+      [a, "1", 401, 60000],
+      [b, "2", 200, 60000],
+    ]);
+  });
+  it.each([
+    { name: "without rate-limit headers", headers: {} },
+    { name: "with Retry-After", headers: { "Retry-After": "3" } },
+    {
+      name: "with a remaining-quota header",
+      headers: { "X-RateLimit-Remaining": "0" },
+    },
+  ])(
+    "uses Jina for a scrape 403 $name and reuses the key for another URL",
+    async ({ headers }) => {
+      const { pool, acquire, release, transport } = setup();
+      const fp = digest("a").slice(0, 8);
+      acquire
+        .mockResolvedValueOnce({ fp, lease: "1" })
+        .mockResolvedValueOnce({ fp, lease: "2" });
+      const fetch = vi
+        .fn<typeof globalThis.fetch>()
+        .mockResolvedValueOnce(new Response(null, { status: 403, headers }))
+        .mockResolvedValueOnce(Response.json({ code: 200 }))
+        .mockResolvedValueOnce(Response.json({ success: true }));
+      vi.stubGlobal("fetch", fetch);
+      transport.mockImplementation(request);
+
+      const refused = "https://docs.example.test/refused";
+      await expect(pool.call("scrape", refused)).resolves.toMatchObject({
+        provider: "JINA_READER",
+      });
+      expect(acquire).toHaveBeenCalledTimes(1);
+      expect(fetch.mock.calls[1]?.[0]).toBe("https://r.jina.ai/" + refused);
+      expect(release).toHaveBeenCalledExactlyOnceWith(
+        fp,
+        "1",
+        403,
+        headers["Retry-After"] ? 3000 : 60000,
+      );
+
+      await expect(
+        pool.call("scrape", "https://docs.example.test/another"),
+      ).resolves.toMatchObject({
+        provider: "FIRECRAWL",
+      });
+      expect(release).toHaveBeenLastCalledWith(fp, "2", 200, 60000);
+    },
+  );
+  it("returns a per-URL failure when Jina also refuses the scrape", async () => {
+    const { pool, acquire, release, transport } = setup();
+    const fp = digest("a").slice(0, 8);
+    acquire.mockResolvedValueOnce({ fp, lease: "1" });
+    const refusal = new ProviderError(403);
+    transport
+      .mockRejectedValueOnce(new ProviderError(403))
+      .mockRejectedValueOnce(refusal);
+
+    await expect(
+      pool.call("scrape", "https://docs.example.test/refused"),
+    ).rejects.toBe(refusal);
+    expect(acquire).toHaveBeenCalledTimes(1);
+    expect(release).toHaveBeenCalledExactlyOnceWith(fp, "1", 403, 60000);
   });
   it("dispatches at most 16 admitted calls across both keys even when search and scrape overlap", async () => {
     const { pool, acquire, transport } = setup();

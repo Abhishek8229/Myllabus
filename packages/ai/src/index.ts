@@ -1,12 +1,6 @@
 import { generate, boundedText } from "./gateway.ts";
 import type { Context } from "./gateway.ts";
-import {
-  planSchema,
-  normalizedSchema,
-  rankingSchema,
-  lessonArtifactSchema,
-  verifyLessonArtifact,
-} from "./schemas.ts";
+import { planSchema, normalizedSchema, rankingSchema } from "./schemas.ts";
 import { z } from "zod";
 import { prompt as revisePrompt } from "./prompts/course-plan.fork-revision.v1.ts";
 export async function reviseForkLesson(
@@ -68,12 +62,11 @@ export async function tutorReply(
     throw new Error("INVALID_CITATION");
   return reply;
 }
-import { fixturePlan, fixtureQuiz } from "./fixtures.ts";
+import { fixturePlan } from "./fixtures.ts";
 export { fixturePlan, fixtureQuiz } from "./fixtures.ts";
 import { prompt as intakePrompt } from "./prompts/intake-normalize.v1.ts";
 import { prompt as planPrompt } from "./prompts/course-plan.v1.ts";
 import { prompt as rankPrompt } from "./prompts/source-rank.v1.ts";
-import { prompt as quizPrompt } from "./prompts/lesson-quiz.v1.ts";
 export * from "./gateway.ts";
 export * from "./schemas.ts";
 export function normalizeIntake(
@@ -141,25 +134,4 @@ export function rankSources(
     ctx,
   );
 }
-export async function generateLessonArtifact(
-  title: string,
-  source: string,
-  ctx: Context,
-) {
-  const excerpt = boundedText(source, 8500);
-  return verifyLessonArtifact(
-    await generate(
-      "LESSON_QUIZ",
-      lessonArtifactSchema,
-      quizPrompt,
-      { title, excerpt },
-      () => ({
-        summary: excerpt.slice(0, 300),
-        evidence: excerpt.slice(0, 150),
-        quiz: fixtureQuiz(excerpt),
-      }),
-      ctx,
-    ),
-    excerpt,
-  );
-}
+export { generateLessonArtifact } from "./lesson-artifact.ts";

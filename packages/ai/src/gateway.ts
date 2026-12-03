@@ -34,7 +34,26 @@ export function rejectLinks(value: unknown) {
   )
     throw new Error("MODEL_OUTPUT_LINK");
 }
-export async function generate<T>(
+export function generate<T>(
+  operation: keyof typeof limits,
+  schema: z.ZodType<T>,
+  system: string,
+  data: unknown,
+  fixture: () => unknown,
+  ctx: Context,
+  promptVersion?: string,
+): Promise<T>;
+export function generate<T, R>(
+  operation: keyof typeof limits,
+  schema: z.ZodType<T>,
+  system: string,
+  data: unknown,
+  fixture: () => unknown,
+  ctx: Context,
+  promptVersion: string,
+  finalize: (output: T) => R,
+): Promise<R>;
+export async function generate<T, R>(
   operation: keyof typeof limits,
   schema: z.ZodType<T>,
   system: string,
@@ -42,6 +61,7 @@ export async function generate<T>(
   fixture: () => unknown,
   ctx: Context,
   promptVersion = "v1",
+  finalize?: (output: T) => R,
 ) {
   const c = generationConfig();
   const [maxIn, maxOut, temperature] = limits[operation];
@@ -90,8 +110,9 @@ export async function generate<T>(
     }
     const parsed = schema.parse(output);
     rejectLinks(parsed);
+    const result = finalize ? finalize(parsed) : parsed;
     succeeded = true;
-    return parsed;
+    return result;
   } catch (error) {
     const failure = modelError(error);
     if (failure instanceof ModelRequestError && failure.status === 429)
