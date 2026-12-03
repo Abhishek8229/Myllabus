@@ -1,0 +1,296 @@
+{
+  "id": "rust-ownership",
+  "domain": "Programming languages",
+  "topic": "Rust ownership and borrowing",
+  "level": "INTERMEDIATE",
+  "steerDirection": "coming from garbage-collected languages",
+  "plan": {
+    "title": "Rust ownership and borrowing",
+    "summary": "Understand how Rust manages memory without a garbage collector through ownership, borrowing and lifetimes.",
+    "modules": [
+      {
+        "title": "Ownership",
+        "query": "rust ownership move semantics stack heap",
+        "lessons": [
+          {
+            "key": "stack-and-heap",
+            "title": "Stack and heap memory",
+            "objectives": [
+              "Explain which values live on the stack and which on the heap",
+              "Describe why heap data needs an owner"
+            ]
+          },
+          {
+            "key": "ownership-rules",
+            "title": "Ownership rules",
+            "objectives": [
+              "State the three ownership rules",
+              "Predict when a value is dropped"
+            ]
+          },
+          {
+            "key": "move-semantics",
+            "title": "Moves and copies",
+            "objectives": [
+              "Explain what happens when a String is assigned to another variable",
+              "Identify types that implement Copy"
+            ]
+          }
+        ]
+      },
+      {
+        "title": "Borrowing",
+        "query": "rust references borrow checker lifetimes",
+        "lessons": [
+          {
+            "key": "references",
+            "title": "References and borrowing",
+            "objectives": [
+              "Pass a value by shared reference",
+              "Explain the rule of one mutable reference"
+            ]
+          },
+          {
+            "key": "lifetimes",
+            "title": "Lifetimes",
+            "objectives": [
+              "Read lifetime annotations on a function",
+              "Explain how lifetimes prevent dangling references"
+            ]
+          },
+          {
+            "key": "smart-pointers",
+            "title": "Box and Rc smart pointers",
+            "objectives": [
+              "Allocate a value on the heap with Box",
+              "Share ownership with reference counting"
+            ]
+          }
+        ]
+      }
+    ],
+    "edges": [
+      { "from": "stack-and-heap", "to": "ownership-rules", "confidence": 0.95 },
+      { "from": "ownership-rules", "to": "move-semantics", "confidence": 0.95 },
+      { "from": "move-semantics", "to": "references", "confidence": 0.9 },
+      { "from": "references", "to": "lifetimes", "confidence": 0.9 },
+      { "from": "ownership-rules", "to": "smart-pointers", "confidence": 0.7 },
+      { "from": "stack-and-heap", "to": "references", "confidence": 0.5 },
+      { "from": "lifetimes", "to": "move-semantics", "confidence": 0.15 }
+    ]
+  },
+  "summaries": {
+    "stack-and-heap": "Fixed-size values live on the stack, while growable data such as a String lives on the heap.",
+    "ownership-rules": "Each value has one owner, and the value is dropped when its owner goes out of scope.",
+    "move-semantics": "Assigning a String moves ownership, while small Copy types are duplicated.",
+    "references": "Borrowing lends access through references, with any number of shared ones or exactly one mutable one.",
+    "lifetimes": "Lifetime annotations tell the compiler how long references stay valid.",
+    "smart-pointers": "Box owns a heap value, and Rc counts owners so that data can be shared."
+  },
+  "prerequisites": [
+    ["stack-and-heap", "ownership-rules"],
+    ["ownership-rules", "move-semantics"],
+    ["move-semantics", "references"],
+    ["references", "lifetimes"],
+    ["ownership-rules", "smart-pointers"]
+  ],
+  "candidates": [
+    {
+      "id": "rs-memory-article",
+      "module": 0,
+      "type": "WEB_ARTICLE",
+      "url": "https://rust-notes.example/memory/stack-and-heap",
+      "title": "The stack and the heap",
+      "author": "Rust Notes",
+      "license": null,
+      "completeness": "FULL_TEXT",
+      "minutes": 6,
+      "text": "Values with a size known at compile time, such as integers, are stored on the stack. The stack pushes and pops values in order, which makes it very fast. Data that can grow, such as the contents of a String, is stored on the heap. The program asks the allocator for heap memory and gets back a pointer. Someone must free that heap memory exactly once, which is why Rust gives every heap value an owner."
+    },
+    {
+      "id": "rs-ownership-video",
+      "module": 0,
+      "type": "YOUTUBE_VIDEO",
+      "url": "https://www.youtube.com/watch?v=rsOwnRule01",
+      "externalId": "rsOwnRule01",
+      "title": "Rust ownership rules in ten minutes",
+      "author": "Systems Programming Lab",
+      "license": null,
+      "completeness": "FULL_TEXT",
+      "minutes": 10,
+      "text": "Rust has three ownership rules. Each value in Rust has an owner. There can only be one owner at a time. When the owner goes out of scope, the value is dropped and its memory is freed. Because the compiler checks these rules, there is no garbage collector running at runtime."
+    },
+    {
+      "id": "rs-moves-readme",
+      "module": 0,
+      "type": "GITHUB_README",
+      "url": "https://github.com/myllabus-evals/rust-move-semantics",
+      "externalId": "myllabus-evals/rust-move-semantics",
+      "title": "Move semantics exercises",
+      "author": "myllabus-evals",
+      "license": "MIT",
+      "completeness": "FULL_TEXT",
+      "minutes": 7,
+      "text": "Assigning a String to a new variable moves ownership to that variable. After the move, the original variable can no longer be used, and the compiler reports an error if you try. Moving copies only the pointer, length and capacity, not the heap data. Types such as integers and booleans implement the Copy trait, so assigning them duplicates the value instead. Call clone when you need a deep copy of heap data."
+    },
+    {
+      "id": "rs-borrow-article",
+      "module": 1,
+      "type": "WEB_ARTICLE",
+      "url": "https://rust-notes.example/borrowing/references",
+      "title": "References and borrowing",
+      "author": "Rust Notes",
+      "license": null,
+      "completeness": "FULL_TEXT",
+      "minutes": 8,
+      "text": "A reference lets a function use a value without taking ownership of it. Creating a reference is called borrowing. You can have any number of shared references to a value at the same time. You can have only one mutable reference, and no shared references may exist while it is alive. These rules let the compiler rule out data races at compile time."
+    },
+    {
+      "id": "rs-lifetimes-video",
+      "module": 1,
+      "type": "YOUTUBE_VIDEO",
+      "url": "https://www.youtube.com/watch?v=rsLifeTim02",
+      "externalId": "rsLifeTim02",
+      "title": "Understanding lifetimes",
+      "author": "Systems Programming Lab",
+      "license": null,
+      "completeness": "FULL_TEXT",
+      "minutes": 13,
+      "text": "A lifetime is the region of code where a reference is valid. The borrow checker compares lifetimes to make sure no reference outlives the data it points to. A dangling reference would point at memory that has already been freed, so the compiler rejects it. Lifetime annotations such as a tick a describe how the lifetimes of inputs and outputs relate. Annotations do not change how long values live; they only describe constraints."
+    },
+    {
+      "id": "rs-pointers-readme",
+      "module": 1,
+      "type": "GITHUB_README",
+      "url": "https://github.com/myllabus-evals/rust-smart-pointers",
+      "externalId": "myllabus-evals/rust-smart-pointers",
+      "title": "Smart pointer recipes",
+      "author": "myllabus-evals",
+      "license": "MIT",
+      "completeness": "FULL_TEXT",
+      "minutes": 9,
+      "text": "Box stores a value on the heap and owns it, freeing the value when the Box is dropped. A Box is useful for recursive types whose size is not known at compile time. Rc enables multiple owners of the same heap value by keeping a reference count. Each clone of an Rc increases the count, and the value is freed when the count reaches zero. Rc is for single threaded code; Arc is the thread safe version."
+    },
+    {
+      "id": "rs-async-article",
+      "module": 1,
+      "type": "WEB_ARTICLE",
+      "url": "https://blog.example.com/async-rust-runtimes",
+      "title": "Choosing an async runtime",
+      "author": null,
+      "license": null,
+      "completeness": "FULL_TEXT",
+      "minutes": 5,
+      "text": "Async runtimes schedule futures on worker threads. Popular runtimes differ in their timers, networking and multi threaded executors."
+    }
+  ],
+  "selection": {
+    "stack-and-heap": "rs-memory-article",
+    "ownership-rules": "rs-ownership-video",
+    "move-semantics": "rs-moves-readme",
+    "references": "rs-borrow-article",
+    "lifetimes": "rs-lifetimes-video",
+    "smart-pointers": "rs-pointers-readme"
+  },
+  "recordedQuiz": {
+    "lesson": "references",
+    "quiz": {
+      "version": 1,
+      "questions": [
+        {
+          "id": "q1",
+          "prompt": "What does a reference let a function do?",
+          "choices": [
+            { "id": "a", "text": "Free the value early" },
+            { "id": "b", "text": "Use a value without taking ownership of it" },
+            { "id": "c", "text": "Copy the heap data" },
+            { "id": "d", "text": "Run on another thread" }
+          ],
+          "correctChoiceId": "b",
+          "explanation": "Borrowing gives access while the caller keeps ownership.",
+          "evidence": "A reference lets a function use a value without taking ownership of it",
+          "sourceRef": { "chunkOrdinal": 0 }
+        },
+        {
+          "id": "q2",
+          "prompt": "What is creating a reference called?",
+          "choices": [
+            { "id": "a", "text": "Cloning" },
+            { "id": "b", "text": "Dropping" },
+            { "id": "c", "text": "Borrowing" },
+            { "id": "d", "text": "Boxing" }
+          ],
+          "correctChoiceId": "c",
+          "explanation": "Rust calls the act of creating a reference borrowing.",
+          "evidence": "Creating a reference is called borrowing",
+          "sourceRef": { "chunkOrdinal": 0 }
+        },
+        {
+          "id": "q3",
+          "prompt": "How many shared references to a value can exist at once?",
+          "choices": [
+            { "id": "a", "text": "Only one" },
+            { "id": "b", "text": "Exactly two" },
+            { "id": "c", "text": "None while the owner is in scope" },
+            { "id": "d", "text": "Any number of shared references" }
+          ],
+          "correctChoiceId": "d",
+          "explanation": "Shared references only read, so many can coexist.",
+          "evidence": "You can have any number of shared references to a value at the same time",
+          "sourceRef": { "chunkOrdinal": 0 }
+        },
+        {
+          "id": "q4",
+          "prompt": "What is the rule for mutable references?",
+          "choices": [
+            {
+              "id": "a",
+              "text": "Only one mutable reference, with no shared references alive"
+            },
+            {
+              "id": "b",
+              "text": "Any number, as long as they are in one function"
+            },
+            { "id": "c", "text": "Mutable references are not allowed" },
+            { "id": "d", "text": "They must be wrapped in Box" }
+          ],
+          "correctChoiceId": "a",
+          "explanation": "Exclusive mutable access prevents two writers or a reader racing a writer.",
+          "evidence": "You can have only one mutable reference, and no shared references may exist while it is alive",
+          "sourceRef": { "chunkOrdinal": 0 }
+        },
+        {
+          "id": "q5",
+          "prompt": "What do the borrowing rules let the compiler rule out?",
+          "choices": [
+            { "id": "a", "text": "Slow builds" },
+            { "id": "b", "text": "Integer overflow" },
+            { "id": "c", "text": "Data races at compile time" },
+            { "id": "d", "text": "Network timeouts" }
+          ],
+          "correctChoiceId": "c",
+          "explanation": "Because mutable access is exclusive, concurrent unsynchronized writes cannot compile.",
+          "evidence": "These rules let the compiler rule out data races at compile time",
+          "sourceRef": { "chunkOrdinal": 0 }
+        }
+      ]
+    }
+  },
+  "learners": [
+    {
+      "id": "cpp-developer",
+      "priorKnowledge": "I know how stack and heap memory work from years of C++.",
+      "known": ["stack-and-heap"]
+    },
+    {
+      "id": "rust-hobbyist",
+      "priorKnowledge": "I know the Rust ownership rules and moves.\nReferences and borrowing are familiar too.",
+      "known": ["ownership-rules", "move-semantics", "references"]
+    },
+    {
+      "id": "web-designer",
+      "priorKnowledge": "I design marketing pages in Figma.",
+      "known": []
+    }
+  ]
+}

@@ -1,8 +1,4 @@
-import { execFileSync } from "node:child_process";
-import { resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { PostgreSqlContainer } from "@testcontainers/postgresql";
-import { GenericContainer, Wait } from "testcontainers";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { http, HttpResponse } from "msw";
 import { setupServer } from "msw/node";
@@ -68,31 +64,11 @@ const mock = setupServer(
         });
   }),
 );
-let pg: Awaited<ReturnType<PostgreSqlContainer["start"]>> | undefined;
-let redis: Awaited<ReturnType<GenericContainer["start"]>> | undefined;
 let stop: (() => Promise<void>) | undefined;
-beforeAll(async () => {
-  [pg, redis] = await Promise.all([
-    new PostgreSqlContainer("pgvector/pgvector:pg17").start(),
-    new GenericContainer("valkey/valkey:8")
-      .withCommand(["valkey-server", "--maxmemory-policy", "noeviction"])
-      .withExposedPorts(6379)
-      .withWaitStrategy(Wait.forLogMessage(/Ready to accept connections/))
-      .start(),
-  ]);
-  vi.stubEnv("DATABASE_URL", pg.getConnectionUri());
-  vi.stubEnv(
-    "REDIS_URL",
-    "redis://" + redis.getHost() + ":" + redis.getMappedPort(6379).toString(),
-  );
+// test/integration.setup.ts provides a migrated database and Redis for this file.
+beforeAll(() => {
   vi.stubEnv("GENERATION_MODE", "fixture");
   vi.stubEnv("FIRECRAWL_API_KEYS", "fixture-a,fixture-b");
-  const root = resolve(import.meta.dirname, "../../..");
-  execFileSync(
-    process.execPath,
-    [resolve(root, "node_modules/prisma/build/index.js"), "migrate", "deploy"],
-    { cwd: root, env: { DATABASE_URL: pg.getConnectionUri() } },
-  );
   mock.listen({ onUnhandledRequest: "error" });
 });
 afterAll(async () => {
@@ -102,7 +78,6 @@ afterAll(async () => {
     closeRedis();
     mock.close();
   } finally {
-    await Promise.all([pg?.stop(), redis?.stop()]);
     vi.unstubAllEnvs();
   }
 });

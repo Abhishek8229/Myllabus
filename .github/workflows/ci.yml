@@ -1,0 +1,291 @@
+# Myllabus CI: the AGENTS.md definition of done on every push and pull request.
+#
+#   checks       schema validation, migration guard, typecheck, lint, unit tests, offline evals
+#   integration  migrations, drift check and integration tests on PostgreSQL 17 + pgvector and Valkey 8
+#   audit        dependency advisories (reported, not blocking)
+#   live-evals   manual only: evals against the configured model providers
+#
+# No job needs provider keys except live-evals. Integration tests use deterministic fixture
+# providers and MSW, so CI never calls a paid API.
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      live-evals:
+        description: "Also run the evals against the configured model providers (costs money)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  # Superseded pull request runs are cancelled; every push to a branch is still verified.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  NODE_VERSION: "24"
+  TURBO_TELEMETRY_DISABLED: "1"
+  DO_NOT_TRACK: "1"
+  CI: "true"
+
+jobs:
+  checks:
+    name: Typecheck, lint, unit tests and offline evals
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+        with:
+          # The migration guard diffs against the pull request base or the previous push.
+          fetch-depth: 0
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+
+      - name: Restore Turborepo cache
+        uses: actions/cache@v4
+        with:
+          path: .turbo/cache
+          key: turbo-${{ runner.os }}-${{ github.sha }}
+          restore-keys: turbo-${{ runner.os }}-
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Validate the Prisma schema
+        run: pnpm db:validate
+
+      - name: Generate the Prisma client
+        run: pnpm db:generate
+
+      - name: Guard x_ database invariants in new migrations
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          # AGENTS.md section 8: Prisma cannot model the x_ objects and tries to drop them.
+          if [ -n "$BASE_SHA" ] && git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
+            files=$(git diff --name-only --diff-filter=AM "$BASE_SHA" HEAD -- 'prisma/migrations/**/migration.sql')
+          else
+            files=$(git ls-files 'prisma/migrations/**/migration.sql')
+          fi
+          if [ -n "$files" ] && echo "$files" | xargs grep -nE 'DROP (INDEX|TRIGGER|FUNCTION|CONSTRAINT)[^;]*"?x_'; then
+            echo "::error::A migration drops an x_ invariant. Delete that statement (AGENTS.md section 8)."
+            exit 1
+          fi
+          echo "No migration drops an x_ object."
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Unit tests
+        run: pnpm test
+
+      - name: Offline evals
+        run: pnpm evals --json evals-report.json
+
+      - name: Upload the eval report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: evals-report-offline
+          path: evals-report.json
+          if-no-files-found: ignore
+          retention-days: 14
+
+  integration:
+    name: Integration tests (PostgreSQL 17 + pgvector, Valkey 8)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_USER: myllabus
+          POSTGRES_PASSWORD: myllabus
+          POSTGRES_DB: myllabus
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U myllabus -d myllabus"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
+          --health-start-period 10s
+      valkey:
+        image: valkey/valkey:8
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "valkey-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
+    env:
+      # The release database: migrations and the drift check run here.
+      DATABASE_URL: postgresql://myllabus:myllabus@localhost:5432/myllabus
+      # The test harness creates one database and one Redis logical database per test file.
+      TEST_DATABASE_URL: postgresql://myllabus:myllabus@localhost:5432/postgres
+      TEST_REDIS_URL: redis://localhost:6379
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Require noeviction on Valkey
+        run: |
+          # BullMQ needs noeviction. Service containers cannot override the command, so check it.
+          container="${{ job.services.valkey.id }}"
+          docker exec "$container" valkey-cli config set maxmemory-policy noeviction
+          policy=$(docker exec "$container" valkey-cli config get maxmemory-policy | tail -n 1)
+          test "$policy" = "noeviction"
+          docker exec "$container" valkey-cli config get databases
+
+      - name: Check pgvector
+        run: |
+          docker exec "${{ job.services.postgres.id }}" psql -U myllabus -d myllabus -tAc \
+            "SELECT current_setting('server_version'), (SELECT default_version FROM pg_available_extensions WHERE name = 'vector')"
+
+      - name: Generate the Prisma client
+        run: pnpm db:generate
+
+      - name: Apply migrations
+        run: pnpm db:migrate:deploy
+
+      - name: Check for schema drift
+        run: |
+          # Diffing the migrated database against schema.prisma may only touch the SQL-owned x_
+          # objects (HNSW indexes, x_personal_lesson_notes), which Prisma cannot model.
+          diff=$(pnpm --silent exec prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --script)
+          printf '%s\n' "$diff"
+          unexpected=$(printf '%s\n' "$diff" | grep -vE '^\s*(--|$)' | grep -vE '^Loaded Prisma config' | grep -vE '"x_[a-z0-9_]+"' || true)
+          if [ -n "$unexpected" ]; then
+            echo "::error::schema.prisma and the migrations disagree. Create a migration (AGENTS.md section 8)."
+            printf '%s\n' "$unexpected"
+            exit 1
+          fi
+
+      - name: Integration tests
+        run: pnpm test:int
+
+  audit:
+    name: Dependency audit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # Advisories in transitive dependencies need an upstream release; report them without
+    # blocking unrelated changes. The job still shows as failed in the run summary.
+    continue-on-error: true
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Audit production and development dependencies
+        run: pnpm audit --audit-level high
+
+  live-evals:
+    name: Live evals
+    if: github.event_name == 'workflow_dispatch' && inputs.live-evals
+    needs: checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_USER: myllabus
+          POSTGRES_PASSWORD: myllabus
+          POSTGRES_DB: myllabus
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U myllabus -d myllabus"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
+    env:
+      # The usage ledger in this database enforces LLM_DAILY_BUDGET_USD for every call.
+      DATABASE_URL: postgresql://myllabus:myllabus@localhost:5432/myllabus
+      GENERATION_MODE: live
+      LLM_PROVIDER: ${{ vars.LLM_PROVIDER || 'openai' }}
+      LLM_MODEL_FAST: ${{ vars.LLM_MODEL_FAST }}
+      LLM_MODEL_SMART: ${{ vars.LLM_MODEL_SMART }}
+      EMBEDDING_PROVIDER: ${{ vars.EMBEDDING_PROVIDER || 'openai' }}
+      EMBEDDING_MODEL: ${{ vars.EMBEDDING_MODEL || 'text-embedding-3-small' }}
+      MODEL_PRICES_JSON: ${{ vars.MODEL_PRICES_JSON || '{}' }}
+      LLM_DAILY_BUDGET_USD: ${{ vars.EVALS_DAILY_BUDGET_USD || '1' }}
+      PRIOR_KNOWLEDGE_SKIP_MAX_DISTANCE: ${{ vars.PRIOR_KNOWLEDGE_SKIP_MAX_DISTANCE || '0.25' }}
+      OPENAI_COMPATIBLE_BASE_URL: ${{ vars.OPENAI_COMPATIBLE_BASE_URL }}
+      AWS_REGION: ${{ vars.AWS_REGION || 'us-east-1' }}
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      GOOGLE_GENERATIVE_AI_API_KEY: ${{ secrets.GOOGLE_GENERATIVE_AI_API_KEY }}
+      OPENAI_COMPATIBLE_API_KEY: ${{ secrets.OPENAI_COMPATIBLE_API_KEY }}
+      AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+      AWS_BEARER_TOKEN_BEDROCK: ${{ secrets.AWS_BEARER_TOKEN_BEDROCK }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Generate the Prisma client
+        run: pnpm db:generate
+
+      - name: Apply migrations
+        run: pnpm db:migrate:deploy
+
+      - name: Live evals
+        run: pnpm evals --live --json evals-report.json
+
+      - name: Upload the eval report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: evals-report-live
+          path: evals-report.json
+          if-no-files-found: ignore
+          retention-days: 30

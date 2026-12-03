@@ -13,7 +13,10 @@ export default defineConfig({
         test: {
           name: "integration",
           include: ["packages/**/*.int.test.ts", "apps/**/*.int.test.ts"],
-          hookTimeout: 120_000,
+          // Provisions an isolated, migrated PostgreSQL database and Redis database per file.
+          setupFiles: ["./test/integration.setup.ts"],
+          hookTimeout: 180_000,
+          testTimeout: 60_000,
         },
       },
     ],

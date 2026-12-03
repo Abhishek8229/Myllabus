@@ -1,4 +1,4 @@
 {
   "extends": "@myllabus/tsconfig/base.json",
-  "include": ["prisma.config.ts", "vitest.config.ts"]
+  "include": ["prisma.config.ts", "vitest.config.ts", "test/**/*.ts"]
 }

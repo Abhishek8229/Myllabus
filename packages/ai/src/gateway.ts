@@ -107,6 +107,15 @@ export function vectorModelName() {
     ? "fixture/hash-v1"
     : c.EMBEDDING_PROVIDER + "/" + c.EMBEDDING_MODEL;
 }
+/** The deterministic `fixture/hash-v1` embedding: a hashed bag of words. Pure and offline. */
+export function fixtureEmbedding(value: string) {
+  const vector = Array.from({ length: 1024 }, () => 0);
+  for (const word of value.toLowerCase().match(/[\p{L}\d]+/gu) ?? ["blank"]) {
+    const i = createHash("sha256").update(word).digest().readUInt16LE() % 1024;
+    vector[i] = (vector[i] ?? 0) + 1;
+  }
+  return vector;
+}
 export async function embedTexts(texts: string[], ctx: Context) {
   const c = generationConfig();
   const values = z
@@ -134,17 +143,7 @@ export async function embedTexts(texts: string[], ctx: Context) {
   try {
     let vectors: number[][];
     if (c.GENERATION_MODE === "fixture") {
-      vectors = values.map((value) => {
-        const vector = Array.from({ length: 1024 }, () => 0);
-        for (const word of value.toLowerCase().match(/[\p{L}\d]+/gu) ?? [
-          "blank",
-        ]) {
-          const i =
-            createHash("sha256").update(word).digest().readUInt16LE() % 1024;
-          vector[i] = (vector[i] ?? 0) + 1;
-        }
-        return vector;
-      });
+      vectors = values.map(fixtureEmbedding);
     } else {
       const response = await embedMany({
         model: embeddingModel(c),

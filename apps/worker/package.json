@@ -23,8 +23,6 @@
   },
   "devDependencies": {
     "@myllabus/tsconfig": "workspace:*",
-    "@testcontainers/postgresql": "12.2.2",
-    "testcontainers": "12.2.2",
     "vitest": "5.1.2",
     "msw": "^2"
   }

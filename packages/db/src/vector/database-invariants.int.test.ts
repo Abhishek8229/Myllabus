@@ -1,13 +1,8 @@
 import { createHash, randomUUID } from "node:crypto";
-import { execFileSync } from "node:child_process";
-import { resolve } from "node:path";
-import { PostgreSqlContainer } from "@testcontainers/postgresql";
-import type { StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createDatabase } from "../index.ts";
 import type { Prisma } from "../index.ts";
 
-let container: StartedPostgreSqlContainer | undefined;
 let db: ReturnType<typeof createDatabase>;
 let disconnect: (() => Promise<void>) | undefined;
 let userId: string;
@@ -90,30 +85,14 @@ function job(): Prisma.GenerationJobUncheckedCreateInput {
 
 const checkViolation = /violat(?:es|ed|ion).*constraint|constraint.*violat/i;
 
-beforeAll(async () => {
-  container = await new PostgreSqlContainer("pgvector/pgvector:pg17").start();
-  const url = container.getConnectionUri();
-  const root = resolve(import.meta.dirname, "../../../..");
-  // Pass the disposable URL to Prisma without reading or modifying the local .env.
-  execFileSync(
-    process.execPath,
-    [resolve(root, "node_modules/prisma/build/index.js"), "migrate", "deploy"],
-    {
-      cwd: root,
-      env: { DATABASE_URL: url },
-      stdio: "pipe",
-    },
-  );
-  db = createDatabase(url);
+// test/integration.setup.ts migrates a disposable database and sets DATABASE_URL for this file.
+beforeAll(() => {
+  db = createDatabase();
   disconnect = () => db.$disconnect();
 });
 
 afterAll(async () => {
-  try {
-    await disconnect?.();
-  } finally {
-    await container?.stop();
-  }
+  await disconnect?.();
 });
 
 beforeEach(async () => {

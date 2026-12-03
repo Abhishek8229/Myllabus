@@ -1,0 +1,23 @@
+{
+  "name": "@myllabus/evals",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint . --max-warnings=0",
+    "evals": "node src/run.ts"
+  },
+  "dependencies": {
+    "@myllabus/ai": "workspace:*",
+    "@myllabus/config": "workspace:*",
+    "@myllabus/core": "workspace:*",
+    "@myllabus/ingest": "workspace:*",
+    "zod": "^4",
+    "@myllabus/db": "workspace:*"
+  },
+  "devDependencies": {
+    "@myllabus/tsconfig": "workspace:*",
+    "vitest": "5.1.2"
+  }
+}

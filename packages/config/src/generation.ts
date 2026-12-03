@@ -48,6 +48,11 @@ const config = z.object({
   THEATER_MIN_MS: z.coerce.number().int().min(15000).default(15000),
   SEMANTIC_CACHE_MAX_DISTANCE: z.coerce.number().min(0).max(1).default(0.12),
   SOURCE_DEDUP_MAX_DISTANCE: z.coerce.number().min(0).max(1).default(0.05),
+  PRIOR_KNOWLEDGE_SKIP_MAX_DISTANCE: z.coerce
+    .number()
+    .min(0)
+    .max(1)
+    .default(0.25),
   FIRECRAWL_API_KEYS: z
     .string()
     .default("")

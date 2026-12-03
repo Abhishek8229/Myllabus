@@ -8,10 +8,11 @@ This file lists the conventions and constraints every change follows. [`ARCHITEC
 explains the reasoning behind them. If a change needs to break one of these rules, update this file
 in the same pull request and explain why (see [Changing these conventions](#16-changing-these-conventions)).
 
-**Project status: pre-alpha, Stage 5.** The learner UI uses the public library and authenticated
+**Project status: pre-alpha, Stage 6.** The learner UI uses the public library and authenticated
 course, progress, quiz, notes and dashboard APIs. Verified source discovery and syllabus assembly
-run through the web app and worker. Practice-link discovery and production deployment below
-describe the target design.
+run through the web app and worker. Stage 6 adds the verification suite: critical-path
+integration tests, the `evals/` quality harness and GitHub Actions CI. Practice-link discovery,
+prior-knowledge skips at enrollment and production deployment below describe the target design.
 
 ---
 
@@ -134,6 +135,11 @@ myllabus/
 │   ├── compose/                  # docker-compose.yml (development) and compose.prod.yml (single host)
 │   ├── platforms/                # fly.toml, render.yaml, railway.json templates
 │   └── aws/                      # AWS reference setup: CLI scripts, task definitions, IAM policies
+├── evals/                        # quality harness: recorded fixtures, scorers, offline and --live runs
+│   ├── fixtures/                 #   one JSON file per domain (plan, sources, quiz, learners)
+│   └── src/suites/               #   dag, attribution, prior-knowledge, quiz-grounding
+├── test/                         # integration harness: isolated PostgreSQL and Redis per test file
+├── .github/workflows/ci.yml      # CI: checks, integration (service containers), audit, live evals
 ├── docker-compose.yml            # root entry point for the local Compose services
 ├── prisma.config.ts
 ├── AGENTS.md
@@ -151,6 +157,7 @@ ai          -> config, db (llm_usage ledger only)
 queue       -> config
 db          -> config
 config      -> nothing internal
+evals       -> ai, core, ingest, db (closing the ledger connection), config
 ```
 
 - `apps/web` never imports `packages/ingest`. All third-party fetching happens in the worker.
@@ -471,10 +478,22 @@ not.
 - Unit tests (Vitest): all of `packages/core`, model-output parsing in `packages/ai`, URL
   normalization, the SSRF guard, token bucket math, Firecrawl key selection, graph validation,
   streaks and ICS generation.
-- Integration tests (Vitest + Testcontainers): use `pgvector/pgvector:pg17` for the real migrations,
-  repositories, vector queries, triggers and generation deduplication. Use `valkey/valkey:8` for queue
-  tests when processors are implemented.
+- Integration tests (Vitest, `*.int.test.ts`): `test/integration.setup.ts` gives every file its own
+  migrated `pgvector/pgvector:pg17` database and `valkey/valkey:8` logical database, so files run in
+  parallel. Locally it starts Testcontainers. When `TEST_DATABASE_URL` and `TEST_REDIS_URL` are set
+  (CI service containers), it creates a database per file on that server instead. The harness uses
+  `pg` only for `CREATE DATABASE` and `DROP DATABASE`, which Prisma could run only through its
+  forbidden `Unsafe` raw APIs.
+- Critical-path tests drive the web Route Handlers and the BullMQ worker in one process, with real
+  Better Auth session cookies (`apps/worker/test/support/harness.ts`). Cover the success path and
+  the 401, 403, 404, 409, 422 and 429 responses, plus worker retry, rate-limit and timeout paths
+  injected through the harness's fault stub. Wait on database state with `vi.waitFor`, never on a
+  fixed sleep. When a test must act mid-flow, hold a fault open with a promise.
 - Provider HTTP is mocked with MSW from recorded fixtures. Tests never call paid APIs.
+- Evals (`evals/`): every scorer has a unit test that proves it fails when the property it measures
+  is broken. Add a domain by adding a fixture file; the loader validates it against the production
+  schemas. Offline runs need no network, keys or database. `--live` calls providers through the
+  production gateway, so budgets and the usage ledger apply.
 - End-to-end (Playwright): intake, progress screen, roadmap and study room on a seeded course.
 - Coverage: at least 85% of lines in `packages/core` and `packages/ingest`.
 
@@ -483,7 +502,7 @@ not.
 These pass locally and in CI:
 
 ```bash
-pnpm typecheck && pnpm lint && pnpm test && pnpm test:int && pnpm db:validate
+pnpm typecheck && pnpm lint && pnpm test && pnpm test:int && pnpm evals && pnpm db:validate
 ```
 
 Also: migration SQL reviewed (section 8), no new `process.env` reads outside `packages/config`,
@@ -502,9 +521,12 @@ Available now:
 | `pnpm db:generate` | Generate the Prisma client into `packages/db/src/generated/prisma` |
 | `pnpm db:migrate:new --name <x>` | Create, without applying, a migration from schema changes |
 | `pnpm db:migrate:deploy` | Apply pending migrations (CI and the release step on every platform) |
+| `pnpm test:int` | Integration tests, each file on its own PostgreSQL 17 + pgvector and Valkey 8 stores |
+| `pnpm evals` | Offline quality evals over `evals/fixtures`; `--json <path>` writes the full report |
+| `pnpm evals --live` | The same suites against the configured providers (needs keys, prices and `DATABASE_URL`) |
 
-The workspace also provides `pnpm dev`, `pnpm build`, `pnpm typecheck`, `pnpm lint`, `pnpm test`,
-`pnpm test:int`, and `pnpm compose:up`. Add `pnpm e2e` when the learner flows are implemented.
+The workspace also provides `pnpm dev`, `pnpm build`, `pnpm typecheck`, `pnpm lint`, `pnpm test`
+and `pnpm compose:up`. Add `pnpm e2e` when the learner flows are implemented.
 
 ## 15. Things to avoid
 

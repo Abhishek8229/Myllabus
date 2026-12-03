@@ -175,21 +175,36 @@ importers:
       '@myllabus/tsconfig':
         specifier: workspace:*
         version: link:packages/tsconfig
+      '@testcontainers/postgresql':
+        specifier: 12.2.2
+        version: 12.2.2(bare-buffer@3.7.4)(supports-color@7.2.0)
       '@types/node':
         specifier: ^24.0.0
         version: 24.19.4
+      '@types/pg':
+        specifier: ^8.0.0
+        version: 8.23.1
       dotenv:
         specifier: 18.0.10
         version: 18.0.10
       eslint:
         specifier: 10.16.0
         version: 10.16.0(jiti@2.7.0)(supports-color@7.2.0)
+      ioredis:
+        specifier: 6.1.0
+        version: 6.1.0(supports-color@7.2.0)
+      pg:
+        specifier: 8.23.1
+        version: 8.23.1
       prettier:
         specifier: ^3.0.0
         version: 3.10.1
       prisma:
         specifier: 7.10.1
         version: 7.10.1(@types/node@24.19.4)(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@6.0.3)
+      testcontainers:
+        specifier: 12.2.2
+        version: 12.2.2(bare-buffer@3.7.4)(supports-color@7.2.0)
       turbo:
         specifier: 2.11.13
         version: 2.11.13
@@ -303,15 +318,37 @@ importers:
       '@myllabus/tsconfig':
         specifier: workspace:*
         version: link:../../packages/tsconfig
-      '@testcontainers/postgresql':
-        specifier: 12.2.2
-        version: 12.2.2(bare-buffer@3.7.4)(supports-color@7.2.0)
       msw:
         specifier: ^2
         version: 2.15.0(@types/node@24.19.4)(typescript@6.0.3)
-      testcontainers:
-        specifier: 12.2.2
-        version: 12.2.2(bare-buffer@3.7.4)(supports-color@7.2.0)
+      vitest:
+        specifier: 5.1.2
+        version: 5.1.2(@types/node@24.19.4)(msw@2.15.0(@types/node@24.19.4)(typescript@6.0.3))(vite@8.4.0(@types/node@24.19.4)(jiti@2.7.0)(yaml@2.9.1))
+
+  evals:
+    dependencies:
+      '@myllabus/ai':
+        specifier: workspace:*
+        version: link:../packages/ai
+      '@myllabus/config':
+        specifier: workspace:*
+        version: link:../packages/config
+      '@myllabus/core':
+        specifier: workspace:*
+        version: link:../packages/core
+      '@myllabus/db':
+        specifier: workspace:*
+        version: link:../packages/db
+      '@myllabus/ingest':
+        specifier: workspace:*
+        version: link:../packages/ingest
+      zod:
+        specifier: ^4
+        version: 4.6.7
+    devDependencies:
+      '@myllabus/tsconfig':
+        specifier: workspace:*
+        version: link:../packages/tsconfig
       vitest:
         specifier: 5.1.2
         version: 5.1.2(@types/node@24.19.4)(msw@2.15.0(@types/node@24.19.4)(typescript@6.0.3))(vite@8.4.0(@types/node@24.19.4)(jiti@2.7.0)(yaml@2.9.1))
@@ -412,9 +449,6 @@ importers:
       '@myllabus/tsconfig':
         specifier: workspace:*
         version: link:../tsconfig
-      '@testcontainers/postgresql':
-        specifier: 12.2.2
-        version: 12.2.2(bare-buffer@3.7.4)(supports-color@7.2.0)
       vitest:
         specifier: 5.1.2
         version: 5.1.2(@types/node@24.19.4)(msw@2.15.0(@types/node@24.19.4)(typescript@6.0.3))(vite@8.4.0(@types/node@24.19.4)(jiti@2.7.0)(yaml@2.9.1))
@@ -5956,13 +5990,13 @@ snapshots:
 
   '@types/docker-modem@3.0.6':
     dependencies:
-      '@types/node': 26.6.11
+      '@types/node': 24.19.4
       '@types/ssh2': 1.15.6
 
   '@types/dockerode@4.0.2':
     dependencies:
       '@types/docker-modem': 3.0.6
-      '@types/node': 26.6.11
+      '@types/node': 24.19.4
       '@types/ssh2': 1.15.6
 
   '@types/esrecurse@4.3.1': {}
@@ -6005,7 +6039,7 @@ snapshots:
 
   '@types/pg@8.23.1':
     dependencies:
-      '@types/node': 26.6.11
+      '@types/node': 24.19.4
       pg-protocol: 1.16.1
       pg-types: 2.2.0
 
@@ -8657,7 +8691,7 @@ snapshots:
       '@protobufjs/path': 1.1.2
       '@protobufjs/pool': 1.1.0
       '@protobufjs/utf8': 1.1.2
-      '@types/node': 26.6.11
+      '@types/node': 24.19.4
       long: 5.3.2
 
   pump@3.0.4:

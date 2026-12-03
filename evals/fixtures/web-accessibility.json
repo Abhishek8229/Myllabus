@@ -1,0 +1,279 @@
+{
+  "id": "web-accessibility",
+  "domain": "Frontend engineering",
+  "topic": "Web accessibility",
+  "level": "BEGINNER",
+  "steerDirection": "for React developers",
+  "plan": {
+    "title": "Web accessibility",
+    "summary": "Build pages that work for everyone: semantic HTML, keyboard access, readable contrast, ARIA and testing with a screen reader.",
+    "modules": [
+      {
+        "title": "Accessible foundations",
+        "query": "semantic html keyboard navigation color contrast accessibility",
+        "lessons": [
+          {
+            "key": "semantic-html",
+            "title": "Semantic HTML",
+            "objectives": [
+              "Choose elements that describe their purpose",
+              "Explain what assistive technology learns from headings and landmarks"
+            ]
+          },
+          {
+            "key": "keyboard-navigation",
+            "title": "Keyboard navigation",
+            "objectives": [
+              "Make every control reachable with the Tab key",
+              "Keep a visible focus indicator"
+            ]
+          },
+          {
+            "key": "color-contrast",
+            "title": "Color contrast",
+            "objectives": [
+              "Apply the 4.5 to 1 contrast ratio for body text",
+              "Avoid conveying meaning with color alone"
+            ]
+          }
+        ]
+      },
+      {
+        "title": "Assistive technology",
+        "query": "aria roles screen reader testing",
+        "lessons": [
+          {
+            "key": "aria-roles",
+            "title": "ARIA roles and labels",
+            "objectives": [
+              "Name a custom control with aria-label",
+              "Prefer native elements over ARIA roles"
+            ]
+          },
+          {
+            "key": "screen-reader-testing",
+            "title": "Testing with a screen reader",
+            "objectives": [
+              "Navigate a page by headings with a screen reader",
+              "Report what a screen reader announces for a form"
+            ]
+          }
+        ]
+      }
+    ],
+    "edges": [
+      { "from": "semantic-html", "to": "aria-roles", "confidence": 0.95 },
+      {
+        "from": "semantic-html",
+        "to": "keyboard-navigation",
+        "confidence": 0.9
+      },
+      {
+        "from": "aria-roles",
+        "to": "screen-reader-testing",
+        "confidence": 0.9
+      },
+      {
+        "from": "keyboard-navigation",
+        "to": "screen-reader-testing",
+        "confidence": 0.8
+      },
+      {
+        "from": "semantic-html",
+        "to": "screen-reader-testing",
+        "confidence": 0.75
+      },
+      {
+        "from": "screen-reader-testing",
+        "to": "semantic-html",
+        "confidence": 0.1
+      }
+    ]
+  },
+  "summaries": {
+    "semantic-html": "Semantic elements such as headings, buttons and landmarks tell assistive technology what each part of a page is.",
+    "keyboard-navigation": "Every interactive control must work with the keyboard and show where focus is.",
+    "color-contrast": "Body text needs a contrast ratio of at least 4.5 to 1, and color must not be the only signal.",
+    "aria-roles": "ARIA attributes describe custom widgets, but a native element is better when one exists.",
+    "screen-reader-testing": "Listening to a page with a screen reader shows what users actually hear."
+  },
+  "prerequisites": [
+    ["semantic-html", "aria-roles"],
+    ["semantic-html", "keyboard-navigation"],
+    ["aria-roles", "screen-reader-testing"],
+    ["keyboard-navigation", "screen-reader-testing"]
+  ],
+  "candidates": [
+    {
+      "id": "a11y-semantic-article",
+      "module": 0,
+      "type": "WEB_ARTICLE",
+      "url": "https://a11y-handbook.example/semantic-html",
+      "title": "Semantic HTML for accessibility",
+      "author": "A11y Handbook",
+      "license": "CC-BY-4.0",
+      "completeness": "FULL_TEXT",
+      "minutes": 7,
+      "text": "Semantic HTML uses elements that describe their meaning, such as button, nav and main. Screen readers announce the role of each element, so a real button is read as a button. Headings from h1 to h6 create an outline that users can jump through. Landmark elements such as header, nav, main and footer let users skip straight to a region. A div with a click handler has no role, so assistive technology cannot tell that it is interactive."
+    },
+    {
+      "id": "a11y-keyboard-video",
+      "module": 0,
+      "type": "YOUTUBE_VIDEO",
+      "url": "https://www.youtube.com/watch?v=a11yKeybd01",
+      "externalId": "a11yKeybd01",
+      "title": "Keyboard accessibility basics",
+      "author": "Inclusive Web",
+      "license": null,
+      "completeness": "FULL_TEXT",
+      "minutes": 8,
+      "text": "Many people navigate the web with a keyboard instead of a mouse. Every link, button and form field must be reachable with the Tab key. The focus order should follow the visual reading order of the page. Never remove the focus outline without providing a visible replacement. Custom widgets need key handlers, for example Enter and Space to activate a button."
+    },
+    {
+      "id": "a11y-contrast-readme",
+      "module": 0,
+      "type": "GITHUB_README",
+      "url": "https://github.com/myllabus-evals/contrast-checker",
+      "externalId": "myllabus-evals/contrast-checker",
+      "title": "Contrast checker",
+      "author": "myllabus-evals",
+      "license": "MIT",
+      "completeness": "FULL_TEXT",
+      "minutes": 5,
+      "text": "WCAG requires a contrast ratio of at least 4.5 to 1 between body text and its background. Large text needs a ratio of at least 3 to 1. The ratio compares the relative luminance of the lighter color with the darker color. Color must never be the only way to convey information, so error states also need text or an icon. This tool reports the ratio for any pair of colors."
+    },
+    {
+      "id": "a11y-aria-article",
+      "module": 1,
+      "type": "WEB_ARTICLE",
+      "url": "https://a11y-handbook.example/aria",
+      "title": "Using ARIA well",
+      "author": "A11y Handbook",
+      "license": "CC-BY-4.0",
+      "completeness": "FULL_TEXT",
+      "minutes": 9,
+      "text": "ARIA attributes add roles, names and states that HTML alone cannot express. The first rule of ARIA is to use a native element whenever one exists. An icon button without visible text needs an aria-label so screen readers can announce its name. The aria-expanded attribute tells users whether a menu or disclosure is open. Incorrect ARIA is worse than none, because it announces information that is not true."
+    },
+    {
+      "id": "a11y-sr-video",
+      "module": 1,
+      "type": "YOUTUBE_VIDEO",
+      "url": "https://www.youtube.com/watch?v=a11yScrRd02",
+      "externalId": "a11yScrRd02",
+      "title": "Testing your site with a screen reader",
+      "author": "Inclusive Web",
+      "license": null,
+      "completeness": "FULL_TEXT",
+      "minutes": 12,
+      "text": "Turn on a screen reader such as NVDA or VoiceOver and close your eyes for a minute. Use the heading shortcut to jump between headings and check that the outline makes sense. Tab through a form and listen to the label announced for each field. Unlabelled fields are announced only as edit text, which leaves users guessing. Write down every place where the announcement differs from what the screen shows."
+    }
+  ],
+  "selection": {
+    "semantic-html": "a11y-semantic-article",
+    "keyboard-navigation": "a11y-keyboard-video",
+    "color-contrast": "a11y-contrast-readme",
+    "aria-roles": "a11y-aria-article",
+    "screen-reader-testing": "a11y-sr-video"
+  },
+  "recordedQuiz": {
+    "lesson": "color-contrast",
+    "quiz": {
+      "version": 1,
+      "questions": [
+        {
+          "id": "q1",
+          "prompt": "What contrast ratio does WCAG require for body text?",
+          "choices": [
+            { "id": "a", "text": "At least 2 to 1" },
+            { "id": "b", "text": "Exactly 10 to 1" },
+            {
+              "id": "c",
+              "text": "At least 4.5 to 1 between body text and background"
+            },
+            { "id": "d", "text": "Any ratio if the font is bold" }
+          ],
+          "correctChoiceId": "c",
+          "explanation": "Body text must reach 4.5 to 1 against its background.",
+          "evidence": "WCAG requires a contrast ratio of at least 4.5 to 1 between body text and its background",
+          "sourceRef": { "chunkOrdinal": 0 }
+        },
+        {
+          "id": "q2",
+          "prompt": "What ratio is required for large text?",
+          "choices": [
+            { "id": "a", "text": "At least 3 to 1" },
+            { "id": "b", "text": "At least 7 to 1" },
+            { "id": "c", "text": "No requirement" },
+            { "id": "d", "text": "The same as icons" }
+          ],
+          "correctChoiceId": "a",
+          "explanation": "Large text is easier to read, so the minimum is lower.",
+          "evidence": "Large text needs a ratio of at least 3 to 1",
+          "sourceRef": { "chunkOrdinal": 0 }
+        },
+        {
+          "id": "q3",
+          "prompt": "What does the contrast ratio compare?",
+          "choices": [
+            { "id": "a", "text": "The hue angles of two colors" },
+            {
+              "id": "b",
+              "text": "The relative luminance of the lighter and darker colors"
+            },
+            { "id": "c", "text": "The file size of two images" },
+            { "id": "d", "text": "The font weights of two headings" }
+          ],
+          "correctChoiceId": "b",
+          "explanation": "Contrast is computed from relative luminance, not hue.",
+          "evidence": "The ratio compares the relative luminance of the lighter color with the darker color",
+          "sourceRef": { "chunkOrdinal": 0 }
+        },
+        {
+          "id": "q4",
+          "prompt": "How should an error state be shown?",
+          "choices": [
+            { "id": "a", "text": "With a red border only" },
+            { "id": "b", "text": "By hiding the field" },
+            { "id": "c", "text": "With a sound effect only" },
+            { "id": "d", "text": "With text or an icon in addition to color" }
+          ],
+          "correctChoiceId": "d",
+          "explanation": "Color alone is not enough, so errors also need text or an icon.",
+          "evidence": "Color must never be the only way to convey information, so error states also need text or an icon",
+          "sourceRef": { "chunkOrdinal": 0 }
+        },
+        {
+          "id": "q5",
+          "prompt": "What does the contrast checker tool report?",
+          "choices": [
+            { "id": "a", "text": "The page load time" },
+            { "id": "b", "text": "The number of headings" },
+            { "id": "c", "text": "The contrast ratio for a pair of colors" },
+            { "id": "d", "text": "Missing alt text" }
+          ],
+          "correctChoiceId": "c",
+          "explanation": "The README describes a tool that computes the ratio for two colors.",
+          "evidence": "This tool reports the ratio for any pair of colors",
+          "sourceRef": { "chunkOrdinal": 0 }
+        }
+      ]
+    }
+  },
+  "learners": [
+    {
+      "id": "frontend-engineer",
+      "priorKnowledge": "I write semantic HTML with headings and landmarks.\nKeyboard navigation and focus outlines are second nature.",
+      "known": ["semantic-html", "keyboard-navigation"]
+    },
+    {
+      "id": "brand-designer",
+      "priorKnowledge": "I pick color palettes and check the color contrast ratio of text.",
+      "known": ["color-contrast"]
+    },
+    {
+      "id": "data-engineer",
+      "priorKnowledge": "I build ETL pipelines with Spark and Airflow.",
+      "known": []
+    }
+  ]
+}

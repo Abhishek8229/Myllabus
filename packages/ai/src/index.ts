@@ -69,6 +69,7 @@ export async function tutorReply(
   return reply;
 }
 import { fixturePlan, fixtureQuiz } from "./fixtures.ts";
+export { fixturePlan, fixtureQuiz } from "./fixtures.ts";
 import { prompt as intakePrompt } from "./prompts/intake-normalize.v1.ts";
 import { prompt as planPrompt } from "./prompts/course-plan.v1.ts";
 import { prompt as rankPrompt } from "./prompts/source-rank.v1.ts";

@@ -1,0 +1,324 @@
+{
+  "id": "machine-learning-foundations",
+  "domain": "Machine learning",
+  "topic": "Machine learning foundations",
+  "level": "BEGINNER",
+  "plan": {
+    "title": "Machine learning foundations",
+    "summary": "Learn how models learn from labelled data, how they are trained with gradient descent and how to keep them from overfitting.",
+    "modules": [
+      {
+        "title": "Learning from data",
+        "query": "supervised learning basics train test split linear regression",
+        "lessons": [
+          {
+            "key": "supervised-learning",
+            "title": "Supervised learning",
+            "objectives": [
+              "Describe labelled examples and targets",
+              "Distinguish regression from classification"
+            ]
+          },
+          {
+            "key": "train-test-split",
+            "title": "Training and test sets",
+            "objectives": [
+              "Explain why models are evaluated on held-out data",
+              "Split a dataset into training and test sets"
+            ]
+          },
+          {
+            "key": "linear-regression",
+            "title": "Linear regression",
+            "objectives": [
+              "Fit a line by minimizing squared error",
+              "Interpret slope and intercept"
+            ]
+          }
+        ]
+      },
+      {
+        "title": "Training and evaluating models",
+        "query": "gradient descent overfitting regularization",
+        "lessons": [
+          {
+            "key": "gradient-descent",
+            "title": "Gradient descent",
+            "objectives": [
+              "Update parameters against the gradient",
+              "Choose a learning rate"
+            ]
+          },
+          {
+            "key": "overfitting",
+            "title": "Overfitting and underfitting",
+            "objectives": [
+              "Recognize a gap between training and test error",
+              "Relate model complexity to overfitting"
+            ]
+          },
+          {
+            "key": "regularization",
+            "title": "Regularization",
+            "objectives": [
+              "Add an L2 penalty to the loss",
+              "Explain how regularization reduces overfitting"
+            ]
+          }
+        ]
+      }
+    ],
+    "edges": [
+      {
+        "from": "supervised-learning",
+        "to": "train-test-split",
+        "confidence": 0.95
+      },
+      { "from": "overfitting", "to": "regularization", "confidence": 0.95 },
+      {
+        "from": "supervised-learning",
+        "to": "linear-regression",
+        "confidence": 0.9
+      },
+      { "from": "train-test-split", "to": "overfitting", "confidence": 0.9 },
+      {
+        "from": "linear-regression",
+        "to": "gradient-descent",
+        "confidence": 0.85
+      },
+      {
+        "from": "linear-regression",
+        "to": "regularization",
+        "confidence": 0.6
+      },
+      { "from": "gradient-descent", "to": "overfitting", "confidence": 0.5 },
+      {
+        "from": "regularization",
+        "to": "supervised-learning",
+        "confidence": 0.2
+      }
+    ]
+  },
+  "summaries": {
+    "supervised-learning": "Supervised learning maps input features to known targets, for regression or classification.",
+    "train-test-split": "A held-out test set gives an honest estimate of performance on new data.",
+    "linear-regression": "Linear regression fits the line with the smallest sum of squared errors.",
+    "gradient-descent": "Gradient descent lowers the loss step by step, scaled by a learning rate.",
+    "overfitting": "A gap between training and test error is the clearest sign of overfitting.",
+    "regularization": "A penalty on large weights keeps the model simpler and less likely to overfit."
+  },
+  "prerequisites": [
+    ["supervised-learning", "train-test-split"],
+    ["supervised-learning", "linear-regression"],
+    ["linear-regression", "gradient-descent"],
+    ["train-test-split", "overfitting"],
+    ["overfitting", "regularization"],
+    ["linear-regression", "regularization"]
+  ],
+  "candidates": [
+    {
+      "id": "ml-supervised-article",
+      "module": 0,
+      "type": "WEB_ARTICLE",
+      "url": "https://ml-guide.example/supervised-learning",
+      "title": "What is supervised learning?",
+      "author": "ML Guide Editors",
+      "license": null,
+      "completeness": "FULL_TEXT",
+      "minutes": 6,
+      "text": "Supervised learning trains a model on labelled examples, where each example pairs input features with a known target. When the target is a number, such as a house price, the task is called regression. When the target is a category, such as spam or not spam, the task is called classification. The model learns a mapping from features to targets that it can apply to new inputs."
+    },
+    {
+      "id": "ml-split-video",
+      "module": 0,
+      "type": "YOUTUBE_VIDEO",
+      "url": "https://www.youtube.com/watch?v=mlSplitTs01",
+      "externalId": "mlSplitTs01",
+      "title": "Why we split data into training and test sets",
+      "author": "Data Science Basics",
+      "license": null,
+      "completeness": "FULL_TEXT",
+      "minutes": 9,
+      "text": "A model can memorize its training data, so its score on that data is too optimistic. We hold back a test set that the model never sees during training. A common choice is to keep eighty percent of the rows for training and twenty percent for testing. Shuffle the rows before splitting so both sets reflect the same distribution. The test score estimates how the model will perform on new data."
+    },
+    {
+      "id": "ml-linreg-readme",
+      "module": 0,
+      "type": "GITHUB_README",
+      "url": "https://github.com/myllabus-evals/linear-regression-notebook",
+      "externalId": "myllabus-evals/linear-regression-notebook",
+      "title": "Linear regression notebook",
+      "author": "myllabus-evals",
+      "license": "MIT",
+      "completeness": "FULL_TEXT",
+      "minutes": 8,
+      "text": "Linear regression fits a straight line that predicts a target from one or more features. The fitted line minimizes the sum of squared errors between predictions and observed values. The slope tells you how much the prediction changes when a feature increases by one unit. The intercept is the prediction when every feature is zero. Plotting residuals helps you check whether a straight line is a reasonable fit."
+    },
+    {
+      "id": "ml-gd-video",
+      "module": 1,
+      "type": "YOUTUBE_VIDEO",
+      "url": "https://www.youtube.com/watch?v=mlGradDsc02",
+      "externalId": "mlGradDsc02",
+      "title": "Gradient descent, step by step",
+      "author": "Data Science Basics",
+      "license": null,
+      "completeness": "FULL_TEXT",
+      "minutes": 11,
+      "text": "Gradient descent improves model parameters by repeatedly stepping in the direction that lowers the loss. The gradient points uphill, so each update subtracts the gradient multiplied by a learning rate. A learning rate that is too large makes the loss bounce around or diverge. A learning rate that is too small makes training very slow. Training stops when the loss no longer decreases meaningfully."
+    },
+    {
+      "id": "ml-overfit-article",
+      "module": 1,
+      "type": "WEB_ARTICLE",
+      "url": "https://ml-guide.example/overfitting",
+      "title": "Overfitting and underfitting",
+      "author": "ML Guide Editors",
+      "license": null,
+      "completeness": "FULL_TEXT",
+      "minutes": 7,
+      "text": "An overfit model performs well on training data but poorly on test data because it has learned noise. An underfit model performs poorly on both because it is too simple to capture the pattern. A growing gap between training error and test error is the clearest sign of overfitting. More complex models, such as deep trees or high degree polynomials, overfit more easily. Collecting more training data usually reduces overfitting."
+    },
+    {
+      "id": "ml-reg-readme",
+      "module": 1,
+      "type": "GITHUB_README",
+      "url": "https://github.com/myllabus-evals/regularization-demos",
+      "externalId": "myllabus-evals/regularization-demos",
+      "title": "Regularization demos",
+      "author": "myllabus-evals",
+      "license": "Apache-2.0",
+      "completeness": "FULL_TEXT",
+      "minutes": 8,
+      "text": "Regularization adds a penalty to the loss function that discourages large model weights. L2 regularization, also called ridge, adds the sum of squared weights multiplied by a strength parameter. L1 regularization, also called lasso, adds the sum of absolute weights and can set some weights to exactly zero. A stronger penalty makes the model simpler and less likely to overfit. The strength is usually chosen with a validation set."
+    },
+    {
+      "id": "ml-hype-video",
+      "module": 1,
+      "type": "YOUTUBE_VIDEO",
+      "url": "https://www.youtube.com/watch?v=mlHypeNow03",
+      "externalId": "mlHypeNow03",
+      "title": "AI will change everything",
+      "author": "Tech Hype Daily",
+      "license": null,
+      "completeness": "METADATA_ONLY",
+      "minutes": 4,
+      "text": "A short opinion video about the future of AI."
+    }
+  ],
+  "selection": {
+    "supervised-learning": "ml-supervised-article",
+    "train-test-split": "ml-split-video",
+    "linear-regression": "ml-linreg-readme",
+    "gradient-descent": "ml-gd-video",
+    "overfitting": "ml-overfit-article",
+    "regularization": "ml-reg-readme"
+  },
+  "recordedQuiz": {
+    "lesson": "regularization",
+    "quiz": {
+      "version": 1,
+      "questions": [
+        {
+          "id": "q1",
+          "prompt": "What does regularization add to the loss function?",
+          "choices": [
+            {
+              "id": "a",
+              "text": "A penalty that discourages large model weights"
+            },
+            { "id": "b", "text": "Extra training examples" },
+            { "id": "c", "text": "A higher learning rate" },
+            { "id": "d", "text": "More layers in the network" }
+          ],
+          "correctChoiceId": "a",
+          "explanation": "The penalty grows with the weights, so the optimizer prefers smaller ones.",
+          "evidence": "Regularization adds a penalty to the loss function that discourages large model weights",
+          "sourceRef": { "chunkOrdinal": 0 }
+        },
+        {
+          "id": "q2",
+          "prompt": "What does L2 regularization add to the loss?",
+          "choices": [
+            { "id": "a", "text": "The number of features" },
+            { "id": "b", "text": "The sum of absolute weights" },
+            {
+              "id": "c",
+              "text": "The sum of squared weights times a strength parameter"
+            },
+            { "id": "d", "text": "A random noise term" }
+          ],
+          "correctChoiceId": "c",
+          "explanation": "Ridge regularization penalizes squared weights, scaled by its strength.",
+          "evidence": "L2 regularization, also called ridge, adds the sum of squared weights multiplied by a strength parameter",
+          "sourceRef": { "chunkOrdinal": 0 }
+        },
+        {
+          "id": "q3",
+          "prompt": "What can L1 regularization do to individual weights?",
+          "choices": [
+            { "id": "a", "text": "Set some weights to exactly zero" },
+            { "id": "b", "text": "Increase the learning rate" },
+            { "id": "c", "text": "Remove the test set" },
+            { "id": "d", "text": "Double the training data" }
+          ],
+          "correctChoiceId": "a",
+          "explanation": "The absolute-value penalty can drive some weights all the way to zero.",
+          "evidence": "L1 regularization, also called lasso, adds the sum of absolute weights and can set some weights to exactly zero",
+          "sourceRef": { "chunkOrdinal": 0 }
+        },
+        {
+          "id": "q4",
+          "prompt": "How does a stronger penalty affect the model?",
+          "choices": [
+            { "id": "a", "text": "It makes the model slower to load" },
+            {
+              "id": "b",
+              "text": "It makes the model simpler and less likely to overfit"
+            },
+            { "id": "c", "text": "It removes the need for test data" },
+            {
+              "id": "d",
+              "text": "It always increases accuracy on training data"
+            }
+          ],
+          "correctChoiceId": "b",
+          "explanation": "A larger penalty shrinks weights more, which simplifies the model.",
+          "evidence": "A stronger penalty makes the model simpler and less likely to overfit",
+          "sourceRef": { "chunkOrdinal": 0 }
+        },
+        {
+          "id": "q5",
+          "prompt": "How is the regularization strength usually chosen?",
+          "choices": [
+            { "id": "a", "text": "By the size of the hard drive" },
+            { "id": "b", "text": "With a validation set" },
+            { "id": "c", "text": "By picking the largest possible value" },
+            { "id": "d", "text": "From the number of output classes" }
+          ],
+          "correctChoiceId": "b",
+          "explanation": "Candidate strengths are compared on data held out from training.",
+          "evidence": "The strength is usually chosen with a validation set",
+          "sourceRef": { "chunkOrdinal": 0 }
+        }
+      ]
+    }
+  },
+  "learners": [
+    {
+      "id": "stats-student",
+      "priorKnowledge": "I already understand supervised learning with labelled examples.\nI can fit a linear regression line by minimizing squared error.",
+      "known": ["supervised-learning", "linear-regression"]
+    },
+    {
+      "id": "kaggle-competitor",
+      "priorKnowledge": "Gradient descent, overfitting and regularization",
+      "known": ["gradient-descent", "overfitting", "regularization"]
+    },
+    {
+      "id": "curious-beginner",
+      "priorKnowledge": "I have never studied statistics or programming.",
+      "known": []
+    }
+  ]
+}

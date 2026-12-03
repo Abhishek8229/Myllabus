@@ -1,0 +1,326 @@
+{
+  "id": "postgresql-performance",
+  "domain": "Databases",
+  "topic": "PostgreSQL query performance",
+  "level": "INTERMEDIATE",
+  "steerDirection": "for backend engineers",
+  "plan": {
+    "title": "PostgreSQL query performance",
+    "summary": "Read query plans, understand indexes and statistics, then tune joins, vacuum and locking.",
+    "modules": [
+      {
+        "title": "Reading query plans",
+        "query": "postgresql explain plan index statistics",
+        "lessons": [
+          {
+            "key": "explain-basics",
+            "title": "Reading EXPLAIN output",
+            "objectives": [
+              "Read the node tree printed by EXPLAIN",
+              "Compare estimated and actual row counts"
+            ]
+          },
+          {
+            "key": "btree-indexes",
+            "title": "B-tree index scans",
+            "objectives": [
+              "Describe how a B-tree index finds matching rows",
+              "Recognize when the planner prefers a sequential scan"
+            ]
+          },
+          {
+            "key": "table-statistics",
+            "title": "Planner statistics",
+            "objectives": [
+              "Explain how ANALYZE samples table data",
+              "Relate histogram buckets to row estimates"
+            ]
+          }
+        ]
+      },
+      {
+        "title": "Tuning joins and writes",
+        "query": "postgresql join strategies vacuum locks",
+        "lessons": [
+          {
+            "key": "join-strategies",
+            "title": "Join strategies",
+            "objectives": [
+              "Contrast nested loop, hash and merge joins",
+              "Predict which join a plan will use"
+            ]
+          },
+          {
+            "key": "vacuum-bloat",
+            "title": "Vacuum and table bloat",
+            "objectives": [
+              "Explain why updates leave dead tuples",
+              "Tune autovacuum for busy tables"
+            ]
+          },
+          {
+            "key": "lock-contention",
+            "title": "Lock contention",
+            "objectives": [
+              "Find blocking queries with pg_locks",
+              "Shorten transactions that hold row locks"
+            ]
+          }
+        ]
+      }
+    ],
+    "edges": [
+      { "from": "explain-basics", "to": "btree-indexes", "confidence": 0.95 },
+      { "from": "explain-basics", "to": "table-statistics", "confidence": 0.9 },
+      { "from": "btree-indexes", "to": "join-strategies", "confidence": 0.85 },
+      {
+        "from": "table-statistics",
+        "to": "join-strategies",
+        "confidence": 0.8
+      },
+      { "from": "explain-basics", "to": "join-strategies", "confidence": 0.7 },
+      { "from": "explain-basics", "to": "lock-contention", "confidence": 0.6 },
+      { "from": "vacuum-bloat", "to": "lock-contention", "confidence": 0.4 },
+      { "from": "join-strategies", "to": "explain-basics", "confidence": 0.3 }
+    ]
+  },
+  "summaries": {
+    "explain-basics": "EXPLAIN prints the chosen plan as a tree, and EXPLAIN ANALYZE adds actual times and rows.",
+    "btree-indexes": "An index scan walks a balanced tree of sorted keys and then visits the heap for each match.",
+    "table-statistics": "ANALYZE samples rows to build the statistics that the planner uses for row estimates.",
+    "join-strategies": "The planner chooses among nested loop, hash and merge joins by estimated cost.",
+    "vacuum-bloat": "Updates leave dead row versions that vacuum later removes to reclaim space.",
+    "lock-contention": "Row locks last until commit, so long transactions make other sessions wait."
+  },
+  "prerequisites": [
+    ["explain-basics", "btree-indexes"],
+    ["explain-basics", "table-statistics"],
+    ["btree-indexes", "join-strategies"],
+    ["table-statistics", "join-strategies"],
+    ["explain-basics", "lock-contention"]
+  ],
+  "candidates": [
+    {
+      "id": "pg-explain-docs",
+      "module": 0,
+      "type": "WEB_ARTICLE",
+      "url": "https://docs.postgres.example/performance/explain",
+      "title": "Using EXPLAIN",
+      "author": "PostgreSQL Docs Team",
+      "license": null,
+      "completeness": "FULL_TEXT",
+      "minutes": 9,
+      "text": "EXPLAIN prints the plan that the planner chose for a statement. Each node in the tree shows an estimated startup cost, total cost and row count. EXPLAIN ANALYZE runs the statement and adds the actual time and actual rows for every node. A large gap between estimated and actual rows usually points to stale statistics. Reading the tree from the innermost node outward shows how rows flow to the top."
+    },
+    {
+      "id": "pg-btree-video",
+      "module": 0,
+      "type": "YOUTUBE_VIDEO",
+      "url": "https://www.youtube.com/watch?v=pgBtreeIx01",
+      "externalId": "pgBtreeIx01",
+      "title": "How B-tree index scans work",
+      "author": "Database Fundamentals",
+      "license": null,
+      "completeness": "FULL_TEXT",
+      "minutes": 12,
+      "text": "A B-tree index keeps keys in sorted order across balanced pages. An index scan walks from the root page down to the leaf that holds the first matching key. The scan then follows leaf pages to the right until keys stop matching. For each match the executor visits the heap to fetch the row. When a query matches a large share of the table, the planner prefers a sequential scan because random heap visits become too expensive."
+    },
+    {
+      "id": "pg-statistics-readme",
+      "module": 0,
+      "type": "GITHUB_README",
+      "url": "https://github.com/myllabus-evals/planner-statistics",
+      "externalId": "myllabus-evals/planner-statistics",
+      "title": "Planner statistics workbook",
+      "author": "myllabus-evals",
+      "license": "MIT",
+      "completeness": "FULL_TEXT",
+      "minutes": 7,
+      "text": "ANALYZE reads a random sample of table rows and stores summary statistics in pg_statistic. The most common values list records frequent values with their frequencies. A histogram divides the remaining values into buckets that hold equal numbers of rows. The planner multiplies bucket fractions by the table row count to estimate how many rows a filter returns. Raising the statistics target collects a larger sample for skewed columns."
+    },
+    {
+      "id": "pg-replication-forum",
+      "module": 0,
+      "type": "WEB_ARTICLE",
+      "url": "https://forum.example.net/t/streaming-replication-setup",
+      "title": "Setting up streaming replication",
+      "author": null,
+      "license": null,
+      "completeness": "FULL_TEXT",
+      "minutes": 6,
+      "text": "Streaming replication sends write ahead log records from a primary server to one or more standby servers. A replication slot keeps the primary from removing log segments that a standby still needs. Standbys can serve read-only queries while they replay changes."
+    },
+    {
+      "id": "pg-joins-docs",
+      "module": 1,
+      "type": "WEB_ARTICLE",
+      "url": "https://docs.postgres.example/performance/joins",
+      "title": "Join strategies in the planner",
+      "author": "PostgreSQL Docs Team",
+      "license": null,
+      "completeness": "FULL_TEXT",
+      "minutes": 10,
+      "text": "A nested loop join scans the inner relation once for every outer row, which is fast when the outer side is small and the inner side has an index. A hash join builds an in-memory hash table from the smaller input and probes it with each row of the larger input. A merge join reads two inputs that are already sorted on the join key and advances through both in step. The planner estimates the cost of each strategy from row counts and chooses the cheapest one. Bad row estimates often lead to a nested loop over far more rows than expected."
+    },
+    {
+      "id": "pg-vacuum-video",
+      "module": 1,
+      "type": "YOUTUBE_VIDEO",
+      "url": "https://www.youtube.com/watch?v=pgVacuumB02",
+      "externalId": "pgVacuumB02",
+      "title": "Vacuum and bloat explained",
+      "author": "Database Fundamentals",
+      "license": null,
+      "completeness": "FULL_TEXT",
+      "minutes": 14,
+      "text": "An update in PostgreSQL writes a new row version and marks the old version as dead. Dead tuples stay in the table until vacuum removes them and records the free space. Autovacuum starts when the number of dead tuples passes a threshold based on the table size. Busy tables may need a lower scale factor so vacuum runs before bloat grows. Long transactions hold back vacuum because older snapshots might still need the dead rows."
+    },
+    {
+      "id": "pg-locks-readme",
+      "module": 1,
+      "type": "GITHUB_README",
+      "url": "https://github.com/myllabus-evals/lock-contention-lab",
+      "externalId": "myllabus-evals/lock-contention-lab",
+      "title": "Lock contention lab",
+      "author": "myllabus-evals",
+      "license": "Apache-2.0",
+      "completeness": "FULL_TEXT",
+      "minutes": 8,
+      "text": "Every row that a transaction updates stays locked until that transaction commits or rolls back. A second transaction that updates the same row waits for the first one to finish. The pg_locks view lists granted and waiting locks for each process. Joining pg_locks with pg_stat_activity shows which query blocks another. Keeping transactions short and touching rows in a consistent order reduces waiting and deadlocks."
+    },
+    {
+      "id": "pg-orm-video",
+      "module": 1,
+      "type": "YOUTUBE_VIDEO",
+      "url": "https://www.youtube.com/watch?v=pgOrmTips03",
+      "externalId": "pgOrmTips03",
+      "title": "Ten ORM tips for faster apps",
+      "author": "Code Shorts",
+      "license": null,
+      "completeness": "METADATA_ONLY",
+      "minutes": 5,
+      "text": "Quick tips for using an ORM in a web application."
+    }
+  ],
+  "selection": {
+    "explain-basics": "pg-explain-docs",
+    "table-statistics": "pg-statistics-readme",
+    "join-strategies": "pg-joins-docs",
+    "vacuum-bloat": "pg-vacuum-video",
+    "lock-contention": "pg-locks-readme"
+  },
+  "recordedQuiz": {
+    "lesson": "join-strategies",
+    "quiz": {
+      "version": 1,
+      "questions": [
+        {
+          "id": "q1",
+          "prompt": "When is a nested loop join a good choice?",
+          "choices": [
+            {
+              "id": "a",
+              "text": "When the outer side is small and the inner side has an index"
+            },
+            { "id": "b", "text": "When both relations are already sorted" },
+            {
+              "id": "c",
+              "text": "When the planner has no statistics for either table"
+            },
+            {
+              "id": "d",
+              "text": "When memory is too limited for any other strategy"
+            }
+          ],
+          "correctChoiceId": "a",
+          "explanation": "Scanning the inner side once per outer row is cheap only for a small outer side with an indexed inner side.",
+          "evidence": "A nested loop join scans the inner relation once for every outer row, which is fast when the outer side is small and the inner side has an index",
+          "sourceRef": { "chunkOrdinal": 0 }
+        },
+        {
+          "id": "q2",
+          "prompt": "What does a hash join build from the smaller input?",
+          "choices": [
+            { "id": "a", "text": "A sorted copy of both relations" },
+            {
+              "id": "b",
+              "text": "An in-memory hash table that each larger input row probes"
+            },
+            { "id": "c", "text": "A temporary B-tree on the join column" },
+            { "id": "d", "text": "A list of dead tuples to vacuum" }
+          ],
+          "correctChoiceId": "b",
+          "explanation": "The smaller input becomes an in-memory hash table and every row of the larger input probes it.",
+          "evidence": "A hash join builds an in-memory hash table from the smaller input and probes it with each row of the larger input",
+          "sourceRef": { "chunkOrdinal": 0 }
+        },
+        {
+          "id": "q3",
+          "prompt": "What does a merge join need from its inputs?",
+          "choices": [
+            { "id": "a", "text": "An index on the outer relation" },
+            { "id": "b", "text": "A hash table that fits in memory" },
+            { "id": "c", "text": "Two inputs already sorted on the join key" },
+            { "id": "d", "text": "Fresh statistics from the last vacuum" }
+          ],
+          "correctChoiceId": "c",
+          "explanation": "A merge join advances through both inputs in step, which only works when they are sorted on the join key.",
+          "evidence": "A merge join reads two inputs that are already sorted on the join key and advances through both in step",
+          "sourceRef": { "chunkOrdinal": 0 }
+        },
+        {
+          "id": "q4",
+          "prompt": "How does the planner choose a join strategy?",
+          "choices": [
+            {
+              "id": "a",
+              "text": "It always prefers hash joins for large tables"
+            },
+            {
+              "id": "b",
+              "text": "It follows the order of tables in the FROM clause"
+            },
+            {
+              "id": "c",
+              "text": "It asks the client application which method to use"
+            },
+            {
+              "id": "d",
+              "text": "It estimates the cost of each strategy from row counts and chooses the cheapest"
+            }
+          ],
+          "correctChoiceId": "d",
+          "explanation": "Each strategy gets a cost estimate based on row counts, and the cheapest one wins.",
+          "evidence": "The planner estimates the cost of each strategy from row counts and chooses the cheapest one",
+          "sourceRef": { "chunkOrdinal": 0 }
+        },
+        {
+          "id": "q5",
+          "prompt": "What often causes a nested loop over far more rows than expected?",
+          "choices": [
+            { "id": "a", "text": "Bad row estimates" },
+            { "id": "b", "text": "A missing primary key" },
+            { "id": "c", "text": "Too many autovacuum workers" },
+            { "id": "d", "text": "A merge on unsorted data" }
+          ],
+          "correctChoiceId": "a",
+          "explanation": "When the planner underestimates rows it may pick a nested loop that then runs far too many times.",
+          "evidence": "Bad row estimates often lead to a nested loop over far more rows than expected",
+          "sourceRef": { "chunkOrdinal": 0 }
+        }
+      ]
+    }
+  },
+  "learners": [
+    {
+      "id": "sql-analyst",
+      "priorKnowledge": "I read EXPLAIN output every day.\nI know how B-tree index scans find matching rows.",
+      "known": ["explain-basics", "btree-indexes"]
+    },
+    {
+      "id": "spreadsheet-user",
+      "priorKnowledge": "I build budgets in spreadsheets and sometimes write simple SELECT queries.",
+      "known": []
+    }
+  ]
+}

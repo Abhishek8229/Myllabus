@@ -4,11 +4,7 @@ import {
   randomBytes,
   sign,
 } from "node:crypto";
-import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
-import { resolve } from "node:path";
-import { PostgreSqlContainer } from "@testcontainers/postgresql";
-import { GenericContainer, Wait } from "testcontainers";
 import { beforeAll, afterAll, it, expect, vi } from "vitest";
 import { z } from "zod";
 import { getAuth } from "@myllabus/core/auth";
@@ -107,31 +103,10 @@ async function session(id: string) {
     encodeURIComponent(s.token + "." + mac)
   );
 }
-let pg: Awaited<ReturnType<PostgreSqlContainer["start"]>> | undefined;
-let redis: Awaited<ReturnType<GenericContainer["start"]>> | undefined;
-
+// test/integration.setup.ts provides a migrated database and Redis for this file.
 beforeAll(async () => {
-  [pg, redis] = await Promise.all([
-    new PostgreSqlContainer("pgvector/pgvector:pg17").start(),
-    new GenericContainer("valkey/valkey:8")
-      .withCommand(["valkey-server", "--maxmemory-policy", "noeviction"])
-      .withExposedPorts(6379)
-      .withWaitStrategy(Wait.forLogMessage(/Ready to accept connections/))
-      .start(),
-  ]);
-  vi.stubEnv("DATABASE_URL", pg.getConnectionUri());
-  vi.stubEnv(
-    "REDIS_URL",
-    "redis://" + redis.getHost() + ":" + redis.getMappedPort(6379).toString(),
-  );
   vi.stubEnv("GENERATION_MODE", "fixture");
   vi.stubEnv("FIRECRAWL_API_KEYS", "fixture-a,fixture-b");
-  const root = resolve(import.meta.dirname, "../../..");
-  execFileSync(
-    process.execPath,
-    [resolve(root, "node_modules/prisma/build/index.js"), "migrate", "deploy"],
-    { cwd: root, env: { DATABASE_URL: pg.getConnectionUri() } },
-  );
   vi.stubEnv("BETTER_AUTH_SECRET", randomBytes(32).toString("hex"));
   vi.stubEnv("BETTER_AUTH_URL", "http://localhost:3000");
   vi.stubEnv("CLIENT_IP_HEADER", "x-forwarded-for");
@@ -210,7 +185,6 @@ afterAll(async () => {
     await closeDatabase();
     closeRedis();
   } finally {
-    await Promise.all([pg?.stop(), redis?.stop()]);
     vi.unstubAllEnvs();
   }
 });

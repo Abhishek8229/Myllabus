@@ -1,0 +1,375 @@
+// Stage 3 failure modes: transient provider errors and timeouts retry with backoff, provider 429s
+// wait without spending an attempt, permanent 4xx failures drop one source without failing the
+// course, and a course with no verifiable sources fails openly and refunds the learner's quota.
+import { setTimeout as delay } from "node:timers/promises";
+import { HttpResponse } from "msw";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import { z } from "zod";
+import { closeDatabase, getDatabase } from "@myllabus/db";
+import { digest, request as providerTransport } from "@myllabus/ingest";
+import { closeRedis, getRedis, queueFor, queueNames } from "@myllabus/queue";
+import type { QueueName } from "@myllabus/queue";
+import { GET as poll } from "../../web/src/app/api/requests/[id]/route.ts";
+import { GET as events } from "../../web/src/app/api/requests/[id]/events/route.ts";
+import { POST as generate } from "../../web/src/app/api/courses/generate/route.ts";
+import { startGenerationWorkers } from "../src/processors/workers.ts";
+import {
+  call,
+  configureAuth,
+  configureFixtureGeneration,
+  eventReader,
+  providerStub,
+  read,
+  resetProviderWindows,
+  route,
+  settledJob,
+  signIn,
+  submitIntake,
+} from "./support/harness.ts";
+
+const stub = providerStub();
+let stopWorkers: (() => Promise<void>) | undefined;
+const cookies = new Map<string, string>();
+
+beforeAll(async () => {
+  configureFixtureGeneration();
+  configureAuth();
+  stub.server.listen({ onUnhandledRequest: "error" });
+  for (const id of ["alpha", "beta", "gamma"])
+    cookies.set(id, await signIn(id));
+  stopWorkers = await startGenerationWorkers(vi.fn(), providerTransport);
+});
+
+afterAll(async () => {
+  try {
+    await stopWorkers?.();
+    await closeDatabase();
+    closeRedis();
+    stub.server.close();
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
+// Provider rolling windows have dedicated tests; reset them so scenarios do not wait on each other.
+beforeEach(resetProviderWindows);
+
+function cookie(id: string) {
+  const value = cookies.get(id);
+  if (!value) throw new Error("Unknown learner " + id);
+  return value;
+}
+
+async function childJob(queue: QueueName, generationId: string, url: string) {
+  const job = await queueFor(queue).getJob(
+    generationId + "-fetch-" + digest(url),
+  );
+  if (!job) throw new Error("Missing child job for " + url);
+  return job;
+}
+
+async function courseShape(courseId: string | null) {
+  const db = getDatabase();
+  const course = await db.course.findUniqueOrThrow({
+    where: { id: courseId ?? "" },
+    include: { lessons: true, skillTreeEdges: true },
+  });
+  const slug = new Map(course.lessons.map((l) => [l.id, l.slug]));
+  return {
+    lessons: course.lessons.map((l) => l.slug).sort(),
+    edges: course.skillTreeEdges
+      .map(
+        (e) =>
+          String(slug.get(e.fromLessonId)) +
+          ">" +
+          String(slug.get(e.toLessonId)),
+      )
+      .sort(),
+    sources: course.lessons.map((l) => l.sourceUrl),
+  };
+}
+
+describe("worker retry, timeout and failure paths", () => {
+  it("retries a 503 and a timed-out scrape, waits out a 429 without an attempt, and drops a permanently failing source", async () => {
+    const unavailable = stub.inject(
+      "github metadata 503",
+      (u) => u.pathname === "/repos/myllabus-fixtures/unit-1",
+      () => new HttpResponse(null, { status: 503 }),
+    );
+    const missing = stub.inject(
+      "github metadata 404",
+      (u) => u.pathname === "/repos/myllabus-fixtures/unit-4",
+      () => new HttpResponse(null, { status: 404 }),
+      10,
+    );
+    const throttled = stub.inject(
+      "videos.list 429",
+      (u) =>
+        u.pathname === "/youtube/v3/videos" &&
+        u.searchParams.get("id") === "fixture0000",
+      () =>
+        new HttpResponse(null, {
+          status: 429,
+          headers: { "Retry-After": "1" },
+        }),
+    );
+    // The adapter aborts each provider request after 10 seconds.
+    const slow = stub.inject(
+      "firecrawl scrape timeout",
+      (u, body) =>
+        u.pathname === "/v2/scrape" &&
+        body.includes('"https://docs.example.test/unit-2"'),
+      async () => {
+        await delay(12_000);
+        return HttpResponse.json({ success: false });
+      },
+    );
+    const { requestId } = await submitIntake(cookie("alpha"), {
+      topic: "Resilient storage",
+    });
+    const job = await settledJob(requestId).finally(() => {
+      stub.clear();
+    });
+    expect(job).toMatchObject({ status: "SUCCEEDED", errorCode: null });
+    expect(
+      [unavailable, missing, throttled, slow].map((f) => [f.name, f.hits]),
+    ).toEqual([
+      ["github metadata 503", 1],
+      ["github metadata 404", 1],
+      ["videos.list 429", 1],
+      ["firecrawl scrape timeout", 1],
+    ]);
+
+    const retried = await childJob(
+      queueNames.ingestGithub,
+      job.id,
+      "https://github.com/myllabus-fixtures/unit-1",
+    );
+    // attemptsMade includes the successful attempt; the stack trace records the failed one.
+    expect([retried.attemptsMade, (retried.stacktrace ?? []).length]).toEqual([
+      2, 1,
+    ]);
+    expect(await retried.isCompleted()).toBe(true);
+    const timedOut = await childJob(
+      queueNames.ingestWeb,
+      job.id,
+      "https://docs.example.test/unit-2",
+    );
+    expect([timedOut.attemptsMade, (timedOut.stacktrace ?? []).length]).toEqual(
+      [2, 1],
+    );
+    expect(await timedOut.isCompleted()).toBe(true);
+    const waited = await childJob(
+      queueNames.ingestYoutube,
+      job.id,
+      "https://www.youtube.com/watch?v=fixture0000",
+    );
+    // The rate-limited start went back to waiting without spending one of the 5 attempts.
+    expect(waited.attemptsStarted - waited.attemptsMade).toBe(1);
+    expect([waited.attemptsMade, (waited.stacktrace ?? []).length]).toEqual([
+      1, 0,
+    ]);
+    expect(await waited.isCompleted()).toBe(true);
+    const dropped = await childJob(
+      queueNames.ingestGithub,
+      job.id,
+      "https://github.com/myllabus-fixtures/unit-4",
+    );
+    expect(await dropped.isFailed()).toBe(true);
+    expect(dropped.failedReason).toBe("PERMANENT_FAILURE");
+    expect(dropped.attemptsMade).toBe(1);
+
+    // Losing one source costs one lesson (5 of 6 still meets the 70% coverage rule) and the
+    // remaining prerequisite chain stays connected.
+    const shape = await courseShape(job.courseId);
+    expect(shape.lessons).toEqual([
+      "lesson-0",
+      "lesson-1",
+      "lesson-2",
+      "lesson-3",
+      "lesson-4",
+    ]);
+    expect(shape.edges).toEqual([
+      "lesson-0>lesson-1",
+      "lesson-1>lesson-2",
+      "lesson-2>lesson-3",
+      "lesson-3>lesson-4",
+    ]);
+    expect(shape.sources).not.toContain(
+      "https://github.com/myllabus-fixtures/unit-4",
+    );
+    expect(
+      await getDatabase().courseRequest.findUniqueOrThrow({
+        where: { id: requestId },
+      }),
+    ).toMatchObject({ resolution: "GENERATED", courseId: job.courseId });
+  }, 90_000);
+
+  it("fetches a previously failed source again on the next generation instead of caching the failure", async () => {
+    // Distinct words, so the fixture embedder does not resolve it as a semantic cache hit.
+    const { requestId } = await submitIntake(cookie("beta"), {
+      topic: "Durable message queues",
+    });
+    const job = await settledJob(requestId);
+    expect(job.status).toBe("SUCCEEDED");
+    const shape = await courseShape(job.courseId);
+    expect(shape.lessons).toHaveLength(6);
+    expect(shape.sources).toContain(
+      "https://github.com/myllabus-fixtures/unit-4",
+    );
+    expect(shape.edges).toHaveLength(5);
+  }, 60_000);
+
+  it("fails a course with no verifiable sources openly, streams the failure and refunds the quota", async () => {
+    vi.stubEnv("LIMIT_COURSE_GENERATIONS_PER_DAY", "1");
+    const db = getDatabase();
+    const courses = await db.course.count();
+    stub.inject(
+      "all providers 404",
+      () => true,
+      () => new HttpResponse(null, { status: 404 }),
+      1000,
+    );
+    try {
+      const { requestId } = await submitIntake(cookie("gamma"), {
+        topic: "Unfindable subject",
+      });
+      expect(await getRedis().zcard("gen:user:gamma")).toBe(1);
+      const job = await settledJob(requestId);
+      expect(job).toMatchObject({
+        status: "FAILED",
+        errorCode: "NO_VERIFIED_SOURCES",
+      });
+      await vi.waitFor(async () => {
+        expect(
+          (
+            await db.courseRequest.findUniqueOrThrow({
+              where: { id: requestId },
+            })
+          ).resolution,
+        ).toBe("FAILED");
+      });
+      const status = await poll(
+        call("GET", "/api/requests/" + requestId, { cookie: cookie("gamma") }),
+        route(requestId),
+      );
+      expect(
+        await read(
+          status,
+          z.object({ status: z.string(), error: z.string().nullable() }),
+        ),
+      ).toMatchObject({ status: "FAILED", error: "NO_VERIFIED_SOURCES" });
+      const stream = await events(
+        call("GET", "/api/requests/" + requestId + "/events", {
+          cookie: cookie("gamma"),
+        }),
+        route(requestId),
+      );
+      const frames = eventReader(stream);
+      expect(await frames.next()).toMatchObject({
+        event: "failed",
+        data: { status: "FAILED", error: "NO_VERIFIED_SOURCES" },
+      });
+      expect(await frames.closed()).toBe(true);
+      expect(await db.course.count()).toBe(courses);
+      // The refund makes the single daily generation available again.
+      expect(await getRedis().zcard("gen:user:gamma")).toBe(0);
+      const retry = await generate(
+        call("POST", "/api/courses/generate", {
+          cookie: cookie("gamma"),
+          body: { topic: "Another unfindable subject" },
+        }),
+      );
+      expect(retry.status).toBe(202);
+      const again = await read(retry, z.object({ requestId: z.uuid() }));
+      expect((await settledJob(again.requestId)).status).toBe("FAILED");
+    } finally {
+      stub.clear();
+      vi.stubEnv("LIMIT_COURSE_GENERATIONS_PER_DAY", "3");
+    }
+  }, 60_000);
+
+  it("redelivers a committed generation whose queue message was lost before a worker took it", async () => {
+    await stopWorkers?.();
+    stopWorkers = undefined;
+    const { requestId } = await submitIntake(cookie("alpha"), {
+      topic: "Quantum error correction",
+    });
+    const row = await getDatabase().courseRequest.findUniqueOrThrow({
+      where: { id: requestId },
+      include: { generationJob: true },
+    });
+    const jobId = "course-generate-" + String(row.generationJobId);
+    const queue = queueFor(queueNames.courseGenerate);
+    expect(await queue.getJob(jobId)).toBeDefined();
+    // Simulates a Redis failover that dropped the message after the database commit.
+    await queue.remove(jobId);
+    expect(await queue.getJob(jobId)).toBeUndefined();
+    expect(row.generationJob).toMatchObject({
+      status: "QUEUED",
+      bullmqJobId: jobId,
+    });
+    stopWorkers = await startGenerationWorkers(vi.fn(), providerTransport);
+    expect(await settledJob(requestId)).toMatchObject({ status: "SUCCEEDED" });
+  }, 60_000);
+
+  it("resumes a generation flow after the worker shuts down in the middle of it", async () => {
+    const db = getDatabase();
+    // Hold one discovery request open so the shutdown lands while the flow is mid-discovery.
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const gate = stub.inject(
+      "held repository search",
+      (u) =>
+        u.pathname === "/search/repositories" &&
+        u.searchParams.get("q") === "Volcanic soil chemistry module 2",
+      async () => {
+        await held;
+        return undefined;
+      },
+    );
+    const { requestId } = await submitIntake(cookie("beta"), {
+      topic: "Volcanic soil chemistry",
+    });
+    const { generationJobId } = await db.courseRequest.findUniqueOrThrow({
+      where: { id: requestId },
+    });
+    await vi.waitFor(
+      () => {
+        expect(gate.hits).toBe(1);
+      },
+      { timeout: 30_000, interval: 20 },
+    );
+    // SIGTERM path: worker.close() lets the active job finish and stops taking new ones.
+    const closing = stopWorkers?.();
+    stopWorkers = undefined;
+    release();
+    await closing;
+    const paused = await db.generationJob.findUniqueOrThrow({
+      where: { id: generationJobId ?? "" },
+    });
+    expect(paused).toMatchObject({ status: "RUNNING", stage: "DISCOVERING" });
+    stopWorkers = await startGenerationWorkers(vi.fn(), providerTransport);
+    const finished = await settledJob(requestId);
+    expect(finished.status).toBe("SUCCEEDED");
+    const course = await db.course.findUniqueOrThrow({
+      where: { id: finished.courseId ?? "" },
+      include: { lessons: true, skillTreeEdges: true },
+    });
+    expect(course.lessons).toHaveLength(6);
+    expect(course.skillTreeEdges).toHaveLength(5);
+    expect(
+      await db.course.count({ where: { cacheKey: course.cacheKey } }),
+    ).toBe(1);
+  }, 90_000);
+});

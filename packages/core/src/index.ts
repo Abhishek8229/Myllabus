@@ -13,6 +13,13 @@ export {
   topicText,
 } from "./intake/generate.ts";
 export { planEdges } from "./skill-tree/plan.ts";
+export {
+  splitPriorKnowledge,
+  matchPriorKnowledge,
+  cosineDistance,
+  maxPriorKnowledgeStatements,
+} from "./progress/prior-knowledge.ts";
+export type { PriorKnowledgeMatch } from "./progress/prior-knowledge.ts";
 export { BudgetExceeded } from "@myllabus/ai";
 export * from "./courses/access.ts";
 import { accessUseCase } from "./courses/access.ts";

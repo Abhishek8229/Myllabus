@@ -1,0 +1,262 @@
+{
+  "id": "music-theory",
+  "domain": "Music",
+  "topic": "Music theory fundamentals",
+  "level": "BEGINNER",
+  "plan": {
+    "title": "Music theory fundamentals",
+    "summary": "Read rhythm and pitch, then build scales, intervals, chords and simple progressions.",
+    "modules": [
+      {
+        "title": "Rhythm and pitch",
+        "query": "music theory rhythm note values major scale intervals",
+        "lessons": [
+          {
+            "key": "note-values",
+            "title": "Note values and time signatures",
+            "objectives": [
+              "Count whole, half and quarter notes",
+              "Read a time signature"
+            ]
+          },
+          {
+            "key": "major-scale",
+            "title": "The major scale",
+            "objectives": [
+              "Build a major scale from whole and half steps",
+              "Name the notes of C major"
+            ]
+          },
+          {
+            "key": "intervals",
+            "title": "Intervals",
+            "objectives": [
+              "Count the distance between two notes",
+              "Distinguish major and minor thirds"
+            ]
+          }
+        ]
+      },
+      {
+        "title": "Harmony",
+        "query": "triads chord progressions harmony basics",
+        "lessons": [
+          {
+            "key": "triads",
+            "title": "Triads",
+            "objectives": [
+              "Stack thirds to build a triad",
+              "Tell major and minor triads apart"
+            ]
+          },
+          {
+            "key": "chord-progressions",
+            "title": "Chord progressions",
+            "objectives": [
+              "Name chords with Roman numerals",
+              "Play a I IV V I progression"
+            ]
+          }
+        ]
+      }
+    ],
+    "edges": [
+      { "from": "major-scale", "to": "intervals", "confidence": 0.95 },
+      { "from": "intervals", "to": "triads", "confidence": 0.95 },
+      { "from": "triads", "to": "chord-progressions", "confidence": 0.9 },
+      { "from": "major-scale", "to": "chord-progressions", "confidence": 0.8 },
+      { "from": "note-values", "to": "chord-progressions", "confidence": 0.35 },
+      { "from": "chord-progressions", "to": "intervals", "confidence": 0.2 }
+    ]
+  },
+  "summaries": {
+    "note-values": "Note values set how long each note lasts, and the time signature groups beats into bars.",
+    "major-scale": "A major scale follows the pattern whole, whole, half, whole, whole, whole, half.",
+    "intervals": "An interval is the distance between two notes, counted in letter names and half steps.",
+    "triads": "A triad stacks two thirds on a root note.",
+    "chord-progressions": "Roman numerals name chords by scale degree, as in the I IV V I progression."
+  },
+  "prerequisites": [
+    ["major-scale", "intervals"],
+    ["intervals", "triads"],
+    ["triads", "chord-progressions"]
+  ],
+  "candidates": [
+    {
+      "id": "mt-rhythm-article",
+      "module": 0,
+      "type": "WEB_ARTICLE",
+      "url": "https://music-primer.example/rhythm/note-values",
+      "title": "Note values and time signatures",
+      "author": "Music Primer",
+      "license": "CC-BY-SA-4.0",
+      "completeness": "FULL_TEXT",
+      "minutes": 6,
+      "text": "A whole note lasts four beats in common time. A half note lasts two beats and a quarter note lasts one beat. The top number of a time signature tells you how many beats are in each bar. The bottom number tells you which note value receives one beat. In four four time there are four quarter note beats in every bar."
+    },
+    {
+      "id": "mt-scale-video",
+      "module": 0,
+      "type": "YOUTUBE_VIDEO",
+      "url": "https://www.youtube.com/watch?v=mtMajScl001",
+      "externalId": "mtMajScl001",
+      "title": "How to build any major scale",
+      "author": "Theory in Practice",
+      "license": null,
+      "completeness": "FULL_TEXT",
+      "minutes": 9,
+      "text": "Every major scale follows the same pattern of steps: whole, whole, half, whole, whole, whole, half. A half step is the distance between two adjacent keys on a piano. A whole step is two half steps. Starting on C and following the pattern gives C, D, E, F, G, A, B and C again, with no sharps or flats. Starting on G requires an F sharp to keep the pattern."
+    },
+    {
+      "id": "mt-intervals-readme",
+      "module": 0,
+      "type": "GITHUB_README",
+      "url": "https://github.com/myllabus-evals/interval-trainer",
+      "externalId": "myllabus-evals/interval-trainer",
+      "title": "Interval ear trainer",
+      "author": "myllabus-evals",
+      "license": "GPL-3.0",
+      "completeness": "FULL_TEXT",
+      "minutes": 7,
+      "text": "An interval is the distance between two notes. Intervals are named by counting letter names, so C up to E is a third. A major third spans four half steps, while a minor third spans three half steps. A perfect fifth spans seven half steps and sounds stable. This trainer plays two notes and asks you to name the interval."
+    },
+    {
+      "id": "mt-triads-article",
+      "module": 1,
+      "type": "WEB_ARTICLE",
+      "url": "https://music-primer.example/harmony/triads",
+      "title": "Building triads",
+      "author": "Music Primer",
+      "license": "CC-BY-SA-4.0",
+      "completeness": "FULL_TEXT",
+      "minutes": 7,
+      "text": "A triad is a chord of three notes built by stacking two thirds on a root. A major triad has a major third on the bottom and a minor third on top. A minor triad has a minor third on the bottom and a major third on top. The C major triad contains C, E and G. Changing E to E flat turns it into a C minor triad."
+    },
+    {
+      "id": "mt-progressions-video",
+      "module": 1,
+      "type": "YOUTUBE_VIDEO",
+      "url": "https://www.youtube.com/watch?v=mtProgIIV02",
+      "externalId": "mtProgIIV02",
+      "title": "The I IV V progression",
+      "author": "Theory in Practice",
+      "license": null,
+      "completeness": "FULL_TEXT",
+      "minutes": 10,
+      "text": "Roman numerals name chords by the scale degree of their root. Upper case numerals mean major chords and lower case numerals mean minor chords. In C major the I chord is C, the IV chord is F and the V chord is G. The I IV V I progression moves away from home and returns to it. Countless folk, blues and pop songs use these three chords."
+    },
+    {
+      "id": "mt-gear-video",
+      "module": 1,
+      "type": "YOUTUBE_VIDEO",
+      "url": "https://www.youtube.com/watch?v=mtGearRev03",
+      "externalId": "mtGearRev03",
+      "title": "Best budget keyboards this year",
+      "author": "Gear Talk",
+      "license": null,
+      "completeness": "METADATA_ONLY",
+      "minutes": 15,
+      "text": "A review of budget digital pianos."
+    }
+  ],
+  "selection": {
+    "note-values": "mt-rhythm-article",
+    "major-scale": "mt-scale-video",
+    "intervals": "mt-intervals-readme",
+    "triads": "mt-triads-article",
+    "chord-progressions": "mt-progressions-video"
+  },
+  "recordedQuiz": {
+    "lesson": "triads",
+    "quiz": {
+      "version": 1,
+      "questions": [
+        {
+          "id": "q1",
+          "prompt": "How is a triad built?",
+          "choices": [
+            { "id": "a", "text": "By stacking two thirds on a root" },
+            { "id": "b", "text": "By playing every note of the scale" },
+            { "id": "c", "text": "By repeating one note in three octaves" },
+            { "id": "d", "text": "By adding a drum beat" }
+          ],
+          "correctChoiceId": "a",
+          "explanation": "Three notes come from a root plus two stacked thirds.",
+          "evidence": "A triad is a chord of three notes built by stacking two thirds on a root",
+          "sourceRef": { "chunkOrdinal": 0 }
+        },
+        {
+          "id": "q2",
+          "prompt": "Which third sits on the bottom of a major triad?",
+          "choices": [
+            { "id": "a", "text": "A perfect fifth" },
+            { "id": "b", "text": "A major third, with a minor third on top" },
+            { "id": "c", "text": "Two minor thirds" },
+            { "id": "d", "text": "A whole step" }
+          ],
+          "correctChoiceId": "b",
+          "explanation": "Major triads put the major third below the minor third.",
+          "evidence": "A major triad has a major third on the bottom and a minor third on top",
+          "sourceRef": { "chunkOrdinal": 0 }
+        },
+        {
+          "id": "q3",
+          "prompt": "How is a minor triad arranged?",
+          "choices": [
+            { "id": "a", "text": "It uses only black keys" },
+            { "id": "b", "text": "It has four notes" },
+            {
+              "id": "c",
+              "text": "A minor third on the bottom and a major third on top"
+            },
+            { "id": "d", "text": "It skips the root" }
+          ],
+          "correctChoiceId": "c",
+          "explanation": "Minor triads reverse the order of the two thirds.",
+          "evidence": "A minor triad has a minor third on the bottom and a major third on top",
+          "sourceRef": { "chunkOrdinal": 0 }
+        },
+        {
+          "id": "q4",
+          "prompt": "Which notes form the C major triad?",
+          "choices": [
+            { "id": "a", "text": "D, F and A" },
+            { "id": "b", "text": "C, D and E" },
+            { "id": "c", "text": "G, B and D" },
+            { "id": "d", "text": "C, E and G" }
+          ],
+          "correctChoiceId": "d",
+          "explanation": "C is the root, E the third and G the fifth.",
+          "evidence": "The C major triad contains C, E and G",
+          "sourceRef": { "chunkOrdinal": 0 }
+        },
+        {
+          "id": "q5",
+          "prompt": "What change turns C major into C minor?",
+          "choices": [
+            { "id": "a", "text": "Changing E to E flat" },
+            { "id": "b", "text": "Adding a B" },
+            { "id": "c", "text": "Raising G to G sharp" },
+            { "id": "d", "text": "Removing C" }
+          ],
+          "correctChoiceId": "a",
+          "explanation": "Lowering the third by a half step makes the triad minor.",
+          "evidence": "Changing E to E flat turns it into a C minor triad",
+          "sourceRef": { "chunkOrdinal": 0 }
+        }
+      ]
+    }
+  },
+  "learners": [
+    {
+      "id": "choir-singer",
+      "priorKnowledge": "I can read note values and time signatures.\nI sing the major scale every rehearsal.",
+      "known": ["note-values", "major-scale"]
+    },
+    {
+      "id": "software-tester",
+      "priorKnowledge": "I write automated browser tests in Python.",
+      "known": []
+    }
+  ]
+}

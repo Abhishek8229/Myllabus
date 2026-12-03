@@ -1,0 +1,255 @@
+{
+  "id": "cell-biology",
+  "domain": "Life sciences",
+  "topic": "Cell biology",
+  "level": "BEGINNER",
+  "plan": {
+    "title": "Cell biology",
+    "summary": "Explore how cells are organized, how they make energy and proteins, and how they divide.",
+    "modules": [
+      {
+        "title": "Cell structure",
+        "query": "cell membrane organelles eukaryotic cell structure",
+        "lessons": [
+          {
+            "key": "cell-membrane",
+            "title": "The cell membrane",
+            "objectives": [
+              "Describe the phospholipid bilayer",
+              "Explain selective permeability"
+            ]
+          },
+          {
+            "key": "organelles",
+            "title": "Organelles",
+            "objectives": [
+              "Name the main organelles of a eukaryotic cell",
+              "Match each organelle to its job"
+            ]
+          },
+          {
+            "key": "mitochondria",
+            "title": "Mitochondria and cellular respiration",
+            "objectives": [
+              "Explain how mitochondria produce ATP",
+              "Summarize the inputs and outputs of cellular respiration"
+            ]
+          }
+        ]
+      },
+      {
+        "title": "Genes and division",
+        "query": "dna transcription protein synthesis mitosis",
+        "lessons": [
+          {
+            "key": "protein-synthesis",
+            "title": "From DNA to protein",
+            "objectives": [
+              "Describe transcription and translation",
+              "Explain the role of ribosomes"
+            ]
+          },
+          {
+            "key": "mitosis",
+            "title": "Mitosis",
+            "objectives": [
+              "List the phases of mitosis",
+              "Explain why daughter cells are identical"
+            ]
+          }
+        ]
+      }
+    ],
+    "edges": [
+      { "from": "cell-membrane", "to": "organelles", "confidence": 0.9 },
+      { "from": "organelles", "to": "mitochondria", "confidence": 0.9 },
+      { "from": "organelles", "to": "protein-synthesis", "confidence": 0.85 },
+      { "from": "protein-synthesis", "to": "mitosis", "confidence": 0.6 },
+      { "from": "cell-membrane", "to": "mitochondria", "confidence": 0.55 },
+      { "from": "mitosis", "to": "cell-membrane", "confidence": 0.25 }
+    ]
+  },
+  "summaries": {
+    "cell-membrane": "The membrane is a phospholipid bilayer that lets some substances through and keeps others out.",
+    "organelles": "Each organelle has a job, from the nucleus storing DNA to ribosomes building proteins.",
+    "mitochondria": "Mitochondria turn glucose and oxygen into ATP during cellular respiration.",
+    "protein-synthesis": "Transcription copies a gene into messenger RNA, and ribosomes translate it into protein.",
+    "mitosis": "Mitosis divides one nucleus into two identical nuclei after the DNA is copied."
+  },
+  "prerequisites": [
+    ["cell-membrane", "organelles"],
+    ["organelles", "mitochondria"],
+    ["organelles", "protein-synthesis"],
+    ["protein-synthesis", "mitosis"]
+  ],
+  "candidates": [
+    {
+      "id": "cb-membrane-article",
+      "module": 0,
+      "type": "WEB_ARTICLE",
+      "url": "https://bio-open.example/cells/membrane",
+      "title": "The cell membrane",
+      "author": "Open Biology Project",
+      "license": "CC-BY-4.0",
+      "completeness": "FULL_TEXT",
+      "minutes": 6,
+      "text": "The cell membrane is a thin barrier that surrounds every cell. It is made of a phospholipid bilayer with water loving heads facing outward and water fearing tails facing inward. Proteins embedded in the bilayer act as channels and pumps. The membrane is selectively permeable, which means it lets some molecules pass while blocking others. Small nonpolar molecules such as oxygen cross easily, while ions need protein channels."
+    },
+    {
+      "id": "cb-organelles-video",
+      "module": 0,
+      "type": "YOUTUBE_VIDEO",
+      "url": "https://www.youtube.com/watch?v=cbOrgnTour1",
+      "externalId": "cbOrgnTour1",
+      "title": "A tour of the eukaryotic cell",
+      "author": "Life Science Lessons",
+      "license": null,
+      "completeness": "FULL_TEXT",
+      "minutes": 11,
+      "text": "The nucleus stores the cell's DNA and controls which genes are active. Ribosomes build proteins, either floating in the cytoplasm or attached to the rough endoplasmic reticulum. The Golgi apparatus packages proteins and ships them to where they are needed. Lysosomes break down waste with digestive enzymes. Plant cells also have chloroplasts and a rigid cell wall."
+    },
+    {
+      "id": "cb-mito-readme",
+      "module": 0,
+      "type": "GITHUB_README",
+      "url": "https://github.com/myllabus-evals/cellular-respiration-sim",
+      "externalId": "myllabus-evals/cellular-respiration-sim",
+      "title": "Cellular respiration simulator",
+      "author": "myllabus-evals",
+      "license": "MIT",
+      "completeness": "FULL_TEXT",
+      "minutes": 8,
+      "text": "Mitochondria are the organelles where cellular respiration produces most of a cell's ATP. Respiration uses glucose and oxygen and releases carbon dioxide and water. Glycolysis splits glucose in the cytoplasm before the remaining steps run inside the mitochondria. The electron transport chain on the inner membrane makes the largest share of ATP. This simulator lets you change oxygen levels and watch ATP output fall."
+    },
+    {
+      "id": "cb-protein-article",
+      "module": 1,
+      "type": "WEB_ARTICLE",
+      "url": "https://bio-open.example/genes/protein-synthesis",
+      "title": "From DNA to protein",
+      "author": "Open Biology Project",
+      "license": "CC-BY-4.0",
+      "completeness": "FULL_TEXT",
+      "minutes": 9,
+      "text": "Protein synthesis happens in two stages called transcription and translation. During transcription, RNA polymerase copies a gene from DNA into messenger RNA inside the nucleus. The messenger RNA leaves the nucleus and binds to a ribosome. During translation, the ribosome reads the RNA three bases at a time, and each codon specifies one amino acid. Transfer RNA molecules bring the matching amino acids, which join into a protein chain."
+    },
+    {
+      "id": "cb-mitosis-video",
+      "module": 1,
+      "type": "YOUTUBE_VIDEO",
+      "url": "https://www.youtube.com/watch?v=cbMitosis02",
+      "externalId": "cbMitosis02",
+      "title": "Mitosis explained",
+      "author": "Life Science Lessons",
+      "license": null,
+      "completeness": "FULL_TEXT",
+      "minutes": 10,
+      "text": "Before mitosis begins, the cell copies all of its DNA. In prophase the chromosomes condense and become visible. In metaphase the chromosomes line up along the middle of the cell. In anaphase the sister chromatids are pulled to opposite ends. In telophase two new nuclei form, each with an identical set of chromosomes."
+    }
+  ],
+  "selection": {
+    "cell-membrane": "cb-membrane-article",
+    "organelles": "cb-organelles-video",
+    "mitochondria": "cb-mito-readme",
+    "protein-synthesis": "cb-protein-article",
+    "mitosis": "cb-mitosis-video"
+  },
+  "recordedQuiz": {
+    "lesson": "protein-synthesis",
+    "quiz": {
+      "version": 1,
+      "questions": [
+        {
+          "id": "q1",
+          "prompt": "What are the two stages of protein synthesis?",
+          "choices": [
+            { "id": "a", "text": "Mitosis and meiosis" },
+            { "id": "b", "text": "Transcription and translation" },
+            { "id": "c", "text": "Glycolysis and fermentation" },
+            { "id": "d", "text": "Diffusion and osmosis" }
+          ],
+          "correctChoiceId": "b",
+          "explanation": "A gene is first transcribed into RNA and then translated into protein.",
+          "evidence": "Protein synthesis happens in two stages called transcription and translation",
+          "sourceRef": { "chunkOrdinal": 0 }
+        },
+        {
+          "id": "q2",
+          "prompt": "What does RNA polymerase do during transcription?",
+          "choices": [
+            { "id": "a", "text": "Breaks down glucose" },
+            { "id": "b", "text": "Pumps ions across the membrane" },
+            { "id": "c", "text": "Copies a gene from DNA into messenger RNA" },
+            { "id": "d", "text": "Joins amino acids at the ribosome" }
+          ],
+          "correctChoiceId": "c",
+          "explanation": "RNA polymerase builds messenger RNA from a DNA template in the nucleus.",
+          "evidence": "During transcription, RNA polymerase copies a gene from DNA into messenger RNA inside the nucleus",
+          "sourceRef": { "chunkOrdinal": 0 }
+        },
+        {
+          "id": "q3",
+          "prompt": "Where does messenger RNA go after leaving the nucleus?",
+          "choices": [
+            { "id": "a", "text": "It binds to a ribosome" },
+            { "id": "b", "text": "It enters a lysosome" },
+            { "id": "c", "text": "It joins the cell wall" },
+            { "id": "d", "text": "It is stored in the Golgi apparatus" }
+          ],
+          "correctChoiceId": "a",
+          "explanation": "Ribosomes are where messenger RNA is read.",
+          "evidence": "The messenger RNA leaves the nucleus and binds to a ribosome",
+          "sourceRef": { "chunkOrdinal": 0 }
+        },
+        {
+          "id": "q4",
+          "prompt": "How does the ribosome read messenger RNA?",
+          "choices": [
+            { "id": "a", "text": "One base at a time, backwards" },
+            { "id": "b", "text": "All at once" },
+            { "id": "c", "text": "Only at the start codon" },
+            {
+              "id": "d",
+              "text": "Three bases at a time, with each codon specifying one amino acid"
+            }
+          ],
+          "correctChoiceId": "d",
+          "explanation": "Each three-base codon maps to one amino acid.",
+          "evidence": "During translation, the ribosome reads the RNA three bases at a time, and each codon specifies one amino acid",
+          "sourceRef": { "chunkOrdinal": 0 }
+        },
+        {
+          "id": "q5",
+          "prompt": "What brings amino acids to the ribosome?",
+          "choices": [
+            { "id": "a", "text": "Messenger RNA" },
+            { "id": "b", "text": "Transfer RNA molecules" },
+            { "id": "c", "text": "Lysosome enzymes" },
+            { "id": "d", "text": "The cell membrane" }
+          ],
+          "correctChoiceId": "b",
+          "explanation": "Transfer RNA carries the amino acid that matches each codon.",
+          "evidence": "Transfer RNA molecules bring the matching amino acids, which join into a protein chain",
+          "sourceRef": { "chunkOrdinal": 0 }
+        }
+      ]
+    }
+  },
+  "learners": [
+    {
+      "id": "nursing-student",
+      "priorKnowledge": "I studied the cell membrane and organelles last semester.",
+      "known": ["cell-membrane", "organelles"]
+    },
+    {
+      "id": "lab-technician",
+      "priorKnowledge": "Mitosis; transcription and translation from DNA to protein",
+      "known": ["mitosis", "protein-synthesis"]
+    },
+    {
+      "id": "history-teacher",
+      "priorKnowledge": "I teach European history and know a lot about the Renaissance.",
+      "known": []
+    }
+  ]
+}

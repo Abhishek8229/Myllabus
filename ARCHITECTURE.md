@@ -2,10 +2,12 @@
 
 > "Free courses. Built around you."
 
-**Status:** Stage 5 connects the learner UI to the public course library, authenticated
-learning and request lists, progress, personal notes, and quiz grading. Practice-link discovery
-and production deployment below describe the target design. [`AGENTS.md`](AGENTS.md) lists the
-conventions that follow from it.
+**Status:** Stage 6 adds the verification suite on top of Stage 5's learner UI, public course
+library, authenticated learning and request lists, progress, personal notes and quiz grading:
+critical-path integration tests, the `evals/` quality harness and GitHub Actions CI
+([section 14.1](#141-verification-tests-evals-and-ci)). Practice-link discovery, prior-knowledge
+skips at enrollment and production deployment below describe the target design.
+[`AGENTS.md`](AGENTS.md) lists the conventions that follow from it.
 
 ## Contents
 
@@ -257,9 +259,9 @@ reserved maximum when a process dies before settlement.
 For a repeatable offline run, use `GENERATION_MODE=fixture` on both processes with a dedicated
 database and Valkey instance. This mode exercises a small PostgreSQL syllabus, regardless of
 topic, using deterministic model outputs and recorded-shape discovery responses. The API still
-requires a session. `pnpm test:int` provisions fresh PostgreSQL 17/pgvector and Valkey 8
-containers, applies the migrations, substitutes authenticated test sessions and exercises the
-HTTP handlers and workers with provider HTTP intercepted by MSW.
+requires a session. `pnpm test:int` gives each test file fresh PostgreSQL 17/pgvector and Valkey 8
+stores, applies the migrations, signs in test learners and exercises the HTTP handlers and
+workers with provider HTTP intercepted by MSW.
 
 ### 5.2 Generation pipeline
 
@@ -617,10 +619,11 @@ erDiagram
 
 - `prisma format` and `prisma validate` pass on Prisma 7.10.1.
 - `pnpm prisma migrate deploy` applies both migrations to PostgreSQL 17 with pgvector in local Compose.
-- Diffing the migration history against the schema shows only the two documented `x_` HNSW
-  indexes, which the CI check in `AGENTS.md` protects.
-- `pnpm test:int` applies both migrations to a fresh PostgreSQL 17 and pgvector container and runs
-  38 integration tests. They cover the CANONICAL/FORK shape, cache
+- Diffing the migration history against the schema shows only the SQL-owned `x_` objects (the two
+  HNSW indexes and `x_personal_lesson_notes`). CI fails on any other difference, and on a new
+  migration that drops an `x_` object.
+- `pnpm test:int` applies all migrations to a fresh PostgreSQL 17 and pgvector database per test
+  file. The database invariant file covers the CANONICAL/FORK shape, cache
   key uniqueness and reuse after archiving, rejected cross-course modules and edges, YouTube and https
   source checks, cycle rejection (single row and within one bulk statement), self-loops, an accepted
   diamond-shaped graph, the upvote and fork counters, progress requiring enrollment, the skip shape,
@@ -1443,9 +1446,59 @@ To enable **Continue with Google**, set `BETTER_AUTH_SECRET` to a generated secr
 32 characters and fill in the two `GOOGLE_OAUTH_*` values in `.env`. Register
 `http://localhost:3000/api/auth/callback/google` as the local authorized redirect URI.
 
-Run `pnpm test:int` against a running Docker engine. Testcontainers launches a separate
-PostgreSQL 17 instance with pgvector, applies the real Prisma migrations and tears the container
-down when the tests finish.
+Run `pnpm test:int` against a running Docker engine. Each test file gets its own PostgreSQL 17
+instance with pgvector and Valkey 8 instance from Testcontainers, with the real Prisma migrations
+applied, and they are removed when the file finishes.
+
+### 14.1 Verification: tests, evals and CI
+
+Three layers check different things, and none of them calls a paid API by default.
+
+| Layer | Command | What it proves |
+| --- | --- | --- |
+| Unit tests | `pnpm test` | Pure logic: graph repair, prior-knowledge matching, schemas, key pool, the eval scorers themselves |
+| Integration tests | `pnpm test:int` | The critical paths across `apps/web` and `apps/worker` on real PostgreSQL + pgvector and Valkey |
+| Quality evals | `pnpm evals` (`--live`) | Model-facing quality on multi-domain fixtures: prerequisite graphs, attribution, skip precision, quiz grounding |
+
+**Store isolation.** `test/integration.setup.ts` runs before every `*.int.test.ts` file. Without
+configuration it starts Testcontainers. With `TEST_DATABASE_URL` and `TEST_REDIS_URL` (the CI
+service containers) it creates a database named `myllabus_it_<random>` and leases a Redis logical
+database per file, applies the migrations, and drops both afterwards. BullMQ queue names are
+fixed, so separate logical databases are what let files run in parallel.
+
+**Critical-path integration tests** (`apps/worker/test/`) call the Route Handlers with real Better
+Auth session cookies and run the BullMQ workers in the same process. MSW serves the recorded
+provider fixtures, and `providerStub().inject` replaces chosen calls with faults.
+
+| File | Invariants |
+| --- | --- |
+| `generation-reveal.int.test.ts` | `min_reveal_at = created_at + THEATER_MIN_MS` set by the server; a ready course stays hidden from its requester's poll, SSE, library and dashboard until then; cache hits keep the floor and skip the quota; a floor under 15 s is refused; the same input regenerates a byte-identical course from empty caches; intake and polling return 400, 401, 403, 404, 415, 422 and 429 |
+| `generation-resilience.int.test.ts` | A 503 and a 10-second scrape timeout retry with backoff; a provider 429 waits without spending an attempt; a permanent 404 drops one source while the course still publishes with a connected graph; no verifiable sources fails openly over SSE and refunds the quota; a lost queue message is redelivered; a worker stopped mid-flow resumes it |
+| `fork-isolation.int.test.ts` | A fork deep-copies the curriculum, edges and vectors with new ids and no learner state; an injected failure in the middle of the copy leaves nothing behind; concurrent forks and forks of forks keep lineage; a private fork returns 404 (401 signed out, 403 for edits) on every course and lesson endpoint; canonical courses are read-only; concurrent edits resolve to one 200 and one 409 |
+| `learning-progress.int.test.ts` | Quizzes are served without keys and graded on the server (60 fails, 80 passes, best score never drops); malformed, unavailable and tampered quizzes are rejected without writes; completion counts once under concurrent writes; skips, course completion and per-learner privacy; streaks advance, hold and reset on the learner's local day |
+| `generation.int.test.ts`, `isolation.int.test.ts` | The Stage 3 to 5 regression suites: joined intakes, deduplication, the live adapter, auth hardening, limits, library and notes |
+
+**Evals** (`evals/`) score what the models produce. Fixtures in `evals/fixtures/` hold a recorded
+plan, provider candidates with fetched text, a recorded ranking and quiz, and labelled learners,
+for six domains. Offline mode replays them with the production fixture generators and the
+`fixture/hash-v1` embedder, so it is deterministic and needs no network, keys or database. Live
+mode sends the same inputs to the configured providers through the production gateway, so the
+budget and usage ledger apply.
+
+| Suite | Gates |
+| --- | --- |
+| `dag` | Repaired graphs are acyclic and transitively reduced; removing any lesson keeps the remaining orderings; malformed plans are repaired or rejected; recorded plans keep at least 90% of labelled orderings |
+| `attribution` | Every lesson link comes from that module's provider results, is public canonical https in the provider's shape, has attribution and is used once; generated text has no links; 14 seeded defects are all caught |
+| `prior-knowledge` | The production matcher skips with at least 90% precision and 60% recall, and never skips for a learner who knows nothing; a threshold sweep is printed for tuning |
+| `quiz-grounding` | Quizzes pass the production verifier; a reading oracle confirms each key is the choice its evidence supports; seeded defects, including a swapped key that the verifier alone accepts, are caught |
+
+**CI** (`.github/workflows/ci.yml`) runs on every push and pull request. The `checks` job runs
+schema validation, the `x_` migration guard, typecheck, lint, unit tests and offline evals. The
+`integration` job starts `pgvector/pgvector:pg17` and `valkey/valkey:8` service containers with
+health checks, confirms `noeviction`, applies the migrations, fails on schema drift other than the
+SQL-owned `x_` objects and runs the integration tests. `pnpm audit` reports advisories without
+blocking. A manual run with `live-evals` enabled runs the evals against the providers configured in
+the repository variables and secrets.
 
 ## 15. Known limitations and next steps
 
@@ -1460,6 +1513,8 @@ down when the tests finish.
 | Single region | Cross-region read replica and snapshot copies when usage justifies it |
 | Forks cannot propose changes back to their parent | A "suggest improvement" flow (diff and review) is a candidate feature; the lineage columns already support it |
 | The reader view stores article text | Attribution, `robots.txt`, the `BLOCKED` takedown path; a per-domain excerpt-only policy can be added |
+| Prior-knowledge skips are not yet applied at enrollment | `matchPriorKnowledge` in `packages/core` implements section 5.1 and the `prior-knowledge` eval scores it; wiring it into enrollment is the next step |
+| The offline evals use a lexical embedder | `fixture/hash-v1` has its own operating threshold (0.6), so offline skip metrics check the matcher, not a neural model; `pnpm evals --live` measures the configured model at `PRIOR_KNOWLEDGE_SKIP_MAX_DISTANCE` |
 
 ## 16. Design FAQ
 
