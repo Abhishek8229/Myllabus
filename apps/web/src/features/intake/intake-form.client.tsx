@@ -1,13 +1,16 @@
 "use client";
 
-import { ArrowRight, Check, Compass, GraduationCap, Hourglass, Lightbulb, Sparkles, Timer, TriangleExclamationPoint, Unplug } from "lucide-react";
+import { ArrowRight, Check, Compass, Hourglass, Library, Mountain, Sparkles, Target, Timer, TriangleExclamationPoint, Unplug, Zap } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useId, useState } from "react";
-import { Button } from "../../components/ui/button.tsx";
+import { useId, useState } from "react";
+import { Button, LinkButton } from "../../components/ui/button.tsx";
 import { CharCount, Label, Spinner, Textarea } from "../../components/ui/primitives.tsx";
-import { fetchLimits, generateCourse } from "../../lib/api.ts";
-import type { IntakeInput, Limits } from "../../lib/api.ts";
+import { generateCourse } from "../../lib/api.ts";
+import type { IntakeInput } from "../../lib/api.ts";
 import { cn } from "../../lib/cn.ts";
+import { courseTypeOptions, defaultCourseType, intakeInputFrom } from "../../lib/course-types.ts";
+import type { CourseTypeId } from "../../lib/course-types.ts";
 import { describeError } from "../../lib/errors.ts";
 import { Countdown, useApiFailure, useNow } from "../app/providers.client.tsx";
 import { StatusBanner } from "../app/states.tsx";
@@ -18,18 +21,26 @@ import { useDashboard } from "../learner/dashboard-state.client.tsx";
 
 type Failure = { status: number; error: string; retryAfter?: number | undefined } | null;
 
+const courseTypeIcons: Record<CourseTypeId, LucideIcon> = {
+  CRASH_COURSE: Zap,
+  ESSENTIALS: Target,
+  DEEP_MASTERY: Mountain,
+};
+
 /**
- * Adaptive intake. "Start from beginner" is ticked by default; unticking it reveals the
- * required "What have you learned so far?" field. Steer direction is optional in both modes.
- * Submits to POST /api/courses/generate and moves to the progress screen.
+ * Adaptive intake. The course type starts on Crash Course. "Start from beginner" is ticked by
+ * default; unticking it reveals the required "What have you learned so far?" field. Steer
+ * direction is optional in both modes. Submits to POST /api/courses/generate and moves to the
+ * progress screen.
  */
-export function IntakeForm({ initialTopic, dailyGenerations }: { initialTopic: string; dailyGenerations: number }) {
+export function IntakeForm({ initialTopic }: { initialTopic: string }) {
   const router = useRouter();
   const handle = useApiFailure();
   const now = useNow();
   const { refresh } = useDashboard();
   const [hits, setHits] = useLimitHits();
   const [topic, setTopic] = useState(initialTopic.slice(0, 200));
+  const [courseType, setCourseType] = useState<CourseTypeId>(defaultCourseType);
   const [beginner, setBeginner] = useState(true);
   const [steer, setSteer] = useState("");
   const [prior, setPrior] = useState("");
@@ -37,15 +48,8 @@ export function IntakeForm({ initialTopic, dailyGenerations }: { initialTopic: s
   const [touched, setTouched] = useState(false);
   const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState<Failure>(null);
-  const [limits, setLimits] = useState<Limits | null>(null);
   const typed = useTypedPlaceholder(!focused && topic === "");
-  const ids = { topic: useId(), steer: useId(), prior: useId(), beginner: useId() };
-
-  useEffect(() => {
-    void fetchLimits().then((r) => {
-      if (r.ok) setLimits(r.data);
-    });
-  }, []);
+  const ids = { topic: useId(), steer: useId(), prior: useId(), beginner: useId(), courseType: useId() };
 
   const topicError = touched && !topic.trim() ? "Add a topic to learn." : null;
   const priorError = touched && !beginner && !prior.trim() ? "Tell us what you already know, or tick “Start from beginner”." : null;
@@ -57,12 +61,7 @@ export function IntakeForm({ initialTopic, dailyGenerations }: { initialTopic: s
     setTouched(true);
     setFailure(null);
     if (!topic.trim() || (!beginner && !prior.trim())) return;
-    const input: IntakeInput = {
-      topic: topic.trim(),
-      startFromBeginner: beginner,
-      ...(beginner ? {} : { priorKnowledge: prior.trim() }),
-      ...(steer.trim() ? { steerDirection: steer.trim() } : {}),
-    };
+    const input: IntakeInput = intakeInputFrom({ topic, beginner, prior, steer, courseType });
     setPending(true);
     const result = await generateCourse(input);
     if (result.ok) {
@@ -82,8 +81,6 @@ export function IntakeForm({ initialTopic, dailyGenerations }: { initialTopic: s
     setFailure({ status: result.status, error: result.error, retryAfter: result.retryAfter });
   }
 
-  const level = beginner ? "Beginner" : prior.trim() ? "Placed from what you know" : "Intermediate or advanced";
-
   return (
     <form onSubmit={(e) => void submit(e)} noValidate className="grid gap-6 lg:grid-cols-[1fr_340px]">
       <div className="space-y-6">
@@ -91,7 +88,8 @@ export function IntakeForm({ initialTopic, dailyGenerations }: { initialTopic: s
           <Label htmlFor={ids.topic} className="font-display text-lg font-semibold">
             What do you want to learn?
           </Label>
-          <div className={cn("relative mt-4 rounded-[18px] bg-stone-50 ring-1 transition-shadow", topicError ? "ring-danger" : "ring-stone-200", focused && "bg-white ring-ember-400")}>
+          <CourseTypePicker name={ids.courseType} value={courseType} onChange={setCourseType} />
+          <div className={cn("relative mt-5 rounded-[18px] bg-stone-50 ring-1 transition-shadow", topicError ? "ring-danger" : "ring-stone-200", focused && "bg-white ring-ember-400")}>
             {!focused && !topic ? <OrbitFrame radius={18} className="[&_rect:first-child]:stroke-transparent" /> : null}
             <input
               id={ids.topic}
@@ -232,63 +230,78 @@ export function IntakeForm({ initialTopic, dailyGenerations }: { initialTopic: s
         </div>
       </div>
 
-      <aside className="space-y-4 lg:sticky lg:top-24 lg:self-start">
-        <div className="rounded-3xl bg-ink-950 p-6 text-white shadow-lift">
-          <p className="font-mono text-[10px] tracking-[0.18em] text-ember-200 uppercase">Your brief</p>
-          <dl className="mt-4 space-y-4 text-sm">
-            <div>
-              <dt className="text-stone-400">Topic</dt>
-              <dd className="mt-1 font-display text-[17px] font-semibold break-words">{topic.trim() || "Not chosen yet"}</dd>
-            </div>
-            <div>
-              <dt className="text-stone-400">Starting level</dt>
-              <dd className="mt-1 inline-flex items-center gap-1.5">
-                <GraduationCap className="size-4 text-ember-300" /> {level}
-              </dd>
-            </div>
-            <div>
-              <dt className="text-stone-400">Focus</dt>
-              <dd className="mt-1 line-clamp-3 text-stone-200">{steer.trim() || "General"}</dd>
-            </div>
-          </dl>
-        </div>
-        <QuotaMeter limits={limits} daily={dailyGenerations} blockedUntil={blocked ? blockedUntil : 0} />
-        <div className="rounded-3xl bg-white p-5 text-sm leading-6 text-stone-600 shadow-card">
-          <p className="flex items-center gap-2 font-medium text-stone-900">
-            <Lightbulb className="size-4 text-ember-600" /> Good to know
-          </p>
-          <p className="mt-2">If someone already built a matching course, you get it immediately and your limit stays untouched.</p>
-        </div>
+      <aside className="lg:sticky lg:top-24 lg:self-start">
+        <FreeLibraryCard />
       </aside>
     </form>
   );
 }
 
-function QuotaMeter({ limits, daily, blockedUntil }: { limits: Limits | null; daily: number; blockedUntil: number }) {
-  const total = limits?.gen.limit ?? daily;
-  const used = blockedUntil ? total : (limits?.gen.used ?? null);
+/** Three course types as a radio group: native inputs for keyboard and screen readers, cards for the eye. */
+function CourseTypePicker({ name, value, onChange }: { name: string; value: CourseTypeId; onChange: (value: CourseTypeId) => void }) {
   return (
-    <div className="rounded-3xl bg-white p-5 shadow-card">
-      <div className="flex items-center justify-between">
-        <p className="font-display text-sm font-semibold text-stone-900">New courses today</p>
-        {used !== null ? (
-          <span className="font-mono text-xs text-stone-500 tabular-nums">
-            {Math.max(0, total - used)} of {total} left
-          </span>
-        ) : (
-          <span className="font-mono text-xs text-stone-500">{total} a day</span>
-        )}
+    <fieldset className="mt-4">
+      <legend className="sr-only">Course type</legend>
+      <div className="grid gap-3 sm:grid-cols-3">
+        {courseTypeOptions.map((option) => {
+          const selected = option.id === value;
+          const Icon = courseTypeIcons[option.id];
+          return (
+            <label
+              key={option.id}
+              className={cn(
+                "relative flex cursor-pointer flex-col rounded-2xl p-4 ring-1 transition-[background-color,box-shadow] has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ember-500",
+                selected ? "bg-ember-50 ring-2 ring-ember-400" : "bg-white ring-stone-200 hover:bg-stone-50 hover:ring-stone-300",
+              )}
+            >
+              <input
+                type="radio"
+                name={name}
+                value={option.id}
+                checked={selected}
+                onChange={() => {
+                  onChange(option.id);
+                }}
+                className="sr-only"
+              />
+              <span className="flex items-center justify-between gap-2">
+                <span className={cn("grid size-9 place-items-center rounded-xl", selected ? "bg-ember-500 text-white" : "bg-stone-100 text-stone-600")}>
+                  <Icon className="size-[18px]" aria-hidden="true" />
+                </span>
+                <span
+                  aria-hidden="true"
+                  className={cn("grid size-5 place-items-center rounded-full ring-1 transition-colors", selected ? "bg-ember-500 text-white ring-ember-600" : "bg-white ring-stone-300")}
+                >
+                  {selected ? <Check className="size-3" /> : null}
+                </span>
+              </span>
+              <span className="mt-3 font-display text-[16px] font-semibold text-stone-900">{option.title}</span>
+              <span className={cn("mt-1.5 inline-flex w-fit rounded-full px-2 py-0.5 font-mono text-[11px] font-medium", selected ? "bg-ember-100 text-ember-800" : "bg-stone-100 text-stone-600")}>
+                {option.badge}
+              </span>
+              <span className="mt-2 text-[13px] leading-5 text-stone-600">{option.description}</span>
+            </label>
+          );
+        })}
       </div>
-      <div className="mt-3 flex gap-1.5" aria-hidden="true">
-        {Array.from({ length: Math.min(total, 12) }, (_, i) => (
-          <span key={i} className={cn("h-2 flex-1 rounded-full", used !== null && i < used ? "bg-stone-200" : "bg-ember-400")} />
-        ))}
-      </div>
-      {blockedUntil ? (
-        <Countdown until={blockedUntil} prefix="More in" className="mt-3 text-xs text-ember-700" />
-      ) : (
-        <p className="mt-3 text-xs leading-5 text-stone-500">Only brand-new courses count. Limits roll over every 24 hours.</p>
-      )}
+    </fieldset>
+  );
+}
+
+function FreeLibraryCard() {
+  return (
+    <div className="rounded-3xl bg-ink-950 p-6 text-white shadow-lift">
+      <span className="grid size-11 place-items-center rounded-2xl bg-ember-500/20 text-ember-300">
+        <Library className="size-5" aria-hidden="true" />
+      </span>
+      <p className="mt-4 font-mono text-[10px] tracking-[0.18em] text-ember-200 uppercase">Free course library</p>
+      <h2 className="mt-2 font-display text-xl font-semibold leading-snug">Your course may already exist</h2>
+      <p className="mt-3 text-sm leading-6 text-stone-300">
+        Myllabus already has an abundance of ready-made courses, created by the platform and by other learners. Every one is completely free and uses zero credits.
+      </p>
+      <LinkButton href="/explore" size="lg" className="mt-5 w-full">
+        Browse free courses <ArrowRight />
+      </LinkButton>
     </div>
   );
 }

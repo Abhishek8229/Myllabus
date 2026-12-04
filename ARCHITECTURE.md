@@ -158,9 +158,32 @@ managed Postgres is fine; building on its proprietary API layer is not.
 
 **Intake form** (enforced by `x_course_requests_intake_shape_chk`):
 
+- A **Course Type** selector sits between the heading and the topic box. **Crash Course** is
+  selected by default (and is the server default when `courseType` is omitted), then
+  **Essentials** and **Deep Mastery**.
 - "Start from Beginner" is checked by default and shows an optional **Steer Direction** box.
 - Unchecking it reveals **"What Have You Learned So Far?"**, which is then required. Steer
   Direction stays available.
+- The sidebar holds one card pointing to `/explore`: ready-made courses are free and use no
+  generation quota.
+
+**Course types.** Each type sets a whole-course study window (`studyWindows` in
+`packages/core/src/build/session.ts`): Crash Course 240 to 360 minutes, Essentials 600 to 720,
+Deep Mastery uncapped. No type caps the topic count; `COURSE_MAX_TOPICS` (40) applies to all.
+
+- Crash Course and Essentials put `studyBudget` (type and window) in the planning brief. The
+  planner then uses the `backward-design.v2` and `backward-module.v2` prompts, which ask for
+  lighter depth per topic (tighter objectives and activities, concise resources) instead of fewer
+  topics. After approval, `fitStudyTime` scales the planned `estimatedMinutes` down to fit
+  `maxMinutes` without dropping, merging or reordering topics. Lesson durations shown to learners
+  still come from the verified sources' own lengths.
+- A Deep Mastery brief has no `studyBudget`, so it uses the v1 prompts and plans, builds in
+  15-minute sessions and resumes after 24 hours exactly as before course types existed.
+- The type is part of the normalization input and the compatibility key, so a Crash Course, an
+  Essentials course and a Deep Mastery course on one subject never share a cache entry, an
+  in-flight job or a revision family. Deep Mastery omits the field from both, so it keeps the
+  pre-tier keys and still reaches canonical courses the same engine built earlier. Seeded
+  starter courses stay reachable from every type.
 
 **Normalization.** `INTAKE_NORMALIZE` (FAST model, 300 output tokens) turns free text into a
 canonical topic label, a level and a short steer phrase, and rejects topics that break the content
@@ -254,7 +277,8 @@ undo. No chat model is involved.
 
 **Calling the Stage 3 API.** With a Google session cookie, send a same-origin
 `POST /api/courses/generate` with `Content-Type: application/json` and a body such as
-`{"topic":"PostgreSQL","startFromBeginner":true}`. When `startFromBeginner` is false, supply
+`{"topic":"PostgreSQL","startFromBeginner":true,"courseType":"ESSENTIALS"}`. `courseType` is
+`CRASH_COURSE` (the default), `ESSENTIALS` or `DEEP_MASTERY`. When `startFromBeginner` is false, supply
 `priorKnowledge`. Both forms accept `steerDirection`. A 202 response contains `requestId`
 and `minRevealAt`. The session owner can poll `GET /api/requests/{id}` or subscribe to
 `GET /api/requests/{id}/events`. The server withholds the slug until the reveal timestamp.

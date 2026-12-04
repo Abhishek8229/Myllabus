@@ -1,7 +1,72 @@
 // Long-course build sessions (ARCHITECTURE.md section 5.2). The worker saves the full syllabus,
 // then builds topics in order while the session window is open. It checks the deadline only
 // before starting a topic, so a topic already in progress always finishes and the pause is clean.
-import type { Plan } from "@myllabus/ai";
+import type { CourseType, Plan, StudyBudget, Syllabus } from "@myllabus/ai";
+
+/**
+ * Whole-course study windows per course type, in minutes. Deep Mastery is uncapped and builds
+ * every topic across as many sessions as it needs. No course type caps the topic count; the
+ * COURSE_MAX_TOPICS ceiling applies to all of them.
+ */
+export const studyWindows = {
+  CRASH_COURSE: { minMinutes: 240, maxMinutes: 360 },
+  ESSENTIALS: { minMinutes: 600, maxMinutes: 720 },
+  DEEP_MASTERY: null,
+} as const satisfies Record<
+  CourseType,
+  { minMinutes: number; maxMinutes: number } | null
+>;
+
+/** The brief's study budget, or undefined for Deep Mastery. */
+export function studyBudgetFor(
+  courseType: CourseType,
+): StudyBudget | undefined {
+  switch (courseType) {
+    case "CRASH_COURSE":
+    case "ESSENTIALS":
+      return { courseType, ...studyWindows[courseType] };
+    case "DEEP_MASTERY":
+      return undefined;
+    default:
+      return assertNever(courseType);
+  }
+}
+function assertNever(value: never): never {
+  throw new Error("Unexpected course type: " + String(value));
+}
+
+/**
+ * Enforce the study budget on a frozen syllabus by scaling every topic's planned minutes down
+ * proportionally until the total fits `maxMinutes`. Topics, order, keys and edges never change:
+ * a shorter course type means lighter depth per topic, not fewer topics. A syllabus without a
+ * budget, or already inside it, comes back unchanged.
+ */
+export function fitStudyTime(syllabus: Syllabus): Syllabus {
+  const budget = syllabus.intent.studyBudget;
+  const total = syllabus.topics.reduce((sum, t) => sum + t.estimatedMinutes, 0);
+  if (!budget || total <= budget.maxMinutes) return syllabus;
+  const ratio = budget.maxMinutes / total;
+  const minutes = syllabus.topics.map((t) =>
+    Math.max(1, Math.floor(t.estimatedMinutes * ratio)),
+  );
+  // Every topic keeps at least one minute; trim the longest until the total fits.
+  for (
+    let over = minutes.reduce((a, b) => a + b, 0) - budget.maxMinutes;
+    over > 0;
+    over--
+  ) {
+    const longest = minutes.indexOf(Math.max(...minutes));
+    if ((minutes[longest] ?? 1) <= 1) break;
+    minutes[longest] = (minutes[longest] ?? 1) - 1;
+  }
+  return {
+    ...syllabus,
+    topics: syllabus.topics.map((t, i) => ({
+      ...t,
+      estimatedMinutes: minutes[i] ?? t.estimatedMinutes,
+    })),
+  };
+}
 
 /** Compatibility adapter for callers still generating the legacy plan. Co-teach dependencies
  * with their dependent performance. Published snapshots are read verbatim on resume. */

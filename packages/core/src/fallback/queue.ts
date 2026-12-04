@@ -307,6 +307,8 @@ function intakeOf(row: OwnRequest) {
       : {}),
     topic: row.topicRaw,
     startFromBeginner: row.startFromBeginner,
+    // A brief without a study budget was planned as Deep Mastery (or before course types existed).
+    courseType: brief?.studyBudget?.courseType ?? "DEEP_MASTERY",
     ...(row.priorKnowledge ? { priorKnowledge: row.priorKnowledge } : {}),
     ...(row.steerDirection ? { steerDirection: row.steerDirection } : {}),
   };

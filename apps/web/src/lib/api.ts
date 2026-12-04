@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { courseTypeIds } from "./course-types.ts";
 import type { ApiFailure } from "./errors.ts";
 
 export type ApiResult<T> = { ok: true; data: T; status: number } | ApiFailure;
@@ -60,6 +61,7 @@ export async function request<T>(
 export const intakeInput = z.object({
   topic: z.string().trim().min(1).max(200),
   startFromBeginner: z.boolean(),
+  courseType: z.enum(courseTypeIds),
   priorKnowledge: z.string().trim().min(1).max(2000).optional(),
   steerDirection: z.string().trim().min(1).max(500).optional(),
 });

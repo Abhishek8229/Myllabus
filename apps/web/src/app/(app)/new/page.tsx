@@ -1,4 +1,3 @@
-import { accessConfig } from "@myllabus/config";
 import type { Metadata } from "next";
 import { PageBody, PageHero } from "../../../features/app/shell.tsx";
 import { requireViewer } from "../../../features/auth/session.ts";
@@ -11,12 +10,6 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
   const raw = params["topic"];
   const topic = (Array.isArray(raw) ? raw[0] : raw) ?? "";
   const viewer = await requireViewer(topic ? `/new?topic=${encodeURIComponent(topic)}` : "/new");
-  let daily = 3;
-  try {
-    daily = accessConfig().LIMIT_COURSE_GENERATIONS_PER_DAY;
-  } catch {
-    // Use the documented default.
-  }
   return (
     <>
       <PageHero
@@ -25,7 +18,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
         description="Tell us the topic and where you're starting. We'll find real lessons for it and lay them out as a skill tree."
       />
       <PageBody>
-        <IntakeForm initialTopic={topic} dailyGenerations={daily} />
+        <IntakeForm initialTopic={topic} />
       </PageBody>
     </>
   );

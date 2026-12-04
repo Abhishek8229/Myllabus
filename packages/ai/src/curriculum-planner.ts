@@ -16,6 +16,25 @@ import {
   designPrompt,
   draftPrompt,
 } from "./prompts/course-plan.backward.v1.ts";
+import {
+  designPrompt as budgetedDesignPrompt,
+  draftPrompt as budgetedDraftPrompt,
+} from "./prompts/course-plan.backward.v2.ts";
+
+/**
+ * Prompt and ledger version for a planning pass. A brief without a study budget (Deep Mastery and
+ * every pre-tier brief) keeps the v1 prompts, so its planner input is unchanged.
+ */
+export function planningPrompt(pass: "design" | "module", brief: Brief) {
+  const budgeted = Boolean(brief.studyBudget);
+  if (pass === "design")
+    return budgeted
+      ? { system: budgetedDesignPrompt, version: "backward-design.v2" }
+      : { system: designPrompt, version: "backward-design.v1" };
+  return budgeted
+    ? { system: budgetedDraftPrompt, version: "backward-module.v2" }
+    : { system: draftPrompt, version: "backward-module.v1" };
+}
 
 function fixtureDesign(subject: string): Blueprint {
   const plan = fixturePlan(subject);
@@ -68,14 +87,15 @@ export function designCurriculum(
   ctx: Context,
   repair?: { previous: Blueprint; issues: CurriculumIssue[] },
 ) {
+  const { system, version } = planningPrompt("design", brief);
   return generate(
     "COURSE_PLAN",
     blueprintSchema,
-    designPrompt,
+    system,
     { brief, evidence: passages(evidence), repair },
     () => fixtureDesign(brief.subject),
     ctx,
-    "backward-design.v1",
+    version,
   );
 }
 export function draftModule(
@@ -87,10 +107,11 @@ export function draftModule(
   earlierTopics: Pick<Topic, "key" | "moduleId" | "teachesCapabilityIds">[],
   repair?: { issues: CurriculumIssue[]; topics: Topic[] },
 ) {
+  const { system, version } = planningPrompt("module", brief);
   return generate(
     "COURSE_PLAN",
     moduleDraftSchema,
-    draftPrompt,
+    system,
     {
       brief,
       design,
@@ -143,7 +164,7 @@ export function draftModule(
       };
     },
     ctx,
-    "backward-module.v1",
+    version,
   );
 }
 export const auditDimensions = [

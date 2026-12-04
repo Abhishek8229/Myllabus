@@ -1,6 +1,7 @@
 import type { Syllabus, Topic, CurriculumIssue } from "@myllabus/ai";
 import { syllabusSchema } from "@myllabus/ai";
 import { compileGraph } from "../skill-tree/plan.ts";
+import { fitStudyTime } from "./session.ts";
 const unique = <T>(items: T[]) => [...new Set(items)];
 const ranks = { foundation: 0, practice: 1, integration: 2, transfer: 3 };
 const union = (a: string[], b: string[]) => unique([...a, ...b]);
@@ -440,7 +441,8 @@ export async function approveCurriculum(
         ? original
         : auditCurriculum(fitScope(parsed));
     const issues = [...checked.issues, ...(await audit(checked.syllabus))];
-    if (!issues.length) return syllabusSchema.parse(checked.syllabus);
+    if (!issues.length)
+      return fitStudyTime(syllabusSchema.parse(checked.syllabus));
     if (round === 2) throw new CurriculumRejected(issues);
     draft = await repair(checked.syllabus, issues);
   }

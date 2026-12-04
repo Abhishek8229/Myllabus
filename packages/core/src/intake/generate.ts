@@ -3,7 +3,6 @@ import { z } from "zod";
 import { generationConfig } from "@myllabus/config";
 import {
   briefSchema,
-  contractVersion,
   normalizeIntake,
   normalizedSchema,
   vectorModelName,
@@ -17,40 +16,19 @@ import {
   getRedis,
 } from "@myllabus/queue";
 import { cachedEmbedding } from "../cache/embeddings.ts";
+import { studyBudgetFor } from "../build/session.ts";
 import {
   applyPriorKnowledgeSkips,
   priorKnowledgeVectors,
 } from "../progress/personalize.ts";
+import {
+  compatibilityKeyFor,
+  intakeSchema,
+  normalizationInput,
+} from "./brief.ts";
 export { cachedEmbedding } from "../cache/embeddings.ts";
+export { intakeSchema } from "./brief.ts";
 
-export const intakeSchema = z
-  .strictObject({
-    audience: briefSchema.shape.audience.optional(),
-    language: z
-      .string()
-      .trim()
-      .toLowerCase()
-      .pipe(briefSchema.shape.language)
-      .optional(),
-    jurisdiction: briefSchema.shape.jurisdiction.optional(),
-    requestedEdition: briefSchema.shape.requestedEdition.optional(),
-    scope: briefSchema.shape.scope.optional(),
-    intendedUse: briefSchema.shape.intendedUse.optional(),
-    asOf: briefSchema.shape.asOf
-      .refine(
-        (day) => day <= new Date().toISOString().slice(0, 10),
-        "The as-of date must be today or earlier",
-      )
-      .optional(),
-    entryCapabilityIds: briefSchema.shape.entryCapabilityIds.optional(),
-    topic: z.string().trim().min(1).max(200),
-    startFromBeginner: z.boolean().default(true),
-    priorKnowledge: z.string().trim().min(1).max(2000).optional(),
-    steerDirection: z.string().trim().min(1).max(500).optional(),
-  })
-  .refine((i) => i.startFromBeginner === !i.priorKnowledge, {
-    error: "Supply prior knowledge when starting above beginner.",
-  });
 const hash = (v: string) => createHash("sha256").update(v).digest("hex");
 /** sha256 of the normalized (topic, level, steer) tuple (ARCHITECTURE.md section 5.1). */
 export function courseCacheKey(
@@ -87,6 +65,7 @@ export async function submitCourse(
   if (!parsed.success) return { ok: false, error: "INVALID_INTAKE" } as const;
   const c = generationConfig();
   const data = parsed.data;
+  const normInput = normalizationInput(data);
   const norm = await cachedValue(
     "intake:v1:" +
       hash(
@@ -94,12 +73,12 @@ export async function submitCourse(
           c.GENERATION_MODE,
           c.LLM_PROVIDER,
           c.LLM_MODEL_FAST,
-          data,
+          normInput,
         ]),
       ),
     normalizedSchema,
     2592000,
-    () => normalizeIntake(data, { userId }),
+    () => normalizeIntake(normInput, { userId }),
   );
   if (!norm.allowed) return { ok: false, error: "UNSUPPORTED_TOPIC" } as const;
   const level = data.startFromBeginner
@@ -107,6 +86,7 @@ export async function submitCourse(
     : norm.level === "ADVANCED"
       ? "ADVANCED"
       : "INTERMEDIATE";
+  const studyBudget = studyBudgetFor(data.courseType);
   const brief = briefSchema.parse({
     subject: norm.topic,
     audience: data.audience ?? level,
@@ -124,21 +104,12 @@ export async function submitCourse(
     asOf: data.asOf ?? new Date().toISOString().slice(0, 10),
     maxTopics: c.COURSE_MAX_TOPICS,
     entryCapabilityIds: [...new Set(data.entryCapabilityIds)].sort(),
+    ...(studyBudget ? { studyBudget } : {}),
   });
-  const compatibilityKey = hash(
-    JSON.stringify([
-      contractVersion,
-      c.GENERATION_MODE,
-      brief.language,
-      brief.jurisdiction?.toLowerCase(),
-      brief.requestedEdition?.toLowerCase(),
-      brief.scope.toLowerCase(),
-      brief.audience.toLowerCase(),
-      brief.intendedUse.toLowerCase(),
-      data.asOf,
-      brief.entryCapabilityIds,
-      brief.maxTopics,
-    ]),
+  const compatibilityKey = compatibilityKeyFor(
+    c.GENERATION_MODE,
+    brief,
+    data.asOf,
   );
   const seedCompatible =
     !data.asOf &&

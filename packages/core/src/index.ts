@@ -18,7 +18,17 @@ export {
 } from "./intake/generate.ts";
 export type { SubmitOptions } from "./intake/generate.ts";
 export {
+  intakeSchema,
+  defaultCourseType,
+  normalizationInput,
+  compatibilityKeyFor,
+} from "./intake/brief.ts";
+export type { Intake } from "./intake/brief.ts";
+export {
   capPlan,
+  studyWindows,
+  studyBudgetFor,
+  fitStudyTime,
   sessionWindow,
   sessionExpired,
   resumeAvailableAt,

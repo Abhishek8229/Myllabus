@@ -67,15 +67,17 @@ export { fixturePlan, fixtureQuiz } from "./fixtures.ts";
 import { prompt as intakePrompt } from "./prompts/intake-normalize.v1.ts";
 import { prompt as planPrompt } from "./prompts/course-plan.v1.ts";
 import { prompt as rankPrompt } from "./prompts/source-rank.v4.ts";
-import type { Topic } from "./syllabus.ts";
+import type { Topic, CourseType } from "./syllabus.ts";
 export * from "./gateway.ts";
 export * from "./schemas.ts";
+/** `courseType` is present only for time-boxed course types (see `normalizationInput` in core). */
 export function normalizeIntake(
   data: {
     topic: string;
     startFromBeginner: boolean;
     steerDirection?: string | undefined;
     priorKnowledge?: string | undefined;
+    courseType?: CourseType | undefined;
   },
   ctx: Context,
 ) {

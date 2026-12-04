@@ -7,6 +7,28 @@ const id = z.string().regex(/^[a-z0-9-]{1,50}$/);
 const line = z.string().trim().min(1).max(300);
 const ids = z.array(id).max(80);
 const phrases = z.array(line).max(12);
+/** Course types offered on /new. Crash Course is the default. */
+export const courseTypes = [
+  "CRASH_COURSE",
+  "ESSENTIALS",
+  "DEEP_MASTERY",
+] as const;
+export const courseTypeSchema = z.enum(courseTypes);
+export type CourseType = z.infer<typeof courseTypeSchema>;
+/**
+ * The learner's whole study window for a time-boxed course type. Deep Mastery has no window, so
+ * its brief carries no study budget and plans exactly like the uncapped long-course engine.
+ */
+export const studyBudgetSchema = z
+  .strictObject({
+    courseType: courseTypeSchema.exclude(["DEEP_MASTERY"]),
+    minMinutes: z.int().min(1).max(10080),
+    maxMinutes: z.int().min(1).max(10080),
+  })
+  .refine((b) => b.minMinutes <= b.maxMinutes, {
+    error: "minMinutes must not exceed maxMinutes",
+  });
+export type StudyBudget = z.infer<typeof studyBudgetSchema>;
 export const briefSchema = z.strictObject({
   subject: line,
   audience: line,
@@ -21,6 +43,7 @@ export const briefSchema = z.strictObject({
   entryCapabilityIds: ids,
   asOf: z.iso.date(),
   maxTopics: z.int().min(1).max(40),
+  studyBudget: studyBudgetSchema.optional(),
 });
 export type Brief = z.infer<typeof briefSchema>;
 export const evidenceSchema = z.strictObject({
