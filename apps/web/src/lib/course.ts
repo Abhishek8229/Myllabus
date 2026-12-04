@@ -35,6 +35,11 @@ export function sourceKind(lesson: Pick<CourseLesson, "sourceType">): SourceKind
     case "GITHUB_README":
       return "readme";
     case "WEB_ARTICLE":
+    case "DEV_ARTICLE":
+    case "STACKEXCHANGE_ANSWER":
+    case "OPENALEX_ABSTRACT":
+    case "ARXIV_ABSTRACT":
+    case "WIKIPEDIA_ARTICLE":
       return "article";
     default: {
       const unreachable: never = lesson.sourceType;

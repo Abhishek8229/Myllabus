@@ -43,7 +43,16 @@ export function normalizeUrl(raw: string) {
 export const candidateSchema = z.object({
   url: z.string().max(4096),
   title: z.string().min(1).max(300),
-  type: z.enum(["WEB_ARTICLE", "YOUTUBE_VIDEO", "GITHUB_README"]),
+  type: z.enum([
+    "WEB_ARTICLE",
+    "YOUTUBE_VIDEO",
+    "GITHUB_README",
+    "DEV_ARTICLE",
+    "STACKEXCHANGE_ANSWER",
+    "OPENALEX_ABSTRACT",
+    "ARXIV_ABSTRACT",
+    "WIKIPEDIA_ARTICLE",
+  ]),
   externalId: z.string().max(160).optional(),
 });
 export type Candidate = z.infer<typeof candidateSchema>;
@@ -53,6 +62,11 @@ export const documentSchema = candidateSchema.extend({
     "FIRECRAWL",
     "JINA_READER",
     "GITHUB_REST",
+    "DEV_API",
+    "STACKEXCHANGE_API",
+    "OPENALEX_API",
+    "ARXIV_API",
+    "MEDIAWIKI_API",
   ]),
   text: z.string().trim().min(1).max(100000),
   author: z.string().max(200).nullable(),

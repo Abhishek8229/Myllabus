@@ -165,8 +165,10 @@ export function StudyRoom({ course, lessonId, tutorDaily, tutorBurst }: { course
             <SourceAttribution lesson={lesson} />
           </div>
           {metadataOnly ? (
-            <StatusBanner tone="info" icon={<FileText />} title="No transcript for this source">
-              We only have its title, description and chapters, so the quiz and tutor are limited for this lesson.
+            <StatusBanner tone="info" icon={<FileText />} title={lesson.sourceType === "YOUTUBE_VIDEO" ? "No transcript for this source" : "Research abstract"}>
+              {lesson.sourceType === "YOUTUBE_VIDEO"
+                ? "The quiz and tutor are limited to the available video information."
+                : "The tutor uses the abstract, and this lesson has no quiz."}
             </StatusBanner>
           ) : null}
         </section>

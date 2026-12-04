@@ -422,10 +422,10 @@ describe("worker retry, timeout and failure paths", () => {
       release = resolve;
     });
     const gate = stub.inject(
-      "held repository search",
+      "held Wikipedia search",
       (u) =>
-        u.pathname === "/search/repositories" &&
-        u.searchParams.get("q") === "Volcanic soil chemistry module 2",
+        u.hostname === "en.wikipedia.org" &&
+        u.searchParams.get("gsrsearch") === "Volcanic soil chemistry module 2",
       async () => {
         await held;
         return undefined;

@@ -14,8 +14,9 @@
     "@myllabus/tsconfig": "workspace:*"
   },
   "dependencies": {
-    "zod": "^4",
     "@myllabus/config": "workspace:*",
-    "ipaddr.js": "^2"
+    "htmlparser2": "^12.0.0",
+    "ipaddr.js": "^2",
+    "zod": "^4"
   }
 }

@@ -30,7 +30,22 @@ export async function searchWeb(
     try {
       const url = normalizeUrl(i.url);
       const host = new URL(url).hostname;
-      if (["youtube.com", "www.youtube.com", "youtu.be"].includes(host))
+      if (
+        [
+          "youtube.com",
+          "www.youtube.com",
+          "youtu.be",
+          "dev.to",
+          "openalex.org",
+          "arxiv.org",
+          "www.arxiv.org",
+          "stackoverflow.com",
+          "superuser.com",
+          "serverfault.com",
+          "askubuntu.com",
+        ].includes(host) ||
+        /\.(?:wikipedia\.org|stackexchange\.com)$/.test(host)
+      )
         return [];
       if (host === "github.com") {
         const name = new URL(url).pathname.split("/").slice(1, 3).join("/");

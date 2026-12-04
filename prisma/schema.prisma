@@ -78,6 +78,11 @@ enum SourceType {
   YOUTUBE_VIDEO
   WEB_ARTICLE
   GITHUB_README
+  DEV_ARTICLE
+  STACKEXCHANGE_ANSWER
+  OPENALEX_ABSTRACT
+  ARXIV_ABSTRACT
+  WIKIPEDIA_ARTICLE
 
   @@map("source_type")
 }
@@ -88,6 +93,11 @@ enum ContentFetcher {
   FIRECRAWL
   JINA_READER
   GITHUB_REST
+  DEV_API
+  STACKEXCHANGE_API
+  OPENALEX_API
+  ARXIV_API
+  MEDIAWIKI_API
 
   @@map("content_fetcher")
 }
@@ -101,8 +111,8 @@ enum UrlCacheStatus {
 }
 
 /// FULL_TEXT     = transcript or article body available; notes, quiz and tutor are grounded in it.
-/// METADATA_ONLY = e.g. a YouTube video without an extractable transcript; only title,
-///                 description and chapters are available, so AI features run in a reduced mode.
+/// METADATA_ONLY = an abstract or other partial content, such as a video without a transcript.
+///                 AI features run in a reduced mode.
 enum ContentCompleteness {
   FULL_TEXT
   METADATA_ONLY
@@ -114,6 +124,11 @@ enum SearchProvider {
   YOUTUBE_SEARCH
   GITHUB_SEARCH
   FIRECRAWL_SEARCH
+  DEV_SEARCH
+  STACKEXCHANGE_SEARCH
+  OPENALEX_SEARCH
+  ARXIV_SEARCH
+  WIKIPEDIA_SEARCH
 
   @@map("search_provider")
 }

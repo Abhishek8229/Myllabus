@@ -152,6 +152,16 @@ credential chain or `AWS_BEARER_TOKEN_BEDROCK`.
 Without a YouTube key, discovery skips videos. Without Firecrawl keys, web fetches fall back to
 Jina Reader at its free rate limit.
 
+### Check provider keys
+
+Run `pnpm check:keys` with the local stores running, migrations applied, and the Prisma client
+generated (`pnpm db:generate`). The command uses the credentials in `.env` when present and runs
+live probes even in fixture mode. It checks OpenAI-compatible chat, Gemini embeddings, YouTube,
+each Firecrawl key, GitHub, OpenAlex, Stack Exchange, DEV.to, arXiv, Wikipedia, and both stores.
+Model probes use the existing model prices, budget and usage ledger. The output shows provider
+status and available quota counts. Unset keys are skipped. Any failed probe or undocumented
+variable in `.env` produces a nonzero exit code.
+
 ### Limits and personalization
 
 Per-user and per-IP daily limits (`LIMIT_*`), the 15-second minimum progress screen

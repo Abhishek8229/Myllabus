@@ -49,6 +49,9 @@ export const fixtureTransport: typeof request = (input, init) => {
     title: row(n)[0],
   });
   function response(): unknown {
+    // Native-provider fixtures use the same lesson subjects as the planner.
+    const native = nativeResponse(u);
+    if (native !== undefined) return native;
     if (u.pathname.endsWith("/search") && u.hostname === "www.googleapis.com") {
       const n = group(q);
       return {
@@ -113,3 +116,131 @@ export const fixtureTransport: typeof request = (input, init) => {
   }
   return Promise.resolve(response());
 };
+
+function nativeResponse(url: URL): unknown {
+  const path = url.pathname;
+  if (url.hostname === "dev.to") {
+    const [title, text] = row(1);
+    const article = {
+      id: 101,
+      title,
+      url: "https://dev.to/fixture/join-order",
+    };
+    if (path.endsWith("/101"))
+      return {
+        ...article,
+        body_markdown: "---\ntags: sql\n---\n" + text + "\n{% embed fixture %}",
+        user: { name: "DEV fixture author", username: "fixture" },
+      };
+    return url.searchParams.get("tag") === "javascript" ? [article] : [];
+  }
+  if (url.hostname === "api.stackexchange.com") {
+    const site = url.searchParams.get("site");
+    const [title, text] = row(2);
+    const question = {
+      question_id: 202,
+      accepted_answer_id: 302,
+      title: title + " &amp; partitions",
+      link:
+        "https://" +
+        (site === "stackoverflow"
+          ? "stackoverflow.com"
+          : String(site) + ".stackexchange.com") +
+        "/questions/202/window-frames",
+    };
+    if (path.endsWith("/302"))
+      return {
+        items: [
+          {
+            answer_id: 302,
+            question_id: 202,
+            is_accepted: true,
+            owner: { display_name: "Fixture &amp; Answerer" },
+            content_license: "CC BY-SA 4.0",
+            body: "<p>" + text + "</p><script>discard this script</script>",
+          },
+        ],
+      };
+    if (path.endsWith("/202")) return { items: [question] };
+    return {
+      items:
+        ["dba", "stackoverflow"].includes(site ?? "") &&
+        url.searchParams.get("q")?.includes("source coverage module 1")
+          ? [question]
+          : [],
+    };
+  }
+  if (url.hostname === "api.openalex.org") {
+    const [title, text] = row(4);
+    const work = { title, id: "https://openalex.org/W1004" };
+    if (path.endsWith("/W1004"))
+      return {
+        ...work,
+        is_retracted: false,
+        abstract_inverted_index: text
+          .split(" ")
+          .reduce<Record<string, number[]>>((index, word, i) => {
+            (index[word] ??= []).push(i);
+            return index;
+          }, {}),
+        authorships: [{ author: { display_name: "OpenAlex fixture author" } }],
+        primary_location: { license: "cc-by" },
+      };
+    return {
+      results:
+        url.searchParams.get("search") === "JavaScript source coverage module 2"
+          ? [work]
+          : [],
+    };
+  }
+  if (url.hostname === "export.arxiv.org") {
+    const [title, text] = row(5);
+    const query = url.searchParams.get("search_query") ?? "";
+    const hasEntry =
+      url.searchParams.has("id_list") ||
+      (query.includes("JavaScript") && query.endsWith('all:"2"'));
+    const entry = hasEntry
+      ? "<entry><id>http://arxiv.org/abs/2601.01234v1</id><title>" +
+        title +
+        "</title><summary>\n" +
+        text +
+        "\n</summary><author><name>arXiv fixture author</name></author></entry>"
+      : "";
+    return (
+      '<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom">' +
+      entry +
+      "</feed>"
+    );
+  }
+  if (url.hostname === "en.wikipedia.org") {
+    const query = url.searchParams.get("gsrsearch") ?? "";
+    const pageId = url.searchParams.get("pageids");
+    const index = pageId
+      ? Number(pageId) - 400
+      : query === "JavaScript source coverage module 2"
+        ? 3
+        : /^(Quantum error correction|Volcanic soil chemistry|Cryptographic certificates|Physics source coverage|Renaissance source coverage) module [12]$/.test(
+              query,
+            )
+          ? query.endsWith("2")
+            ? 4
+            : 1
+          : -1;
+    if (index < 0) return { query: { pages: [] } };
+    const [title, extract] = row(index);
+    return {
+      query: {
+        pages: [
+          {
+            pageid: 400 + index,
+            title,
+            fullurl:
+              "https://en.wikipedia.org/wiki/" + title.replace(/ /g, "_"),
+            ...(pageId ? { extract } : { index: 1 }),
+          },
+        ],
+      },
+    };
+  }
+  return undefined;
+}

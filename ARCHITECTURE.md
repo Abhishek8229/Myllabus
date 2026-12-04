@@ -278,12 +278,15 @@ workers with provider HTTP intercepted by MSW.
 ### 5.2 Generation pipeline
 
 The pipeline is a BullMQ flow with one parent job and its children. The ingestion adapters use
-bounded native HTTP for each Firecrawl, GitHub, YouTube and Jina operation so that retries and
+bounded native HTTP for each provider operation so that retries and
 credit reservations are visible to the worker. GitHub results discovered by Firecrawl are
 verified through repository metadata and the raw README endpoint. If raw content delivery fails,
 the adapter can scrape the README file URL returned by GitHub through the same Firecrawl/Jina pool.
-Each full-text lesson gets a grounded summary and a quiz with a checked evidence quote per answer. Videos without a transcript retain verified
-metadata. Lesson and chunk embeddings are prepared before the publication transaction.
+The reference adapters verify DEV articles, accepted Stack Exchange answers, OpenAlex works,
+arXiv records and Wikipedia pages directly with their APIs. Each full-text lesson gets a
+grounded summary and a quiz with a checked evidence quote per answer. Abstracts and videos
+without a transcript retain verified partial content. Lesson and chunk embeddings are prepared
+before the publication transaction.
 
 ```mermaid
 flowchart TD
@@ -292,10 +295,12 @@ flowchart TD
   C --> D1[source-discover<br/>YouTube search.list per module]
   C --> D2[source-discover<br/>GitHub repo search]
   C --> D3[source-discover<br/>Firecrawl search: articles, docs, GitHub]
+  C --> D4[source-discover<br/>DEV, Stack Exchange, OpenAlex, arXiv, Wikipedia]
   D1 --> E1[ingest-youtube<br/>videos.list verify + transcript]
   D2 --> E3[ingest-github<br/>README + license]
   D3 --> E2[ingest-web<br/>FirecrawlPool, Jina fallback]
-  E1 & E2 & E3 --> F[Content hash and pgvector dedup]
+  D4 --> E4[ingest-reference<br/>Native provider API text and attribution]
+  E1 & E2 & E3 & E4 --> F[Content hash and pgvector dedup]
   F --> G[RANKING: SOURCE_RANK per module<br/>model returns candidateId per lesson]
   G --> H{coverage check}
   H -->|at least 70% of lessons and at least 5| J[lesson-enrich: grounded summaries and quizzes]
@@ -314,17 +319,26 @@ flowchart TD
   edges. The database trigger enforces acyclicity again during assembly.
 - **Discovery watches the YouTube quota.** One `search.list` per module (100 units each, at most 8
   per course), with results cached in `search_cache`. Each lesson gets at most 8 candidates.
+- **Discovery follows the subject.** GitHub and DEV (using a relevant Forem tag) are enabled for
+  recognized technical subjects. Stack Exchange uses the matching site's API parameter, with
+  that site included in the cache key. Wikipedia and OpenAlex are available across subjects,
+  and arXiv is used for covered disciplines. The worker interleaves results within the existing
+  candidate cap. Reference API failures skip that provider's result and throttles apply to the
+  affected provider. OpenAlex searches use the metered gateway. A shared lease maintains one
+  arXiv connection at a time with a delay between requests. The adapters use htmlparser2
+  for Stack Exchange HTML and arXiv Atom XML because Node has no built-in parser for either.
 - **Ingestion is shared across courses.** Each flow owns its child jobs. A lease keyed by URL hash
   coalesces concurrent fetches, and `url_cache` reuses verified content across flows.
 - **Duplicate sources are dropped.** After embedding, a full-text candidate with the same content
   hash as an existing full-text document, or within `SOURCE_DEDUP_MAX_DISTANCE` of one, gets
   `duplicate_of_id` and is skipped, so a course never uses two copies of the same article.
-  Metadata-only documents (videos without a transcript) are never merged in either direction:
-  their text is the channel's description, which channels reuse across unrelated videos.
+  Metadata-only documents (abstracts and videos without a transcript) are never merged in either
+  direction. Partial content can describe several documents or omit important differences.
   `contentIdentity` in `packages/ingest` makes that decision, and ingestion refetches any
   metadata-only row an earlier version had merged.
-- **Ranking returns IDs.** `SOURCE_RANK` receives candidate IDs, verified titles, durations and
-  short source excerpts. It returns `{ lessonKey, candidateId }`. The worker verifies membership
+- **Ranking returns IDs.** `SOURCE_RANK` receives candidate IDs, verified titles, durations,
+  short source excerpts, source types and content completeness. It returns
+  `{ lessonKey, candidateId }`. The worker verifies membership
   in that module's candidate set and assigns each source once. Videos must be public, embeddable
   and between 3 and 60 minutes long. Stage 3 uses whole videos.
 - **Coverage rule.** A lesson with no verified source is removed, and its prerequisites are linked

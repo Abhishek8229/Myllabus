@@ -279,7 +279,7 @@ export function QuizPanel({
     return (
       <EmptyState icon={<ListChecks />} title={state.reason === "metadata" ? "No quiz for this lesson" : state.reason === "error" ? "The quiz didn't load" : "The quiz isn't ready yet"}>
         {state.reason === "metadata"
-          ? "Quizzes are written from a source's transcript or text, and this one doesn't have any."
+          ? "Quizzes require a full source. This lesson uses an abstract or other limited source text."
           : state.reason === "error"
             ? "Try again in a moment."
             : "A verified quiz is unavailable for this lesson. You can still study the source and mark the lesson complete."}
@@ -562,7 +562,7 @@ export function TutorPanel({ lesson, metadataOnly, tutorDaily, tutorBurst }: { l
       </div>
       {metadataOnly ? (
         <StatusBanner className="mt-3" tone="info" icon={<NotebookPen />} title="Limited answers for this lesson">
-          This source has no transcript, so the tutor can only use its title and description.
+          The tutor can only answer from the source excerpt available for this lesson.
         </StatusBanner>
       ) : null}
 

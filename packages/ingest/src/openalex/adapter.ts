@@ -1,0 +1,91 @@
+import { z } from "zod";
+import type { Candidate, SourceContext } from "../document.ts";
+import {
+  htmlText,
+  providerUrl,
+  referenceCandidate,
+  referenceDocument,
+  referenceRequest,
+} from "../reference.ts";
+
+const workId = /^\/W\d+$/;
+const work = z.object({ id: z.string(), title: z.string() });
+const detail = work.extend({
+  abstract_inverted_index: z
+    .record(z.string(), z.array(z.number().int().min(0).max(19999)))
+    .nullable(),
+  authorships: z.array(
+    z.object({ author: z.object({ display_name: z.string() }) }),
+  ),
+  primary_location: z.object({ license: z.string().nullable() }).nullish(),
+  is_retracted: z.literal(false),
+});
+
+function candidateFor(item: z.infer<typeof work>) {
+  const url = providerUrl(item.id, "openalex.org", workId);
+  return url
+    ? referenceCandidate(
+        "OPENALEX_ABSTRACT",
+        new URL(url).pathname.slice(1),
+        url,
+        htmlText(item.title),
+      )
+    : [];
+}
+
+function get(ctx: SourceContext, url: URL, searchCostMicroUsd?: number) {
+  const key = ctx.config.OPENALEX_API_KEY;
+  return referenceRequest(
+    ctx,
+    url,
+    key ? { headers: { Authorization: "Bearer " + key } } : {},
+    false,
+    searchCostMicroUsd === undefined
+      ? undefined
+      : {
+          provider: "openalex",
+          costMicroUsd: searchCostMicroUsd,
+        },
+  );
+}
+
+export async function searchOpenAlex(ctx: SourceContext, query: string) {
+  const url = new URL("https://api.openalex.org/works");
+  url.search = new URLSearchParams({
+    search: query,
+    filter: "has_abstract:true,is_retracted:false",
+    select: "id,title",
+    "per-page": "8",
+  }).toString();
+  // Searches draw from the OpenAlex account's API budget. Work lookups are free.
+  const { results } = z
+    .object({ results: z.array(z.unknown()) })
+    .parse(await get(ctx, url, 1000));
+  return results.flatMap((item) => {
+    const parsed = work.safeParse(item);
+    return parsed.success ? candidateFor(parsed.data) : [];
+  });
+}
+
+export async function fetchOpenAlex(ctx: SourceContext, candidate: Candidate) {
+  const id = z
+    .string()
+    .regex(/^W\d+$/)
+    .parse(candidate.externalId);
+  const url = new URL("https://api.openalex.org/works/" + id);
+  const item = detail.parse(await get(ctx, url));
+  const tokens: string[] = [];
+  for (const [word, positions] of Object.entries(
+    item.abstract_inverted_index ?? {},
+  ))
+    for (const position of positions) tokens[position] = word;
+  return referenceDocument(candidate, candidateFor(item)[0], {
+    fetcher: "OPENALEX_API",
+    author: item.authorships
+      .map(({ author }) => author.display_name)
+      .join(", "),
+    license: item.primary_location?.license ?? null,
+    text: htmlText(tokens.join(" ")),
+    completeness: "METADATA_ONLY",
+  });
+}

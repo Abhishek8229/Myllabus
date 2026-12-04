@@ -20,10 +20,33 @@ import {
 } from "@myllabus/queue";
 import { z } from "zod";
 import { randomUUID } from "node:crypto";
+import { setTimeout as delay } from "node:timers/promises";
 import { ProviderBusy } from "@myllabus/ingest";
 
 import type { request } from "@myllabus/ingest";
 export type Transport = typeof request;
+
+async function reserveArxiv() {
+  const redis = getRedis();
+  const key = "reference:arxiv:lease";
+  const token = randomUUID();
+  // One connection across workers, with at least three seconds between calls.
+  // Stop waiting after a bounded number of attempts so other sources can cover the module.
+  for (let attempt = 0; attempt < 4; attempt++) {
+    if (attempt > 0) await delay(3000);
+    if (await redis.set(key, token, "PX", 15000, "NX"))
+      return async () => {
+        await redis.eval(
+          "if redis.call('GET',KEYS[1])==ARGV[1] then redis.call('PEXPIRE',KEYS[1],3000) end",
+          1,
+          key,
+          token,
+        );
+      };
+  }
+  return null;
+}
+
 function sources(generationJobId: string, transport?: Transport) {
   const c = generationConfig();
   return new Sources(
@@ -32,6 +55,19 @@ function sources(generationJobId: string, transport?: Transport) {
       acquire: acquireFirecrawl,
       release: releaseFirecrawl,
       units: takeUnits,
+      ...(c.GENERATION_MODE === "fixture" ? {} : { reserveArxiv }),
+      referenceBackoff: async (host, retryMs) => {
+        const key = "reference:backoff:" + host;
+        const redis = getRedis();
+        if (retryMs === undefined) return (await redis.exists(key)) > 0;
+        await redis.eval(
+          "if redis.call('PTTL',KEYS[1])<tonumber(ARGV[1]) then redis.call('SET',KEYS[1],'1','PX',ARGV[1]) end",
+          1,
+          key,
+          Math.ceil(retryMs),
+        );
+        return true;
+      },
       paid: (name, cost, run, admit) =>
         providerRequest(name, cost, { generationJobId }, run, admit),
     },
@@ -39,16 +75,12 @@ function sources(generationJobId: string, transport?: Transport) {
       (c.GENERATION_MODE === "fixture" ? fixtureTransport : undefined),
   );
 }
-export const providers = [
-  "YOUTUBE_SEARCH",
-  "GITHUB_SEARCH",
-  "FIRECRAWL_SEARCH",
-] as const;
 const ttl = 86400000;
 export async function discover(
   id: string,
   provider: SearchProvider,
   query: string,
+  scope: string,
   transport?: Transport,
 ) {
   const db = getDatabase();
@@ -57,6 +89,7 @@ export async function discover(
       generationConfig().GENERATION_MODE,
       provider,
       query.toLowerCase(),
+      ...(scope ? [scope] : []),
     ]),
   );
   const cached = await db.searchCache.findUnique({ where: { queryHash } });
@@ -64,7 +97,7 @@ export async function discover(
   const results = z
     .array(candidateSchema)
     .max(8)
-    .parse(await sources(id, transport).search(provider, query));
+    .parse(await sources(id, transport).search(provider, query, scope));
   const fields = {
     query,
     provider,

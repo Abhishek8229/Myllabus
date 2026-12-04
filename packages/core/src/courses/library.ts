@@ -8,11 +8,6 @@ import {
   readable,
 } from "./access.ts";
 
-const sources = {
-  video: "YOUTUBE_VIDEO",
-  article: "WEB_ARTICLE",
-  readme: "GITHUB_README",
-} as const;
 interface BrowseRow {
   id: string;
   title: string;
@@ -43,7 +38,6 @@ export const listCourses = accessUseCase(
     await admit("read", actor, ip);
     const { q, sort, level, source, cursor, limit } = parsed.data;
     const pattern = "%" + q.replace(/[\\%_]/g, "\\$&") + "%";
-    const sourceType = source ? sources[source] : null;
     const rows = await getDatabase().$queryRaw<BrowseRow[]>`
       WITH eligible AS (
         SELECT id,
@@ -58,8 +52,10 @@ export const listCourses = accessUseCase(
           AND (${level ?? null}::course_level IS NULL OR level=${level ?? null}::course_level)
           AND (${q}='' OR title ILIKE ${pattern} OR topic ILIKE ${pattern} OR summary ILIKE ${pattern}
             OR EXISTS (SELECT 1 FROM unnest(tags) AS tag WHERE tag ILIKE ${pattern}))
-          AND (${sourceType}::source_type IS NULL OR EXISTS (
-            SELECT 1 FROM lessons WHERE course_id=c.id AND source_type=${sourceType}::source_type))
+          AND (${source ?? null}::text IS NULL OR EXISTS (
+            SELECT 1 FROM lessons WHERE course_id=c.id AND
+              CASE source_type WHEN 'YOUTUBE_VIDEO' THEN 'video'
+                WHEN 'GITHUB_README' THEN 'readme' ELSE 'article' END = ${source ?? null}))
           AND NOT (
             EXISTS (SELECT 1 FROM course_requests r WHERE r.user_id=${actor} AND r.course_id=c.id AND r.min_reveal_at>now())
             AND NOT EXISTS (SELECT 1 FROM course_requests r WHERE r.user_id=${actor} AND r.course_id=c.id AND r.min_reveal_at<=now())

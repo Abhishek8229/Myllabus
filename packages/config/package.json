@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./key-check": "./src/key-check.ts",
     "./local-env": "./src/local-env.mjs",
     "./testing": "./src/testing.ts"
   },

@@ -4,6 +4,7 @@ export const queueNames = {
   ingestYoutube: "ingest-youtube",
   ingestWeb: "ingest-web",
   ingestGithub: "ingest-github",
+  ingestReference: "ingest-reference",
   embedBatch: "embed-batch",
   lessonEnrich: "lesson-enrich",
   maintenance: "maintenance",

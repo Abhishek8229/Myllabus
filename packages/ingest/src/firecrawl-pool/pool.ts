@@ -1,6 +1,8 @@
 import type { GenerationConfig } from "@myllabus/config";
 import { digest, ProviderBusy, ProviderError, request } from "../document.ts";
 export interface ProviderGuard {
+  referenceBackoff?(host: string, retryMs?: number): Promise<boolean>;
+  reserveArxiv?(): Promise<(() => Promise<void>) | null>;
   acquire(
     keys: string[],
     config: GenerationConfig,

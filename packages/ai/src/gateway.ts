@@ -224,3 +224,31 @@ export async function providerRequest<T>(
     await settleUsage(charge, 0, 0, dispatched ? maximum : 0, ok);
   }
 }
+
+/** Meter a live operator probe even when the application runs in fixture mode. */
+export async function modelHealthProbe<T extends { passed: boolean }>(
+  provider: string,
+  model: string,
+  outputTokenLimit: number,
+  probe: () => Promise<T>,
+) {
+  const price = tokenPrice(
+    { ...generationConfig(), GENERATION_MODE: "live" },
+    provider,
+    model,
+  );
+  // The probes use a single fixed, short message and no tools or system prompt.
+  const maximum = Math.ceil(64 * price.input + outputTokenLimit * price.output);
+  const charge = await reserveUsage(
+    { operation: "PROVIDER_REQUEST", provider, model },
+    maximum,
+  );
+  let succeeded = false;
+  try {
+    const result = await probe();
+    succeeded = result.passed;
+    return result;
+  } finally {
+    await settleUsage(charge, 0, 0, maximum, succeeded);
+  }
+}

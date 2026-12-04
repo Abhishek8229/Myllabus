@@ -1,8 +1,8 @@
 # AGENTS.md
 
 Development guide for **Myllabus**, an open-source course generator: "Free courses. Built around
-you." Myllabus builds courses only from verified YouTube videos, web articles and GitHub READMEs,
-then adapts them to each learner.
+you." Myllabus builds courses from verified videos, articles, READMEs, answers and research
+abstracts, then adapts them to each learner.
 
 This file lists the conventions and constraints every change follows. [`ARCHITECTURE.md`](ARCHITECTURE.md)
 explains the reasoning behind them. If a change needs to break one of these rules, update this file
@@ -22,7 +22,8 @@ design.
 
 1. **No invented links.** Every URL shown to a learner, stored in `lessons.source_url` or
    `practice_links.url`, or rendered inside AI-generated text comes from a provider API response
-   (YouTube Data API, GitHub REST, Firecrawl or Jina fetch and search) and is verified before it is
+   (YouTube Data API, GitHub REST, Firecrawl, Jina, DEV, Stack Exchange, OpenAlex, arXiv or
+   MediaWiki) and is verified before it is
    saved. Language models choose among candidates by an opaque `candidateId`; model output that
    contains a URL is rejected. Links in AI-generated Markdown are removed at render time unless the
    href is in the lesson's verified set.
@@ -261,6 +262,7 @@ Queue names are kebab-case and defined once in `packages/queue/src/names.ts`:
 | `ingest-youtube` | `videos.list` checks and transcript extraction | limiter `TRANSCRIPT_RPM` per minute |
 | `ingest-web` | Firecrawl key pool with Jina fallback | `setGlobalConcurrency(FIRECRAWL_GLOBAL_CONCURRENCY)`, limiter `FIRECRAWL_GLOBAL_RPM` per 60 s |
 | `ingest-github` | README and repository metadata | concurrency 4, limiter 60 per minute |
+| `ingest-reference` | DEV articles, accepted Stack Exchange answers, OpenAlex and arXiv abstracts, Wikipedia extracts | concurrency 4, provider-specific backoff |
 | `embed-batch` | Batched embeddings, up to 96 inputs per call | concurrency 2 |
 | `lesson-enrich` | Generate-once notes and quiz | concurrency 4, higher priority than backfills |
 | `maintenance` | Job Schedulers: cache refresh, ledger rollups, stale-job cleanup | concurrency 1 |
@@ -388,6 +390,11 @@ Defined in `prisma/migrations/20261202000100_db_invariants/migration.sql` unless
   effort. A missing transcript means `content_completeness = METADATA_ONLY`, never a made-up one.
 - GitHub: `GET /repos/{owner}/{repo}/readme` with the raw media type; record the SPDX license and
   the `archived` flag in `url_cache.metadata`.
+- Route GitHub and DEV discovery to recognized technical subjects. Search the Stack Exchange
+  site matched to the module or course topic, and include arXiv for disciplines it covers.
+  Wikipedia and OpenAlex also serve general topics. Verify these references through their native
+  APIs and cache successful responses with attribution. Abstracts are embedded and available to
+  the tutor as partial content.
 - Practice links come only from the providers in `PracticeProvider`, through their APIs or
   Firecrawl search with `site:` filters, and are HTTP-checked before insert.
 - **SSRF guard** for every URL we fetch directly or accept from a user (Fork & Improve): https (or
@@ -452,6 +459,8 @@ not.
 | Firecrawl | 16 per minute and 4 concurrent overall; per key `FIRECRAWL_PER_KEY_CONCURRENCY` (2) and `FIRECRAWL_PER_KEY_RPM` | set `FIRECRAWL_PER_KEY_MONTHLY_CREDITS` to the plan allowance (up to 50,000 per key); a 402 exhausts the key until the next UTC month |
 | Jina Reader | `JINA_RPM` (20 without a key) | fallback only; alert when it serves more than 10% of web fetches in an hour |
 | GitHub REST | 5,000 requests per hour with `GITHUB_TOKEN`; search 30 per minute | honor `x-ratelimit-reset` |
+| OpenAlex | Search through the provider budget and usage ledger | Optional `OPENALEX_API_KEY`. Single-work lookups are free |
+| Stack Exchange and arXiv | Honor Stack Exchange backoff and space arXiv requests across workers | Optional `STACKEXCHANGE_KEY` |
 
 ## 11. Security rules
 

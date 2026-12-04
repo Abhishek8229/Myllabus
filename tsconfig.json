@@ -4,6 +4,7 @@
     "prisma.config.ts",
     "vitest.config.ts",
     "test/**/*.ts",
+    "scripts/**/*.ts",
     "prisma/**/*.ts"
   ]
 }

@@ -77,6 +77,8 @@ const config = z.object({
   TRANSCRIPT_PROVIDER: z.enum(["builtin", "none"]).default("builtin"),
   TRANSCRIPT_RPM: count(10, 1000),
   GITHUB_TOKEN: z.string().default(""),
+  OPENALEX_API_KEY: z.string().trim().default(""),
+  STACKEXCHANGE_KEY: z.string().trim().default(""),
 });
 export function generationConfig() {
   return config.parse(process.env);

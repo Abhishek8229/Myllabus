@@ -80,6 +80,7 @@ export async function startGenerationWorkers(
       limiter: { max: 60, duration: 60000 },
     },
     { name: queueNames.lessonEnrich, concurrency: 4 },
+    { name: queueNames.ingestReference, concurrency: 4 },
     { name: queueNames.embedBatch, concurrency: 2 },
     { name: queueNames.maintenance, concurrency: 1 },
   ];

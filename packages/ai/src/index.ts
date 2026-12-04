@@ -66,7 +66,7 @@ import { fixturePlan } from "./fixtures.ts";
 export { fixturePlan, fixtureQuiz } from "./fixtures.ts";
 import { prompt as intakePrompt } from "./prompts/intake-normalize.v1.ts";
 import { prompt as planPrompt } from "./prompts/course-plan.v1.ts";
-import { prompt as rankPrompt } from "./prompts/source-rank.v1.ts";
+import { prompt as rankPrompt } from "./prompts/source-rank.v2.ts";
 export * from "./gateway.ts";
 export * from "./schemas.ts";
 export function normalizeIntake(
@@ -112,6 +112,8 @@ export function rankSources(
     title: string;
     excerpt: string;
     minutes: number;
+    sourceType: string;
+    completeness: "FULL_TEXT" | "METADATA_ONLY";
   }[],
   ctx: Context,
 ) {
@@ -132,6 +134,7 @@ export function rankSources(
       }),
     }),
     ctx,
+    "v2",
   );
 }
 export { generateLessonArtifact } from "./lesson-artifact.ts";

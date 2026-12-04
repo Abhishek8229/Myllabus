@@ -140,6 +140,8 @@ function rankingCandidates(candidates: FixtureCandidate[]) {
     // The worker sends a bounded excerpt of the verified text.
     excerpt: c.text.slice(0, 900),
     minutes: c.minutes,
+    sourceType: c.type,
+    completeness: c.completeness,
   }));
 }
 

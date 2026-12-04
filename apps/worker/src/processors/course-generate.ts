@@ -12,6 +12,7 @@ import {
   lessonArtifactSchema,
   verifyLessonArtifact,
   boundedText,
+  BudgetExceeded,
 } from "@myllabus/ai";
 import { generationConfig } from "@myllabus/config";
 import {
@@ -19,9 +20,15 @@ import {
   cachedEmbedding,
   topicText,
   priorKnowledgeVectors,
+  routeSources,
 } from "@myllabus/core";
-import type { Candidate } from "@myllabus/ingest";
-import { candidateSchema, digest } from "@myllabus/ingest";
+import type { Candidate, SearchProvider } from "@myllabus/ingest";
+import {
+  candidateSchema,
+  digest,
+  ReferenceUnavailable,
+  searchProviders,
+} from "@myllabus/ingest";
 import {
   queueFor,
   queueNames,
@@ -33,7 +40,7 @@ import {
 } from "@myllabus/queue";
 import type { QueueName } from "@myllabus/queue";
 import type { Transport } from "./sources.ts";
-import { discover, ingest, loadSource, providers } from "./sources.ts";
+import { discover, ingest, loadSource } from "./sources.ts";
 import { assemble } from "./assembly.ts";
 import type { Assignment } from "./assembly.ts";
 type Work = Job<unknown, unknown>;
@@ -62,7 +69,13 @@ async function children(
   const { generationId } = generationPayload.parse(parent.data);
   const root = prefix(generationId),
     redis = getRedis();
-  const key = root + "scheduled:" + phase;
+  const key =
+    root +
+    "scheduled:" +
+    phase +
+    (phase === "search"
+      ? ":" + digest(tasks.map(({ item }) => item).join(","))
+      : "");
   if (!(await redis.exists(key))) {
     for (const task of tasks) {
       const data = stagePayload.parse({ generationId, itemId: task.item });
@@ -112,26 +125,33 @@ async function progress(
 export async function processChild(job: Work, transport?: Transport) {
   const { generationId: id, itemId: item } = stagePayload.parse(job.data);
   if (job.queueName === queueNames.sourceDiscover) {
-    const [i, p, lessonIndex] = item.split("-");
-    const provider = z.enum(providers).parse(p);
+    const [i, p, lessonIndex, scope = ""] = item.split("-");
+    const provider = z.enum(searchProviders).parse(p);
     const module = (await outline(id)).modules[Number(i)];
     if (!module) throw new UnrecoverableError("INVALID_MODULE");
-    const lesson =
-      lessonIndex === undefined
-        ? undefined
-        : module.lessons[Number(lessonIndex)];
-    if (lessonIndex !== undefined && !lesson)
-      throw new UnrecoverableError("INVALID_LESSON");
-    return discover(
-      id,
-      provider,
-      lesson
-        ? [module.title, lesson.title, ...lesson.objectives]
-            .join(" ")
-            .slice(0, 300)
-        : module.query,
-      transport,
-    );
+    const lesson = lessonIndex
+      ? module.lessons[Number(lessonIndex)]
+      : undefined;
+    if (lessonIndex && !lesson) throw new UnrecoverableError("INVALID_LESSON");
+    try {
+      return await discover(
+        id,
+        provider,
+        lesson
+          ? [module.title, lesson.title, ...lesson.objectives]
+              .join(" ")
+              .slice(0, 300)
+          : module.query,
+        scope,
+        transport,
+      );
+    } catch (error) {
+      if (error instanceof BudgetExceeded && provider === "OPENALEX_SEARCH") {
+        await job.log("OpenAlex search skipped due to generation budget");
+        return null;
+      }
+      return skipUnavailableReference(job, error);
+    }
   }
   if (job.queueName === queueNames.embedBatch) {
     const source = await loadSource(item);
@@ -157,7 +177,46 @@ export async function processChild(job: Work, transport?: Transport) {
   }
   const serialized = await getRedis().get(prefix(id) + "candidate:" + item);
   const candidate = candidateSchema.parse(JSON.parse(serialized ?? "null"));
-  return ingest(id, candidate, transport);
+  try {
+    return await ingest(id, candidate, transport);
+  } catch (error) {
+    return skipUnavailableReference(job, error);
+  }
+}
+async function skipUnavailableReference(job: Work, error: unknown) {
+  if (!(error instanceof ReferenceUnavailable)) throw error;
+  await job.log(
+    "Reference provider result skipped (status " + String(error.status) + ")",
+  );
+  return null;
+}
+
+const ingestQueues = {
+  YOUTUBE_VIDEO: queueNames.ingestYoutube,
+  GITHUB_README: queueNames.ingestGithub,
+  WEB_ARTICLE: queueNames.ingestWeb,
+  DEV_ARTICLE: queueNames.ingestReference,
+  STACKEXCHANGE_ANSWER: queueNames.ingestReference,
+  OPENALEX_ABSTRACT: queueNames.ingestReference,
+  ARXIV_ABSTRACT: queueNames.ingestReference,
+  WIKIPEDIA_ARTICLE: queueNames.ingestReference,
+} satisfies Record<Candidate["type"], QueueName>;
+
+function moduleSearches(route: ReturnType<typeof routeSources>, index: number) {
+  const task = (provider: SearchProvider, scope?: string): Task => ({
+    queue: queueNames.sourceDiscover,
+    item: [index, provider, ...(scope ? ["", scope] : [])].join("-"),
+  });
+  return [
+    task("YOUTUBE_SEARCH"),
+    ...(route.github ? [task("GITHUB_SEARCH")] : []),
+    task("FIRECRAWL_SEARCH"),
+    task("WIKIPEDIA_SEARCH"),
+    ...(route.devTag ? [task("DEV_SEARCH", route.devTag)] : []),
+    ...(route.stackSite ? [task("STACKEXCHANGE_SEARCH", route.stackSite)] : []),
+    task("OPENALEX_SEARCH"),
+    ...(route.arxiv ? [task("ARXIV_SEARCH")] : []),
+  ];
 }
 async function fetchCandidates(
   job: Work,
@@ -177,12 +236,7 @@ async function fetchCandidates(
     );
     fetchTasks.push({
       item: hash,
-      queue:
-        c.type === "YOUTUBE_VIDEO"
-          ? queueNames.ingestYoutube
-          : c.type === "GITHUB_README"
-            ? queueNames.ingestGithub
-            : queueNames.ingestWeb,
+      queue: ingestQueues[c.type],
     });
   }
   await progress(job, id, "INGESTING", 40);
@@ -224,12 +278,11 @@ export async function processCourse(job: Work, token: string) {
   await progress(job, id, "PLANNING", 4);
   const plan = await outline(id);
   await progress(job, id, "VALIDATING_DAG", 12);
-  const searches = plan.modules.flatMap((_, i) =>
-    providers.map((p) => ({
-      queue: queueNames.sourceDiscover,
-      item: i.toString() + "-" + p,
-    })),
+  const routes = plan.modules.map((module) =>
+    routeSources(record.topic, module),
   );
+  const searchGroups = routes.map(moduleSearches);
+  const searches = searchGroups.flat();
   await progress(job, id, "DISCOVERING", 20);
   const searchIds = await children(job, token, "search", searches);
   const rows = await db.searchCache.findMany({
@@ -238,10 +291,17 @@ export async function processCourse(job: Work, token: string) {
   const byId = new Map(
     rows.map((r) => [r.id, z.array(candidateSchema).parse(r.resultsJson)]),
   );
+  const searchByItem = new Map(
+    searches.map(({ item }, i) => [item, searchIds[i]]),
+  );
+  const permitted = (candidate: Candidate, moduleIndex: number) =>
+    candidate.type !== "GITHUB_README" || routes[moduleIndex]?.github === true;
   const byModule = plan.modules.map((module, i) => {
-    const lists = searchIds
-      .slice(i * 3, i * 3 + 3)
-      .map((s) => (s ? (byId.get(s) ?? []) : []));
+    const lists = (searchGroups[i] ?? []).map(({ item }) =>
+      (byId.get(searchByItem.get(item) ?? "") ?? []).filter((candidate) =>
+        permitted(candidate, i),
+      ),
+    );
     // Interleave providers before applying the candidate cap.
     return Array.from({ length: 8 }, (__, n) =>
       lists.flatMap((list) => (list[n] ? [list[n]] : [])),
@@ -277,6 +337,8 @@ export async function processCourse(job: Work, token: string) {
         title: s.title,
         excerpt: boundedText(s.contentMarkdown, 900),
         minutes: s.metadata.minutes,
+        sourceType: s.sourceType,
+        completeness: s.contentCompleteness,
       }));
     if (!candidates.length) return;
     const ranking = await cachedValue(cacheKey, rankingSchema, ttl, () =>
@@ -327,6 +389,7 @@ export async function processCourse(job: Work, token: string) {
           : [
               {
                 lesson,
+                moduleIndex: i,
                 item: [i, "FIRECRAWL_SEARCH", j].join("-"),
                 // Share module discovery cost across its lessons and keep total
                 // verification fan-out within eight candidates per planned lesson.
@@ -351,8 +414,10 @@ export async function processCourse(job: Work, token: string) {
         z.array(candidateSchema).max(8).parse(row.resultsJson),
       ]),
     );
-    const lists = missing.map(({ remaining }, i) =>
-      (options.get(ids[i] ?? "") ?? []).slice(0, remaining),
+    const lists = missing.map(({ remaining, moduleIndex }, i) =>
+      (options.get(ids[i] ?? "") ?? [])
+        .filter((candidate) => permitted(candidate, moduleIndex))
+        .slice(0, remaining),
     );
     const recovered = await fetchCandidates(
       job,
