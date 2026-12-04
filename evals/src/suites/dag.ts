@@ -106,8 +106,8 @@ function mutations(plan: Plan): Mutation[] {
       },
     ],
     [
-      "fewer than five lessons",
-      "rejected",
+      "short course",
+      "repaired",
       () => {
         const p = clone();
         let kept = 0;

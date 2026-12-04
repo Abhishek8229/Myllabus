@@ -1,0 +1,178 @@
+import { z } from "zod";
+import { planSchema } from "./schemas.ts";
+import type { Plan } from "./schemas.ts";
+
+export const contractVersion = "backward-design.v1";
+const id = z.string().regex(/^[a-z0-9-]{1,50}$/);
+const line = z.string().trim().min(1).max(300);
+const ids = z.array(id).max(80);
+const phrases = z.array(line).max(12);
+export const briefSchema = z.strictObject({
+  subject: line,
+  audience: line,
+  intendedUse: line,
+  scope: line,
+  language: z
+    .string()
+    .regex(/^[a-z]{2,3}(?:-[a-z0-9]{2,6})?$/)
+    .max(10),
+  jurisdiction: line.nullable(),
+  requestedEdition: line.nullable(),
+  entryCapabilityIds: ids,
+  asOf: z.iso.date(),
+  maxTopics: z.int().min(1).max(40),
+});
+export type Brief = z.infer<typeof briefSchema>;
+export const evidenceSchema = z.strictObject({
+  evidenceId: id,
+  canonicalSourceId: z.uuid(),
+  sourceUrl: z.url(),
+  issuer: line,
+  authorityClass: z.enum(["official", "standard", "academic", "reference"]),
+  sectionLocator: line,
+  edition: line.nullable(),
+  applicabilityScope: line,
+  effectiveDates: z.strictObject({
+    from: z.iso.date().nullable(),
+    until: z.iso.date().nullable(),
+  }),
+  retrievedAt: z.iso.datetime(),
+  contentHash: z.string().length(64),
+  passage: z.string().min(1).max(1500),
+});
+export type EvidenceRecord = z.infer<typeof evidenceSchema>;
+const outcome = z.strictObject({
+  id,
+  performance: line,
+  capabilityIds: ids.min(1),
+});
+const capability = z.strictObject({
+  id,
+  performance: line,
+  cognitiveProcess: z.enum([
+    "remember",
+    "understand",
+    "apply",
+    "analyze",
+    "evaluate",
+    "create",
+  ]),
+  knowledgeType: z.enum([
+    "factual",
+    "conceptual",
+    "procedural",
+    "metacognitive",
+  ]),
+});
+export const assessmentSchema = z.strictObject({
+  id,
+  task: line,
+  criteria: phrases.min(1),
+  outcomeIds: ids.min(1),
+  capabilityIds: ids.min(1),
+});
+export const moduleSchema = z.strictObject({
+  id,
+  title: line.max(180),
+  query: line.max(180),
+  outcomeIds: ids.min(1),
+});
+export const blueprintSchema = z.strictObject({
+  title: line.max(180),
+  summary: z.string().min(1).max(800),
+  courseOutcomes: z.array(outcome).min(1).max(12),
+  capabilities: z.array(capability).min(1).max(80),
+  assessmentSpecs: z.array(assessmentSchema).min(1).max(40),
+  modules: z.array(moduleSchema).min(1).max(8),
+});
+export const retrievalSchema = z.strictObject({
+  canonicalTerms: phrases.min(1),
+  aliases: phrases,
+  targetVersion: line.nullable(),
+  language: line,
+  queryIntents: phrases.min(1),
+  mustCover: phrases.min(1),
+  excludeWhenOnly: phrases,
+  preferredResourceKinds: phrases,
+  desiredEvidence: phrases.min(1),
+});
+const role = z.enum(["foundation", "practice", "integration", "transfer"]);
+export const topicSchema = z.strictObject({
+  key: id,
+  moduleId: id,
+  title: line.max(180),
+  role,
+  activities: z
+    .array(z.strictObject({ role, performance: line }))
+    .min(1)
+    .max(24),
+  estimatedMinutes: z.int().min(1).max(240),
+  objectives: z.array(line.max(200)).min(1).max(8),
+  interactingIdeaLoad: z.int().min(1).max(12),
+  requiresCapabilityIds: ids,
+  teachesCapabilityIds: ids,
+  practicesCapabilityIds: ids,
+  assessmentIds: ids,
+  revisits: ids,
+  evidenceRefs: ids,
+  retrieval: retrievalSchema,
+});
+export type Topic = z.infer<typeof topicSchema>;
+export const claimSchema = z.strictObject({
+  from: id,
+  to: id,
+  kind: z.enum(["required", "recommended"]),
+  capabilityIds: ids.min(1),
+  rationale: line,
+});
+export const moduleDraftSchema = z.strictObject({
+  topics: z.array(topicSchema).min(1).max(12),
+  prerequisiteClaims: z.array(claimSchema).max(60),
+});
+export const syllabusSchema = blueprintSchema.extend({
+  schemaVersion: z.literal(2),
+  contractVersion: z.literal(contractVersion),
+  intent: briefSchema,
+  asOf: z.iso.date(),
+  validUntil: z.iso.datetime(),
+  maxTopics: z.int().min(1).max(40),
+  entryCapabilityIds: ids,
+  evidenceRefs: z.array(evidenceSchema).max(12),
+  deferredScope: z.array(line).max(96),
+  topics: z.array(topicSchema).min(1).max(96),
+  prerequisiteClaims: z.array(claimSchema).max(480),
+  reducedHardEdges: z.array(z.strictObject({ from: id, to: id })).max(780),
+});
+export type Syllabus = z.infer<typeof syllabusSchema>;
+export type Blueprint = z.infer<typeof blueprintSchema>;
+export const issueSchema = z.strictObject({
+  code: z.enum([
+    "MISSING_CAPABILITY",
+    "UNSUPPORTED_VERSION",
+    "EDGE_DIRECTION_CONFLICT",
+    "DUPLICATE_PERFORMANCE",
+    "NO_PLAUSIBLE_PRIMARY",
+    "SCOPE_EXCEEDED",
+    "ASSESSMENT_ALIGNMENT",
+    "COGNITIVE_LOAD",
+  ]),
+  target: line,
+  detail: line,
+});
+export type CurriculumIssue = z.infer<typeof issueSchema>;
+export const snapshotSchema = z.union([syllabusSchema, planSchema]);
+export function projectPlan(snapshot: Syllabus | Plan): Plan {
+  if (!("schemaVersion" in snapshot)) return snapshot;
+  return {
+    title: snapshot.title,
+    summary: snapshot.summary,
+    modules: snapshot.modules.map((m) => ({
+      title: m.title,
+      query: m.query,
+      lessons: snapshot.topics
+        .filter((t) => t.moduleId === m.id)
+        .map(({ key, title, objectives }) => ({ key, title, objectives })),
+    })),
+    edges: snapshot.reducedHardEdges.map((e) => ({ ...e, confidence: 1 })),
+  };
+}

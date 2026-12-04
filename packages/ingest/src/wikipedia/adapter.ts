@@ -35,10 +35,12 @@ async function pages(ctx: SourceContext, params: Record<string, string>) {
       query: z.object({ pages: z.array(z.unknown()).default([]) }).optional(),
     })
     .parse(
-      await referenceRequest(ctx, url, {
-        headers: {
-          "User-Agent":
-            "Myllabus/0.1 (https://github.com/Abhishek8229/Myllabus)",
+      await referenceRequest(ctx, "wikipedia", url, {
+        options: {
+          headers: {
+            "User-Agent":
+              "Myllabus/0.1 (https://github.com/Abhishek8229/Myllabus)",
+          },
         },
       }),
     );

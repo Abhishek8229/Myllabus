@@ -1,4 +1,9 @@
-import type { GenerationConfig } from "@myllabus/config";
+import type {
+  CapMeasure,
+  CappedProvider,
+  CapUsage,
+  GenerationConfig,
+} from "@myllabus/config";
 import { digest, ProviderBusy, ProviderError, request } from "../document.ts";
 export interface ProviderGuard {
   referenceBackoff?(host: string, retryMs?: number): Promise<boolean>;
@@ -7,7 +12,7 @@ export interface ProviderGuard {
     keys: string[],
     config: GenerationConfig,
     credits: number,
-  ): Promise<"busy" | "fallback" | { fp: string; lease: string }>;
+  ): Promise<"busy" | "fallback" | "exhausted" | { fp: string; lease: string }>;
   release(fp: string, lease: string, status: number, ms: number): Promise<void>;
   units(
     key: string,
@@ -21,6 +26,24 @@ export interface ProviderGuard {
     run: () => Promise<T>,
     admit?: () => Promise<void>,
   ): Promise<T>;
+  /**
+   * Runs one provider call inside the provider's shared per-minute, per-hour, daily and
+   * concurrency caps. Throws ProviderBusy when a short window stays full and ProviderExhausted
+   * when a 24-hour cap is spent.
+   */
+  capped<T>(
+    provider: CappedProvider,
+    usage: CapUsage,
+    run: () => Promise<T>,
+  ): Promise<T>;
+  /** Adds usage the provider reports after a call (OpenAlex's USD cost header). */
+  record(
+    provider: CappedProvider,
+    measure: CapMeasure,
+    amount: number,
+  ): Promise<void>;
+  /** Marks a provider's daily budget spent, as reported by the provider itself. */
+  exhaust(provider: CappedProvider, resetMs: number): Promise<void>;
 }
 class NoActiveKey extends Error {}
 export class FirecrawlPool {
@@ -61,7 +84,8 @@ export class FirecrawlPool {
           credits,
         );
         if (reservation === "busy") throw new ProviderBusy(4000);
-        if (reservation === "fallback") throw new NoActiveKey();
+        if (reservation === "fallback" || reservation === "exhausted")
+          throw new NoActiveKey();
         slot = reservation;
         token = keys.get(reservation.fp) ?? "";
         if (!token) throw new Error("Unknown lease");
@@ -105,8 +129,6 @@ export class FirecrawlPool {
         if (![401, 402, 429].includes(error.httpStatus)) throw error;
       }
     }
-    if (!(await this.guard.units("jina:rpm", 1, c.JINA_RPM, 60)))
-      throw new ProviderBusy(60000);
     const url =
       operation === "search"
         ? "https://s.jina.ai/?q=" + encodeURIComponent(input)
@@ -116,8 +138,10 @@ export class FirecrawlPool {
       "X-Timeout": "8",
     };
     if (c.JINA_API_KEY) headers["Authorization"] = "Bearer " + c.JINA_API_KEY;
-    const data = await this.guard.paid("jina", c.JINA_COST_MICRO_USD, () =>
-      this.http(url, { headers }),
+    const data = await this.guard.capped("jina", {}, () =>
+      this.guard.paid("jina", c.JINA_COST_MICRO_USD, () =>
+        this.http(url, { headers }),
+      ),
     );
     return { provider: "JINA_READER" as const, data };
   }

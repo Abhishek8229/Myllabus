@@ -2,6 +2,8 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import { generationConfig } from "@myllabus/config";
 import {
+  briefSchema,
+  contractVersion,
   normalizeIntake,
   normalizedSchema,
   vectorModelName,
@@ -11,6 +13,7 @@ import {
   admit,
   cachedValue,
   enqueueGeneration,
+  generationJobId,
   getRedis,
 } from "@myllabus/queue";
 import { cachedEmbedding } from "../cache/embeddings.ts";
@@ -22,6 +25,24 @@ export { cachedEmbedding } from "../cache/embeddings.ts";
 
 export const intakeSchema = z
   .strictObject({
+    audience: briefSchema.shape.audience.optional(),
+    language: z
+      .string()
+      .trim()
+      .toLowerCase()
+      .pipe(briefSchema.shape.language)
+      .optional(),
+    jurisdiction: briefSchema.shape.jurisdiction.optional(),
+    requestedEdition: briefSchema.shape.requestedEdition.optional(),
+    scope: briefSchema.shape.scope.optional(),
+    intendedUse: briefSchema.shape.intendedUse.optional(),
+    asOf: briefSchema.shape.asOf
+      .refine(
+        (day) => day <= new Date().toISOString().slice(0, 10),
+        "The as-of date must be today or earlier",
+      )
+      .optional(),
+    entryCapabilityIds: briefSchema.shape.entryCapabilityIds.optional(),
     topic: z.string().trim().min(1).max(200),
     startFromBeginner: z.boolean().default(true),
     priorKnowledge: z.string().trim().min(1).max(2000).optional(),
@@ -50,10 +71,17 @@ export function courseCacheKey(
 export function topicText(topic: string, level: string, focus: string | null) {
   return "topic: " + topic + "; level: " + level + "; focus: " + (focus ?? "");
 }
+export interface SubmitOptions {
+  /** Discovery skips providers that are failing or capped ("Continue with limited sources"). */
+  limitedSources?: boolean;
+  /** False for promo-unlocked queue starts, which do not use the learner's daily generations. */
+  chargeQuota?: boolean;
+}
 export async function submitCourse(
   userId: string,
   input: unknown,
   ip = "unknown",
+  options: SubmitOptions = {},
 ) {
   const parsed = intakeSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: "INVALID_INTAKE" } as const;
@@ -79,24 +107,84 @@ export async function submitCourse(
     : norm.level === "ADVANCED"
       ? "ADVANCED"
       : "INTERMEDIATE";
-  const cacheKey = courseCacheKey(
+  const brief = briefSchema.parse({
+    subject: norm.topic,
+    audience: data.audience ?? level,
+    intendedUse: data.intendedUse ?? (norm.focus || "general study"),
+    scope: data.scope ?? "survey",
+    language: data.language ?? "en",
+    jurisdiction: data.jurisdiction ?? null,
+    requestedEdition:
+      data.requestedEdition ??
+      /\b(?:version|edition|v)\s*(\d+(?:\.\d+)*)\b/i.exec(data.topic)?.[1] ??
+      /\b(?:postgres(?:ql)?|react|python|rust|typescript|kubernetes|wcag|node(?:\.js)?)\s+(\d+(?:\.\d+)*)\b/i.exec(
+        data.topic,
+      )?.[1] ??
+      null,
+    asOf: data.asOf ?? new Date().toISOString().slice(0, 10),
+    maxTopics: c.COURSE_MAX_TOPICS,
+    entryCapabilityIds: [...new Set(data.entryCapabilityIds)].sort(),
+  });
+  const compatibilityKey = hash(
+    JSON.stringify([
+      contractVersion,
+      c.GENERATION_MODE,
+      brief.language,
+      brief.jurisdiction?.toLowerCase(),
+      brief.requestedEdition?.toLowerCase(),
+      brief.scope.toLowerCase(),
+      brief.audience.toLowerCase(),
+      brief.intendedUse.toLowerCase(),
+      data.asOf,
+      brief.entryCapabilityIds,
+      brief.maxTopics,
+    ]),
+  );
+  const seedCompatible =
+    !data.asOf &&
+    brief.language === "en" &&
+    !brief.jurisdiction &&
+    !brief.requestedEdition &&
+    brief.scope === "survey" &&
+    brief.audience === level &&
+    brief.intendedUse === "general study" &&
+    !brief.entryCapabilityIds.length &&
+    brief.maxTopics >= 5;
+  const legacyKey = courseCacheKey(
     c.GENERATION_MODE,
     norm.topic,
     level,
     norm.focus,
   );
+  const familyKey = hash(legacyKey + compatibilityKey);
+  const seedCutoff = new Date(Date.now() - 90 * 86400000);
   // Embedded outside the transaction, and cached for the worker when this becomes a generation.
   const knowledge = data.priorKnowledge
     ? await priorKnowledgeVectors(data.priorKnowledge, { userId })
     : [];
   const db = getDatabase();
-  const where = {
-    cacheKey,
+  const freshCourses = () => ({
+    OR: [
+      { familyKey, compatibilityKey, validUntil: { gt: new Date() } },
+      ...(seedCompatible
+        ? [
+            {
+              cacheKey: legacyKey,
+              slug: { startsWith: "seed-" },
+              createdAt: { gt: seedCutoff },
+              familyKey: null,
+            },
+          ]
+        : []),
+    ],
     kind: "CANONICAL" as const,
     status: "PUBLISHED" as const,
     deletedAt: null,
-  };
-  const first = await db.course.findFirst({ where, select: { id: true } });
+  });
+  const first = await db.course.findFirst({
+    where: freshCourses(),
+    select: { id: true },
+  });
   const vector = first
     ? null
     : await cachedEmbedding(topicText(norm.topic, level, norm.focus), {
@@ -104,16 +192,35 @@ export async function submitCourse(
       });
   const record = await db.$transaction(
     async (tx) => {
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${cacheKey},0))`;
-      const exact = await tx.course.findFirst({ where, select: { id: true } });
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${familyKey},0))`;
+      const exact = await tx.course.findFirst({
+        where: freshCourses(),
+        select: { id: true, cacheKey: true },
+      });
+      const previous = exact
+        ? null
+        : await tx.course.findFirst({
+            where: { familyKey, status: "PUBLISHED", deletedAt: null },
+            orderBy: { createdAt: "desc" },
+            select: { id: true },
+          });
+      const cacheKey =
+        exact?.cacheKey ??
+        (previous ? hash(familyKey + previous.id) : familyKey);
       const near =
-        !exact && vector
+        !exact && !previous && vector
           ? await nearestCourse(
               tx,
               vector,
               vectorModelName(),
               level,
               c.SEMANTIC_CACHE_MAX_DISTANCE,
+              {
+                compatibilityKey,
+                language: brief.language,
+                seedCompatible,
+                seedCutoff,
+              },
             )
           : undefined;
       const createdAt = new Date();
@@ -153,11 +260,20 @@ export async function submitCourse(
         (await tx.generationJob.create({
           data: {
             cacheKey,
+            planningBrief: brief,
+            familyKey,
+            compatibilityKey,
             topic: norm.topic,
             level,
             steerDirection: norm.focus || null,
+            limitedSources: options.limitedSources ?? false,
           },
         }));
+      if (existing && options.limitedSources && !existing.limitedSources)
+        await tx.generationJob.update({
+          where: { id: existing.id },
+          data: { limitedSources: true },
+        });
       const request = await tx.courseRequest.create({
         data: {
           ...base,
@@ -169,9 +285,10 @@ export async function submitCourse(
       if (!existing) {
         await tx.generationJob.update({
           where: { id: job.id },
-          data: { bullmqJobId: "course-generate-" + job.id },
+          data: { bullmqJobId: generationJobId(job.id) },
         });
-        await admit("gen", userId, ip, job.id);
+        if (options.chargeQuota !== false)
+          await admit("gen", userId, ip, job.id);
       }
       return request;
     },

@@ -11,6 +11,7 @@ import {
   FileText,
   GitFork,
   Globe,
+  Hammer,
   Layers,
   ListTree,
   Lock,
@@ -47,6 +48,7 @@ import type { EditCommand } from "./editor.client.tsx";
 import { courseCalendar, courseMarkdown, download } from "./export.ts";
 import { computeStates, isDone, summarize } from "./node-state.ts";
 import { LessonDrawer, OutlineView, SkillTree, TreeLegend } from "./tree.client.tsx";
+import { BuildPanel } from "./build-panel.client.tsx";
 
 type View = "tree" | "outline" | "edit";
 
@@ -81,6 +83,7 @@ export function CourseView({ course }: { course: CourseDetail }) {
     return s === "available" || s === "metadata-only";
   });
   const owner = course.isOwner;
+  const building = course.build !== null && course.build.status !== "COMPLETE";
 
   const selectedLesson = lessons.find((l) => l.id === selected) ?? null;
 
@@ -235,6 +238,10 @@ export function CourseView({ course }: { course: CourseDetail }) {
             <LinkButton href={lessonPath(course.id, next.id)}>
               <Play /> {stats.done + stats.known > 0 ? "Continue" : "Start learning"}
             </LinkButton>
+          ) : building ? (
+            <Badge tone="info" className="h-10 px-4 text-sm">
+              <Hammer /> {lessons.length ? "More lessons on the way" : "Building your first lesson"}
+            </Badge>
           ) : (
             <Badge tone="success" className="h-10 px-4 text-sm">
               <Check /> Course complete
@@ -287,7 +294,10 @@ export function CourseView({ course }: { course: CourseDetail }) {
         </StatusBanner>
       ) : null}
 
+      {course.build ? <BuildPanel course={{ ...course, build: course.build }} /> : null}
+
       {/* Roadmap */}
+      {lessons.length ? (
       <div className="rounded-3xl bg-white/70 p-4 shadow-card ring-1 ring-stone-200/60 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <Tabs
@@ -314,6 +324,7 @@ export function CourseView({ course }: { course: CourseDetail }) {
           )}
         </div>
       </div>
+      ) : null}
 
       <LessonDrawer
         course={course}

@@ -35,6 +35,21 @@ const codes: Record<string, StatusCopy> = {
   GENERATION_QUOTA: { title: "Daily course limit reached", body: "This generation would go past today's limit. Cached courses still open for free." },
   QUIZ_UNAVAILABLE: { title: "The course couldn't be finished", body: "We found sources but couldn't build quizzes from them. Try again, or rephrase the topic." },
   INVALID_MODULE: { title: "The course couldn't be finished", body: "Planning produced a module we couldn't use. Try again." },
+  INVALID_FILTER: { title: "That filter isn't available", body: "Clear the filters and pick one of the listed options." },
+  INSUFFICIENT_SOURCE_COVERAGE: { title: "Not enough verified sources", body: "Too few lessons found a real source. A broader topic usually works." },
+  SOURCE_VERIFICATION_RETRIES_EXHAUSTED: { title: "Sources kept failing to load", body: "The source providers didn't answer after several tries. This is usually temporary." },
+  GENERATION_FAILED: { title: "The build stopped", body: "A service we depend on kept failing while your course was being built." },
+  JOB_FAILED: { title: "The build stopped", body: "A service we depend on kept failing while your course was being built." },
+  RESUME_LOCKED: { title: "Resume isn't open yet", body: "A paused build can resume 24 hours after it stopped. The countdown shows when." },
+  BUILD_NOT_PAUSED: { title: "This build isn't paused", body: "It's either still building or already finished. Reload to see its state." },
+  NOT_ENROLLED: { title: "Join the course first", body: "Only learners enrolled in this course can resume its build." },
+  QUEUE_NOT_NEEDED: { title: "Your build is running normally", body: "The build queue opens when a build hits a daily limit or a provider fails." },
+  INVALID_PROMO: { title: "That code didn't work", body: "Check the code from the builder and try again." },
+  PROMO_USED: { title: "You've already used this code", body: "Each promo code works once per account." },
+  PROMO_EXHAUSTED: { title: "This code has been fully used", body: "Ask the builder for a new one." },
+  ESSENTIAL_SERVICE_DOWN: { title: "A core service is down", body: "Building with limited sources needs the language model, embeddings, PostgreSQL and Redis. Try again once they're back." },
+  BUILD_HEALTHY: { title: "Your build is healthy", body: "Limited sources are only offered when a build hits a limit or an error." },
+  BUILD_PAUSED: { title: "This build is paused", body: "Resume it from the course page when the countdown ends." },
 };
 
 const statusFallback: Record<number, string> = {
@@ -46,6 +61,7 @@ const statusFallback: Record<number, string> = {
   413: "TOO_LARGE",
   415: "CONTENT_TYPE",
   422: "INVALID_EDIT",
+  423: "ESSENTIAL_SERVICE_DOWN",
   429: "RATE_LIMITED",
   503: "UNAVAILABLE",
 };

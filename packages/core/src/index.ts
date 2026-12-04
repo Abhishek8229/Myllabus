@@ -1,5 +1,7 @@
 import { pingDatabase } from "@myllabus/db";
 import { pingRedis } from "@myllabus/queue";
+/** For scripts (evals, key checks) that exit once their live calls are done. */
+export { closeRedis } from "@myllabus/queue";
 
 export async function checkReadiness() {
   const results = await Promise.allSettled([pingDatabase(), pingRedis()]);
@@ -12,7 +14,51 @@ export {
   cachedEmbedding,
   topicText,
   courseCacheKey,
+  requestSnapshot,
 } from "./intake/generate.ts";
+export type { SubmitOptions } from "./intake/generate.ts";
+export {
+  capPlan,
+  sessionWindow,
+  sessionExpired,
+  resumeAvailableAt,
+  resumeState,
+  syllabusTopics,
+} from "./build/session.ts";
+export {
+  terms,
+  topicScore,
+  matchThreshold,
+  selectTopicCandidates,
+  assignResources,
+  needsTopicVideoSearch,
+  pickSources,
+} from "./build/candidates.ts";
+export type { PoolCandidate, TopicRef } from "./build/candidates.ts";
+export {
+  readCourseBuild,
+  resumeCourseBuild,
+  buildView,
+} from "./build/status.ts";
+export type { BuildView } from "./build/status.ts";
+export { fallbackView } from "./fallback/view.ts";
+export type {
+  FallbackView,
+  ServiceStatus,
+  ServiceState,
+} from "./fallback/view.ts";
+export { serviceHealth, noteLlmBudgetExhausted } from "./fallback/health.ts";
+export {
+  requestFallback,
+  joinBuildQueue,
+  leaveBuildQueue,
+  redeemPromo,
+  continueWithLimitedSources,
+  dispatchBuildQueue,
+  queuePosition,
+} from "./fallback/queue.ts";
+export { sourceKinds } from "./courses/library.ts";
+export type { SourceKind } from "./courses/library.ts";
 export {
   applyPriorKnowledgeSkips,
   priorKnowledgeVectors,
@@ -26,7 +72,7 @@ export {
   maxPriorKnowledgeStatements,
 } from "./progress/prior-knowledge.ts";
 export type { PriorKnowledgeMatch } from "./progress/prior-knowledge.ts";
-export { BudgetExceeded } from "@myllabus/ai";
+export { BudgetExceeded, ProviderCapExceeded } from "@myllabus/ai";
 export * from "./courses/access.ts";
 import { accessUseCase } from "./courses/access.ts";
 import * as courses from "./forks/manage.ts";
@@ -54,3 +100,5 @@ export {
   updateTimezone,
   learnerLimits,
 } from "./progress/dashboard.ts";
+export * from "./build/curriculum.ts";
+export { compileGraph } from "./skill-tree/plan.ts";

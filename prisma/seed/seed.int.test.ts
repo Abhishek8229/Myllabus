@@ -27,6 +27,7 @@ function seed() {
         PATH: process.env["PATH"] ?? "",
         DATABASE_URL: process.env["DATABASE_URL"] ?? "",
         GENERATION_MODE: "fixture",
+        COURSE_MAX_TOPICS: "40",
       },
     },
   );
@@ -116,7 +117,7 @@ describe("pnpm db:seed", () => {
     expect(items.map((c) => c.title)).toEqual(seedCourses.map((c) => c.title));
     expect(items.every((c) => c.lessonCount === 5)).toBe(true);
     expect(new Set(items.flatMap((c) => c.sourceMix))).toEqual(
-      new Set(["article", "video", "readme"]),
+      new Set(["article", "video", "repo"]),
     );
     const videos = page.parse(
       await (await browse(request("/api/courses?source=video"))).json(),
@@ -124,6 +125,16 @@ describe("pnpm db:seed", () => {
     expect(videos.items.map((c) => c.title)).toEqual([
       "Machine learning foundations",
     ]);
+    // "readme" is the earlier name of the repository filter and still works.
+    const [repos, readmes] = await Promise.all(
+      ["repo", "readme"].map(async (source) =>
+        page.parse(
+          await (await browse(request("/api/courses?source=" + source))).json(),
+        ),
+      ),
+    );
+    expect(readmes?.items).toEqual(repos?.items);
+    expect(repos?.items.length).toBeGreaterThan(0);
   });
 
   it("shows attribution and serves quizzes without answer keys", async () => {

@@ -4,7 +4,6 @@ import {
   documentSchema,
   repoName,
   normalizeUrl,
-  ProviderBusy,
   ProviderError,
 } from "../document.ts";
 import { fetchWeb } from "../firecrawl-pool/web.ts";
@@ -17,8 +16,6 @@ const githubMeta = z.object({
   description: z.string().nullable(),
 });
 async function github(ctx: SourceContext, path: string, raw = false) {
-  if (!(await ctx.guard.units("github:rpm", 1, 30, 60)))
-    throw new ProviderBusy(60000);
   const headers: Record<string, string> = {
     Accept: raw
       ? "application/vnd.github.raw+json"
@@ -26,8 +23,11 @@ async function github(ctx: SourceContext, path: string, raw = false) {
   };
   if (ctx.config.GITHUB_TOKEN)
     headers["Authorization"] = "Bearer " + ctx.config.GITHUB_TOKEN;
-  return ctx.guard.paid("github", 0, () =>
-    ctx.http("https://api.github.com/" + path, { headers }, raw),
+  // Search and REST share the per-minute, hourly and daily caps (AGENTS.md section 10).
+  return ctx.guard.capped("github", {}, () =>
+    ctx.guard.paid("github", 0, () =>
+      ctx.http("https://api.github.com/" + path, { headers }, raw),
+    ),
   );
 }
 export async function searchGithub(

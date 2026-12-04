@@ -22,7 +22,9 @@ async function entries(ctx: SourceContext, params: Record<string, string>) {
   if (release === null) throw new ReferenceUnavailable(429);
   let xml: string;
   try {
-    xml = z.string().parse(await referenceRequest(ctx, url, {}, true));
+    xml = z
+      .string()
+      .parse(await referenceRequest(ctx, "arxiv", url, { raw: true }));
   } finally {
     await release?.();
   }

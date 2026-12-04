@@ -2,7 +2,6 @@
 
 import {
   Compass,
-  FileText,
   Plus,
   Search,
   SlidersHorizontal,
@@ -11,7 +10,6 @@ import {
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { GitHubIcon, YouTubeIcon } from "../../components/icons.tsx";
 import { Button, LinkButton } from "../../components/ui/button.tsx";
 import { Tabs } from "../../components/ui/tabs.client.tsx";
 import { fetchCourseList } from "../../lib/api.ts";
@@ -23,6 +21,8 @@ import { EmptyState, StatusBanner } from "../app/states.tsx";
 import {
   CourseCard,
   CourseCardSkeleton,
+  SourceIcon,
+  sourceKindLabels,
 } from "../courses/course-card.client.tsx";
 
 type Sort = CourseListQuery["sort"];
@@ -47,11 +47,14 @@ const levels = [
   { key: "INTERMEDIATE", label: "Intermediate" },
   { key: "ADVANCED", label: "Advanced" },
 ];
+// One pill per source family of the 7-source pipeline; "readme" links map to Repos server-side.
 const sourcesFilter = [
   { key: "", label: "Any source", icon: null },
-  { key: "video", label: "Video", icon: <YouTubeIcon className="size-3.5 text-red-500" /> },
-  { key: "article", label: "Articles", icon: <FileText className="size-3.5" /> },
-  { key: "readme", label: "READMEs", icon: <GitHubIcon className="size-3.5" /> },
+  ...(["video", "article", "paper", "qa", "wiki", "repo"] as const).map((kind) => ({
+    key: kind,
+    label: sourceKindLabels[kind].many,
+    icon: <SourceIcon kind={kind} className="size-3.5" />,
+  })),
 ];
 
 export function ExploreLibrary() {
@@ -61,7 +64,9 @@ export function ExploreLibrary() {
   const [q, setQ] = useState(params.get("q") ?? "");
   const sort = (["trending", "top", "new"] as const).find((s) => s === params.get("sort")) ?? "trending";
   const level = params.get("level") ?? "";
-  const source = params.get("source") ?? "";
+  // Old links used "readme" for repositories.
+  const rawSource = params.get("source") ?? "";
+  const source = rawSource === "readme" ? "repo" : rawSource;
   const query = params.get("q") ?? "";
   const [attempt, setAttempt] = useState(0);
   const key = JSON.stringify([query, sort, level, source, attempt]);

@@ -54,6 +54,18 @@ export const candidateSchema = z.object({
     "WIKIPEDIA_ARTICLE",
   ]),
   externalId: z.string().max(160).optional(),
+  /**
+   * YouTube metadata from the bulk videos.list check made at discovery time. Ingestion reuses it
+   * instead of spending another quota unit, while it is fresh.
+   */
+  video: z
+    .object({
+      durationSeconds: z.number().int().positive(),
+      channel: z.string().max(200),
+      description: z.string().max(5000),
+      checkedAt: z.iso.datetime(),
+    })
+    .optional(),
 });
 export type Candidate = z.infer<typeof candidateSchema>;
 export const documentSchema = candidateSchema.extend({
@@ -108,10 +120,22 @@ export class ProviderBusy extends Error {
     this.retryMs = retryMs;
   }
 }
+/** A provider's 24-hour cap is spent. The call is skipped, not retried, until the reset. */
+export class ProviderExhausted extends Error {
+  readonly provider: string;
+  readonly resetMs: number;
+  constructor(provider: string, resetMs: number) {
+    super("Provider daily cap reached");
+    this.provider = provider;
+    this.resetMs = resetMs;
+  }
+}
 export async function request(
   url: string,
   options: RequestInit = {},
   raw = false,
+  /** Receives the response headers of a successful call, for providers that report usage. */
+  observe?: (headers: Headers) => void,
 ): Promise<unknown> {
   const res = await fetch(url, {
     ...options,
@@ -140,6 +164,7 @@ export async function request(
   }
   const reader = res.body?.getReader();
   if (!reader) throw new ProviderError(502);
+  observe?.(res.headers);
   const parts: Uint8Array[] = [];
   let size = 0;
   for (;;) {

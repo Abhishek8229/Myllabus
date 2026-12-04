@@ -13,6 +13,9 @@ const guard: ProviderGuard = {
     await admit?.();
     return call();
   },
+  capped: (_provider, _usage, run) => run(),
+  record: () => Promise.resolve(),
+  exhaust: () => Promise.resolve(),
 };
 describe("verified source adapters", () => {
   it("keeps a verified YouTube duration and metadata when the transcript is unavailable", async () => {

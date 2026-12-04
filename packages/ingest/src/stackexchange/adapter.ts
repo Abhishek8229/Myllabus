@@ -30,6 +30,13 @@ const envelope = z.object({
   error_id: z.number().optional(),
   quota_remaining: z.number().int().nonnegative().optional(),
 });
+// Stack Exchange quotas reset at midnight UTC.
+function msUntilUtcMidnight(now = new Date()) {
+  return (
+    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1) -
+    now.getTime()
+  );
+}
 
 async function items(
   ctx: SourceContext,
@@ -41,7 +48,11 @@ async function items(
   url.search = new URLSearchParams({ site, ...params }).toString();
   if (ctx.config.STACKEXCHANGE_KEY)
     url.searchParams.set("key", ctx.config.STACKEXCHANGE_KEY);
-  const data = envelope.parse(await referenceRequest(ctx, url));
+  const data = envelope.parse(
+    await referenceRequest(ctx, "stackexchange", url),
+  );
+  if (data.quota_remaining === 0)
+    await ctx.guard.exhaust("stackexchange", msUntilUtcMidnight());
   if (data.backoff || data.quota_remaining === 0)
     await ctx.guard.referenceBackoff?.(
       url.hostname,

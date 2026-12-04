@@ -191,7 +191,7 @@ export const courseCard = z.object({
   upvoteCount: z.number(),
   forkCount: z.number(),
   enrollmentCount: z.number(),
-  sourceMix: z.array(z.enum(["video", "readme", "article"])),
+  sourceMix: z.array(z.enum(["video", "article", "paper", "qa", "wiki", "repo"])),
   kind: z.enum(["CANONICAL", "FORK"]),
   forkedFrom: z.object({ id: z.string(), title: z.string(), owner: z.string().nullable() }).nullable(),
   viewerUpvoted: z.boolean(),
@@ -387,3 +387,115 @@ export const saveTimezone = (timezone: string) =>
     method: "PATCH",
     json: { timezone },
   });
+
+// ---------------------------------------------------------------- long-course builds and fallback
+
+export const buildSchema = z.object({
+  status: z.enum(["BUILDING", "PAUSED", "COMPLETE"]),
+  session: z.number(),
+  total: z.number(),
+  readyCount: z.number(),
+  outcomes: z.array(z.string()).optional(),
+  pendingCount: z.number(),
+  unavailableCount: z.number(),
+  sessionEndsAt: z.string(),
+  pauseReason: z.enum(["SESSION_TIMEOUT", "PROVIDER_EXHAUSTED", "BUDGET_EXHAUSTED", "BUILD_ERROR"]).nullable(),
+  exhaustedProvider: z.string().nullable(),
+  pausedAt: z.string().nullable(),
+  resumeAvailableAt: z.string().nullable(),
+  completedAt: z.string().nullable(),
+  canResume: z.boolean(),
+  resumeInSeconds: z.number().nullable(),
+  topics: z.array(
+    z.object({
+      key: z.string(),
+      title: z.string(),
+      objectives: z.array(z.string()),
+      moduleId: z.string(),
+      position: z.number(),
+      status: z.enum(["PENDING", "BUILDING", "READY", "UNAVAILABLE"]),
+      lessonId: z.string().nullable(),
+      alternateShortfall: z.number().nullable().optional(),
+      prerequisiteKeys: z.array(z.string()).optional(),
+    }),
+  ),
+});
+export type BuildState = z.infer<typeof buildSchema>;
+
+/** GET /api/courses/[id]/build: the master syllabus with each topic's build status. */
+export function fetchBuild(courseId: string) {
+  return request(`/api/courses/${encodeURIComponent(courseId)}/build`, buildSchema.nullable(), { cache: "no-store" });
+}
+
+/** POST /api/courses/[id]/build/resume: starts the next build session once it unlocks. */
+export function resumeBuild(courseId: string) {
+  return request(`/api/courses/${encodeURIComponent(courseId)}/build/resume`, buildSchema, { method: "POST" });
+}
+
+const serviceSchema = z.object({
+  service: z.string(),
+  label: z.string(),
+  essential: z.boolean(),
+  state: z.enum(["ok", "throttled", "error", "exhausted", "down"]),
+  status: z.number().optional(),
+  window: z.string().optional(),
+  scope: z.string().optional(),
+  resetAt: z.string().optional(),
+});
+export type ServiceView = z.infer<typeof serviceSchema>;
+const queueSchema = z.object({
+  status: z.enum(["WAITING", "STARTED"]),
+  position: z.number().nullable(),
+  waiting: z.number(),
+  priority: z.boolean(),
+  blockedProvider: z.string().nullable(),
+  startedRequestId: z.string().nullable(),
+  joinedAt: z.string(),
+});
+export type QueueState = z.infer<typeof queueSchema>;
+export const fallbackSchema = z.object({
+  active: z.boolean(),
+  reason: z.enum(["healthy", "failed", "exhausted", "error"]),
+  error: z.string().nullable(),
+  problems: z.array(serviceSchema),
+  services: z.array(serviceSchema),
+  essentialDown: z.boolean(),
+  blockedProvider: z.string().nullable(),
+  limited: z.object({ locked: z.boolean(), reason: z.enum(["essential-down", "healthy"]).nullable() }),
+  topic: z.string(),
+  limitedSources: z.boolean(),
+  queue: queueSchema.nullable(),
+  contact: z.object({ gmail: z.string().nullable(), linkedin: z.string().nullable(), promoEnabled: z.boolean() }),
+});
+export type FallbackState = z.infer<typeof fallbackSchema>;
+/** When the API itself is down, the route still reports which core service failed. */
+const degradedSchema = z.object({ error: z.string(), services: z.array(serviceSchema) });
+
+/** GET /api/requests/[id]/fallback. A 503 still carries the service list when it can. */
+export async function fetchFallback(requestId: string): Promise<ApiResult<FallbackState> & { services?: ServiceView[] }> {
+  const url = `/api/requests/${encodeURIComponent(requestId)}/fallback`;
+  const result = await request(url, fallbackSchema, { cache: "no-store" });
+  if (result.ok || result.status !== 503) return result;
+  try {
+    const response = await fetch(url, { credentials: "same-origin", cache: "no-store", headers: { Accept: "application/json" } });
+    const parsed = degradedSchema.safeParse(await response.json());
+    return parsed.success ? { ...result, services: parsed.data.services } : result;
+  } catch {
+    return result;
+  }
+}
+
+/** POST (join) or DELETE (leave) /api/requests/[id]/queue. */
+export function setQueued(requestId: string, join: boolean) {
+  return request(`/api/requests/${encodeURIComponent(requestId)}/queue`, queueSchema.nullable(), { method: join ? "POST" : "DELETE" });
+}
+
+/** POST /api/requests/[id]/promo with the builder's code. */
+export function redeemPromoCode(requestId: string, code: string) {
+  return request(`/api/requests/${encodeURIComponent(requestId)}/promo`, queueSchema.nullable(), { method: "POST", json: { code } });
+}
+
+/** POST /api/requests/[id]/limited: continue with the sources that still work. */
+export function continueLimited(requestId: string) {
+  return request(`/api/requests/${encodeURIComponent(requestId)}/limited`, z.object({ requestId: z.string() }), { method: "POST" });
+}

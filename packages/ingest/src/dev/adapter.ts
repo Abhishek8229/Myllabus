@@ -36,7 +36,9 @@ export async function searchDev(
     .regex(/^[a-z0-9]{1,30}$/)
     .parse(tag);
   url.search = new URLSearchParams({ tag: siteTag, per_page: "24" }).toString();
-  const items = z.array(z.unknown()).parse(await referenceRequest(ctx, url));
+  const items = z
+    .array(z.unknown())
+    .parse(await referenceRequest(ctx, "dev", url));
   const terms = new Set(query.toLowerCase().match(/[a-z0-9]{3,}/g) ?? []);
   return items
     .flatMap((item) => {
@@ -57,7 +59,7 @@ export async function searchDev(
 export async function fetchDev(ctx: SourceContext, candidate: Candidate) {
   const id = z.string().regex(/^\d+$/).parse(candidate.externalId);
   const url = new URL("https://dev.to/api/articles/" + id);
-  const item = detail.parse(await referenceRequest(ctx, url));
+  const item = detail.parse(await referenceRequest(ctx, "dev", url));
   const [verified] = item.id.toString() === id ? candidateFor(item) : [];
   return referenceDocument(candidate, verified, {
     fetcher: "DEV_API",

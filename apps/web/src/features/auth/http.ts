@@ -1,6 +1,11 @@
 import { getAuth } from "@myllabus/core/auth";
 import { getGoogleAuthConfig } from "@myllabus/config";
-import { AccessError, RateLimited, BudgetExceeded } from "@myllabus/core";
+import {
+  AccessError,
+  RateLimited,
+  BudgetExceeded,
+  ProviderCapExceeded,
+} from "@myllabus/core";
 export const sessionActor = async (request: Request) =>
   (await getAuth()?.api.getSession({ headers: request.headers }))?.user.id ??
   null;
@@ -73,6 +78,11 @@ export function failure(error: unknown) {
       { error: error.message },
       { status: error.status, headers },
     );
+  // A shared provider cap: the model or embeddings are at a limit. Say how long to wait.
+  if (error instanceof ProviderCapExceeded) {
+    headers.set("Retry-After", String(Math.max(1, Math.ceil(error.retryMs / 1000))));
+    return Response.json({ error: "HIGH_DEMAND" }, { status: 503, headers });
+  }
   return Response.json(
     { error: error instanceof BudgetExceeded ? "HIGH_DEMAND" : "UNAVAILABLE" },
     { status: 503, headers },

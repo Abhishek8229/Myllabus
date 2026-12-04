@@ -149,8 +149,50 @@ enum GenerationJobStatus {
   SUCCEEDED
   FAILED
   CANCELLED
+  /// The build session ended with topics still unbuilt; "Resume Course Build" re-queues it.
+  PAUSED
 
   @@map("generation_job_status")
+}
+
+/// Lifecycle of a course that is built topic by topic after its syllabus is saved.
+enum CourseBuildStatus {
+  BUILDING
+  PAUSED
+  COMPLETE
+
+  @@map("course_build_status")
+}
+
+enum BuildTopicStatus {
+  PENDING
+  BUILDING
+  READY
+  /// No verified source could be found for this topic.
+  UNAVAILABLE
+
+  @@map("build_topic_status")
+}
+
+enum BuildPauseReason {
+  /// The 15-minute session window ran out.
+  SESSION_TIMEOUT
+  /// An essential provider (LLM or embeddings) hit its 24-hour cap.
+  PROVIDER_EXHAUSTED
+  /// The per-session LLM budget (LLM_JOB_BUDGET_USD) is spent.
+  BUDGET_EXHAUSTED
+  /// The worker gave up on the session after its retries; built lessons stay playable.
+  BUILD_ERROR
+
+  @@map("build_pause_reason")
+}
+
+enum BuildQueueStatus {
+  WAITING
+  STARTED
+  CANCELLED
+
+  @@map("build_queue_status")
 }
 
 enum GenerationStage {
@@ -235,17 +277,19 @@ model User {
   /// IANA zone. Streak days and calendar exports are computed in this zone.
   timezone String   @default("UTC") @db.VarChar(64)
 
-  sessions       Session[]
-  accounts       Account[]
-  ownedCourses   Course[]          @relation("CourseOwner")
-  courseRequests CourseRequest[]
-  enrollments    Enrollment[]
-  quizAttempts   QuizAttempt[]
-  upvotes        CourseUpvote[]
-  streak         UserStreak?
-  activityDays   UserActivityDay[]
-  tutorThreads   TutorThread[]
-  llmUsage       LlmUsage[]
+  sessions         Session[]
+  accounts         Account[]
+  ownedCourses     Course[]          @relation("CourseOwner")
+  courseRequests   CourseRequest[]
+  enrollments      Enrollment[]
+  quizAttempts     QuizAttempt[]
+  upvotes          CourseUpvote[]
+  streak           UserStreak?
+  activityDays     UserActivityDay[]
+  tutorThreads     TutorThread[]
+  llmUsage         LlmUsage[]
+  buildQueue       BuildQueueEntry[]
+  promoRedemptions PromoRedemption[]
 
   @@map("users")
 }
@@ -308,6 +352,9 @@ model Verification {
 /// FORK (owned, editable, parent_course_id points at what it was forked from).
 /// x_courses_kind_shape_chk enforces that shape in SQL.
 model Course {
+  familyKey        String?          @map("family_key") @db.Char(64)
+  compatibilityKey String?          @map("compatibility_key") @db.Char(64)
+  validUntil       DateTime?        @map("valid_until") @db.Timestamptz(3)
   id               String           @id @default(uuid(7)) @db.Uuid
   slug             String           @unique @db.VarChar(120)
   kind             CourseKind
@@ -362,9 +409,11 @@ model Course {
   enrollments    Enrollment[]
   requests       CourseRequest[]
   generationJob  GenerationJob?
+  build          CourseBuild?
 
   /// One live canonical course per cache key. Regeneration archives the old row first.
   @@unique([cacheKey], map: "courses_cache_key_live_key", where: raw("kind = 'CANONICAL' AND status <> 'ARCHIVED' AND deleted_at IS NULL"))
+  @@index([familyKey, validUntil])
   @@index([status, visibility, upvoteCount(sort: Desc)], map: "courses_browse_idx")
   @@index([parentCourseId])
   @@index([rootCourseId])
@@ -383,8 +432,9 @@ model Module {
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  course  Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
-  lessons Lesson[]
+  course      Course             @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  lessons     Lesson[]
+  buildTopics CourseBuildTopic[]
 
   /// Target of the composite FK from lessons: a lesson's module must be in the lesson's course.
   @@unique([courseId, id])
@@ -451,14 +501,16 @@ model Lesson {
   urlCache UrlCache? @relation(fields: [urlCacheId], references: [id], onDelete: SetNull)
 
   /// Edges where this lesson is the prerequisite.
-  unlocksEdges      SkillTreeEdge[]  @relation("EdgeFromLesson")
+  unlocksEdges      SkillTreeEdge[]   @relation("EdgeFromLesson")
   /// Edges where this lesson is the dependent.
-  prerequisiteEdges SkillTreeEdge[]  @relation("EdgeToLesson")
+  prerequisiteEdges SkillTreeEdge[]   @relation("EdgeToLesson")
   practiceLinks     PracticeLink[]
   chunks            LessonChunk[]
   progress          LessonProgress[]
   quizAttempts      QuizAttempt[]
   tutorThreads      TutorThread[]
+  alternates        LessonAlternate[]
+  buildTopic        CourseBuildTopic?
 
   /// Composite FK target so edges and progress rows cannot cross courses.
   @@unique([courseId, id])
@@ -570,9 +622,10 @@ model UrlCache {
   createdAt           DateTime                     @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt           DateTime                     @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  duplicateOf UrlCache?  @relation("UrlCacheDuplicates", fields: [duplicateOfId], references: [id], onDelete: SetNull)
-  duplicates  UrlCache[] @relation("UrlCacheDuplicates")
+  duplicateOf UrlCache?         @relation("UrlCacheDuplicates", fields: [duplicateOfId], references: [id], onDelete: SetNull)
+  duplicates  UrlCache[]        @relation("UrlCacheDuplicates")
   lessons     Lesson[]
+  alternates  LessonAlternate[]
 
   @@index([contentHash])
   @@index([expiresAt])
@@ -626,9 +679,10 @@ model CourseRequest {
   resolvedAt        DateTime?                    @map("resolved_at") @db.Timestamptz(3)
   createdAt         DateTime                     @default(now()) @map("created_at") @db.Timestamptz(3)
 
-  user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
-  course        Course?        @relation(fields: [courseId], references: [id], onDelete: SetNull)
-  generationJob GenerationJob? @relation(fields: [generationJobId], references: [id], onDelete: SetNull)
+  user          User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  course        Course?          @relation(fields: [courseId], references: [id], onDelete: SetNull)
+  generationJob GenerationJob?   @relation(fields: [generationJobId], references: [id], onDelete: SetNull)
+  queueEntry    BuildQueueEntry?
 
   @@index([userId, createdAt(sort: Desc)])
   @@index([cacheKey])
@@ -640,34 +694,166 @@ model CourseRequest {
 /// One row per real generation run (a cache miss). The partial unique index
 /// guarantees at most one in-flight job per cache key.
 model GenerationJob {
-  id             String              @id @default(uuid(7)) @db.Uuid
-  cacheKey       String              @map("cache_key") @db.Char(64)
-  topic          String              @db.VarChar(200)
-  level          CourseLevel
-  steerDirection String?             @map("steer_direction") @db.VarChar(500)
-  status         GenerationJobStatus @default(QUEUED)
-  stage          GenerationStage?
-  progressPct    Int                 @default(0) @map("progress_pct")
+  planningBrief    Json?               @map("planning_brief")
+  familyKey        String?             @map("family_key") @db.Char(64)
+  compatibilityKey String?             @map("compatibility_key") @db.Char(64)
+  id               String              @id @default(uuid(7)) @db.Uuid
+  cacheKey         String              @map("cache_key") @db.Char(64)
+  topic            String              @db.VarChar(200)
+  level            CourseLevel
+  steerDirection   String?             @map("steer_direction") @db.VarChar(500)
+  status           GenerationJobStatus @default(QUEUED)
+  stage            GenerationStage?
+  progressPct      Int                 @default(0) @map("progress_pct")
   /// Deterministic BullMQ job id: "course-generate-<generationId>".
-  bullmqJobId    String?             @unique @map("bullmq_job_id") @db.VarChar(200)
-  courseId       String?             @unique @map("course_id") @db.Uuid
-  attempt        Int                 @default(0)
-  errorCode      String?             @map("error_code") @db.VarChar(64)
-  errorMessage   String?             @map("error_message")
+  bullmqJobId      String?             @unique @map("bullmq_job_id") @db.VarChar(200)
+  courseId         String?             @unique @map("course_id") @db.Uuid
+  attempt          Int                 @default(0)
+  errorCode        String?             @map("error_code") @db.VarChar(64)
+  errorMessage     String?             @map("error_message")
   /// Settled costs plus outstanding usage reservations for this job.
-  costMicroUsd   Int                 @default(0) @map("cost_micro_usd")
-  startedAt      DateTime?           @map("started_at") @db.Timestamptz(3)
-  finishedAt     DateTime?           @map("finished_at") @db.Timestamptz(3)
-  createdAt      DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt      DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
+  costMicroUsd     Int                 @default(0) @map("cost_micro_usd")
+  /// Set by "Continue with limited sources": discovery skips providers that are failing or capped.
+  limitedSources   Boolean             @default(false) @map("limited_sources")
+  startedAt        DateTime?           @map("started_at") @db.Timestamptz(3)
+  finishedAt       DateTime?           @map("finished_at") @db.Timestamptz(3)
+  createdAt        DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   course   Course?         @relation(fields: [courseId], references: [id], onDelete: SetNull)
   requests CourseRequest[]
   llmUsage LlmUsage[]
+  build    CourseBuild?
 
   @@unique([cacheKey], map: "generation_jobs_cache_key_inflight_key", where: raw("status = ANY (ARRAY['QUEUED'::generation_job_status, 'RUNNING'::generation_job_status])"))
   @@index([status, createdAt])
   @@map("generation_jobs")
+}
+
+/// The long-course build of one canonical course. The worker saves the whole planned syllabus
+/// first (this row plus one CourseBuildTopic per planned lesson), then builds topic by topic in
+/// sessions of GENERATION_SESSION_MS. When a session ends with topics left, the build pauses and
+/// "Resume Course Build" unlocks BUILD_RESUME_DELAY_MS after the pause.
+model CourseBuild {
+  courseId          String            @id @map("course_id") @db.Uuid
+  generationJobId   String            @unique @map("generation_job_id") @db.Uuid
+  status            CourseBuildStatus @default(BUILDING)
+  /// 1 for the first session, incremented by every resume.
+  session           Int               @default(1)
+  sessionStartedAt  DateTime          @map("session_started_at") @db.Timestamptz(3)
+  sessionDeadlineAt DateTime          @map("session_deadline_at") @db.Timestamptz(3)
+  pauseReason       BuildPauseReason? @map("pause_reason")
+  /// Capped provider that stopped the build, for PROVIDER_EXHAUSTED.
+  exhaustedProvider String?           @map("exhausted_provider") @db.VarChar(40)
+  /// When the build stopped at its first unbuilt topic.
+  pausedAt          DateTime?         @map("paused_at") @db.Timestamptz(3)
+  resumeAvailableAt DateTime?         @map("resume_available_at") @db.Timestamptz(3)
+  completedAt       DateTime?         @map("completed_at") @db.Timestamptz(3)
+  /// The validated plan (packages/ai planSchema), so later sessions never re-plan.
+  plan              Json
+  createdAt         DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  course        Course             @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  generationJob GenerationJob      @relation(fields: [generationJobId], references: [id], onDelete: Cascade)
+  topics        CourseBuildTopic[]
+
+  @@index([status])
+  @@map("course_builds")
+}
+
+/// One planned lesson of a long-course build. A lesson row exists only once the topic is READY,
+/// so every stored lesson keeps its verified primary source.
+model CourseBuildTopic {
+  alternateShortfall Int?             @map("alternate_shortfall")
+  id                 String           @id @default(uuid(7)) @db.Uuid
+  courseId           String           @map("course_id") @db.Uuid
+  moduleId           String           @map("module_id") @db.Uuid
+  moduleIndex        Int              @map("module_index")
+  lessonIndex        Int              @map("lesson_index")
+  /// Build order across the course: module order, then lesson order.
+  position           Int
+  key                String           @db.VarChar(50)
+  title              String           @db.VarChar(200)
+  objectives         String[]         @default([])
+  status             BuildTopicStatus @default(PENDING)
+  lessonId           String?          @unique @map("lesson_id") @db.Uuid
+  /// Build session that last worked on this topic.
+  session            Int?
+  builtAt            DateTime?        @map("built_at") @db.Timestamptz(3)
+  createdAt          DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  build  CourseBuild @relation(fields: [courseId], references: [courseId], onDelete: Cascade)
+  module Module      @relation(fields: [courseId, moduleId], references: [courseId, id], onDelete: Cascade)
+  lesson Lesson?     @relation(fields: [lessonId], references: [id], onDelete: NoAction)
+
+  @@unique([courseId, key])
+  @@unique([courseId, position])
+  @@map("course_build_topics")
+}
+
+/// Up to two verified alternates per lesson, locked at build time next to the primary source.
+model LessonAlternate {
+  lessonId            String              @map("lesson_id") @db.Uuid
+  /// 1 or 2.
+  rank                Int
+  urlCacheId          String?             @map("url_cache_id") @db.Uuid
+  sourceType          SourceType          @map("source_type")
+  sourceUrl           String              @map("source_url")
+  sourceTitle         String              @map("source_title") @db.VarChar(300)
+  sourceAuthor        String?             @map("source_author") @db.VarChar(200)
+  sourceLicense       String?             @map("source_license") @db.VarChar(64)
+  contentCompleteness ContentCompleteness @map("content_completeness")
+  estimatedMinutes    Int                 @map("estimated_minutes")
+  youtubeVideoId      String?             @map("youtube_video_id") @db.VarChar(11)
+  sourceVerifiedAt    DateTime            @map("source_verified_at") @db.Timestamptz(3)
+  createdAt           DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  lesson   Lesson    @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  urlCache UrlCache? @relation(fields: [urlCacheId], references: [id], onDelete: SetNull)
+
+  @@id([lessonId, rank])
+  @@index([urlCacheId])
+  @@map("lesson_alternates")
+}
+
+/// The persistent first-in, first-out build queue behind the fallback banner. Promo entries go
+/// first; within a lane, entries keep their join order (UUIDv7 ids are time-ordered).
+model BuildQueueEntry {
+  id               String           @id @default(uuid(7)) @db.Uuid
+  userId           String           @map("user_id")
+  courseRequestId  String           @unique @map("course_request_id") @db.Uuid
+  status           BuildQueueStatus @default(WAITING)
+  priority         Boolean          @default(false)
+  /// Provider whose cap blocked the build when the learner joined; the entry waits for it.
+  blockedProvider  String?          @map("blocked_provider") @db.VarChar(40)
+  /// The request created when the queue started this build.
+  startedRequestId String?          @map("started_request_id") @db.Uuid
+  startedAt        DateTime?        @map("started_at") @db.Timestamptz(3)
+  createdAt        DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user          User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  courseRequest CourseRequest @relation(fields: [courseRequestId], references: [id], onDelete: Cascade)
+
+  @@index([status, priority, id])
+  @@index([userId])
+  @@map("build_queue_entries")
+}
+
+/// One row per learner and promo code. Codes live in PROMO_CODES; only their sha256 is stored.
+model PromoRedemption {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  userId    String   @map("user_id")
+  codeHash  String   @map("code_hash") @db.Char(64)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, codeHash])
+  @@index([codeHash])
+  @@map("promo_redemptions")
 }
 
 // =============================================================================

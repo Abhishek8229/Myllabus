@@ -1,4 +1,4 @@
-import { accessConfig } from "@myllabus/config";
+import { accessConfig, generationConfig } from "@myllabus/config";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { PageBody, PageHero } from "../../../../../../features/app/shell.tsx";
@@ -42,10 +42,17 @@ export default async function Page({ params }: Params) {
   } catch {
     // Documented defaults.
   }
+  // Quizzes are paused: the tab returns only when QUIZ_GENERATION_ENABLED is "true".
+  let quizzes = false;
+  try {
+    quizzes = generationConfig().QUIZ_GENERATION_ENABLED;
+  } catch {
+    // Paused by default.
+  }
   return (
     <div className="bg-study-top pt-4 pb-10">
       {/* Keyed by lesson so every panel starts fresh when the learner moves to another lesson. */}
-      <StudyRoom key={lessonId} course={result.value} lessonId={lessonId} tutorDaily={tutorDaily} tutorBurst={tutorBurst} />
+      <StudyRoom key={lessonId} course={result.value} lessonId={lessonId} tutorDaily={tutorDaily} tutorBurst={tutorBurst} quizzes={quizzes} />
     </div>
   );
 }

@@ -75,7 +75,8 @@ it("assembles lessons verified by all five native APIs with attribution and vect
   );
   stub.inject(
     "web search also links to native sources",
-    (url) => url.pathname === "/v2/search",
+    (url, body) =>
+      url.pathname === "/v2/search" && body.includes("source coverage module"),
     () =>
       HttpResponse.json({
         success: true,

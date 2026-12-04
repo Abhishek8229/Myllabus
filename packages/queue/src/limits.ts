@@ -1,6 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { getRedis } from "./index.ts";
 import type { GenerationConfig } from "@myllabus/config";
+import {
+  capKey,
+  markProviderExhausted,
+  msUntilMidnight,
+} from "./provider-caps.ts";
 // Redis TIME and sorted sets enforce a hard ceiling in every rolling minute across workers.
 const acquire = `
 local clock=redis.call('TIME')
@@ -28,12 +33,20 @@ for i=1,#KEYS do
  end
 end
 if not active then return 'fallback' end
+local today=tonumber(redis.call('GET',ARGV[9]) or '0')
+if today+tonumber(ARGV[8])>tonumber(ARGV[10]) then return 'exhausted' end
 if not best or not available('fc:global:rpm',ARGV[2],60000) or not available('fc:global:leases',ARGV[3],15000) then return 'busy' end
 local k='fc:key:'..best
 add('fc:global:rpm',60000);add('fc:global:leases',15000);add(k..':rpm',60000);add(k..':leases',15000)
 redis.call('SET',k..':used',redis.call('INCR','fc:sequence'))
 redis.call('INCRBY',k..':credits',ARGV[8]);redis.call('PEXPIREAT',k..':credits',ARGV[6])
+redis.call('INCRBY',ARGV[9],ARGV[8]); if redis.call('PTTL',ARGV[9])<0 then redis.call('PEXPIRE',ARGV[9],ARGV[11]) end
 return best`;
+/**
+ * Reserves one Firecrawl call. "fallback" means no key is active (send the call to Jina),
+ * "exhausted" means today's FIRECRAWL_DAILY_CREDITS are spent, and "busy" means a minute or
+ * concurrency window is full.
+ */
 export async function acquireFirecrawl(
   fingerprints: string[],
   c: GenerationConfig,
@@ -42,6 +55,7 @@ export async function acquireFirecrawl(
   const lease = randomUUID();
   const now = new Date();
   const reset = Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1);
+  const daily = { id: "credits", scope: "utc-day" } as const;
   const result = await getRedis().eval(
     acquire,
     fingerprints.length,
@@ -54,7 +68,19 @@ export async function acquireFirecrawl(
     reset,
     c.FIRECRAWL_PER_KEY_MONTHLY_CREDITS,
     credits,
+    capKey("firecrawl", daily, now),
+    c.FIRECRAWL_DAILY_CREDITS,
+    msUntilMidnight("UTC", now) + 3600000,
   );
+  if (result === "exhausted") {
+    await markProviderExhausted(
+      "firecrawl",
+      "utc-day",
+      msUntilMidnight("UTC", now),
+      "credits",
+    );
+    return result;
+  }
   if (result === "busy" || result === "fallback") return result;
   if (typeof result !== "string" || !fingerprints.includes(result))
     throw new Error("Invalid lease response");

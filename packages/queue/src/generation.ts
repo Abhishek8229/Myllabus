@@ -31,11 +31,19 @@ export function queueFor(name: QueueName) {
 export function workerConnection() {
   return new Redis(getRedisUrl(), { maxRetriesPerRequest: null });
 }
-export async function enqueueGeneration(generationId: string) {
+/** BullMQ ID of a generation's parent job. Resumed sessions get a new ID (session 2 onward). */
+export function generationJobId(generationId: string, session = 1) {
+  return (
+    "course-generate-" +
+    generationId +
+    (session > 1 ? "-s" + String(session) : "")
+  );
+}
+export async function enqueueGeneration(generationId: string, session = 1) {
   await queueFor(queueNames.courseGenerate).add(
     "generate",
     generationPayload.parse({ generationId }),
-    { jobId: "course-generate-" + generationId },
+    { jobId: generationJobId(generationId, session) },
   );
 }
 export async function closeQueues() {

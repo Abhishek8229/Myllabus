@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { planEdges } from "./plan.ts";
+import { compileGraph, planEdges } from "./plan.ts";
 const keys = ["a", "b", "c", "d", "e"];
 const base = {
   title: "Course",
@@ -24,4 +24,36 @@ it("keeps strong prerequisites, bridges omitted lessons and removes redundant ed
     { from: "a", to: "c", confidence: 1 },
     { from: "c", to: "d", confidence: 1 },
   ]);
+});
+
+it("localizes cycles without implicating descendants and preserves reachability after reduction", () => {
+  const link = (from: string, to: string) => ({ from, to });
+  const graph = [
+    link("a", "b"),
+    link("b", "c"),
+    link("a", "c"),
+    link("c", "d"),
+  ];
+  const full = compileGraph(keys, graph);
+  expect(full.reducedHardEdges).not.toContainEqual(link("a", "c"));
+  expect(compileGraph(keys, full.reducedHardEdges).closure).toEqual(
+    full.closure,
+  );
+  expect(compileGraph(keys, [...graph, link("c", "b")]).cycles).toEqual([
+    ["b", "c"],
+  ]);
+  expect(
+    planEdges({
+      ...base,
+      modules: [
+        {
+          ...base.modules[0],
+          title: "Short",
+          query: "short",
+          lessons: [{ key: "one", title: "One", objectives: ["Do one thing"] }],
+        },
+      ],
+      edges: [],
+    }),
+  ).toEqual([]);
 });

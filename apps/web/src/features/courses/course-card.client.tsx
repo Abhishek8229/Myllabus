@@ -1,6 +1,6 @@
 "use client";
 
-import { Clock, FileText, GitFork, Layers, ThumbsUp, Users } from "lucide-react";
+import { Clock, FileText, GitFork, GraduationCap, Layers, Library, MessagesSquare, ThumbsUp, Users } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { GitHubIcon, YouTubeIcon } from "../../components/icons.tsx";
@@ -21,10 +21,16 @@ export function SourceIcon({ kind, className }: { kind: SourceKind; className?: 
   switch (kind) {
     case "video":
       return <YouTubeIcon className={cn("text-red-500", className)} />;
-    case "readme":
+    case "repo":
       return <GitHubIcon className={cn("text-stone-800", className)} />;
     case "article":
       return <FileText className={cn("size-4 text-stone-500", className)} />;
+    case "paper":
+      return <GraduationCap className={cn("size-4 text-indigo-600", className)} />;
+    case "qa":
+      return <MessagesSquare className={cn("size-4 text-amber-600", className)} />;
+    case "wiki":
+      return <Library className={cn("size-4 text-stone-700", className)} />;
     default: {
       const unreachable: never = kind;
       return unreachable;
@@ -32,8 +38,18 @@ export function SourceIcon({ kind, className }: { kind: SourceKind; className?: 
   }
 }
 
+/** Badge and filter names: Video, Articles & Guides, Papers, Q&A, Wiki, Repos. */
+export const sourceKindLabels: Record<SourceKind, { one: string; many: string }> = {
+  video: { one: "Video", many: "Video" },
+  article: { one: "Article", many: "Articles & Guides" },
+  paper: { one: "Paper", many: "Papers" },
+  qa: { one: "Q&A answer", many: "Q&A" },
+  wiki: { one: "Wiki article", many: "Wiki" },
+  repo: { one: "Repository", many: "Repos" },
+};
+
 export function sourceLabel(kind: SourceKind) {
-  return kind === "video" ? "Video" : kind === "readme" ? "README" : "Article";
+  return sourceKindLabels[kind].one;
 }
 
 export function UpvoteButton({
@@ -101,7 +117,10 @@ export function CourseCard({ course }: { course: CourseCardData }) {
         <Badge tone="ember">{levelLabel(course.level)}</Badge>
         <span className="ml-auto flex items-center gap-1.5">
           {course.sourceMix.map((k) => (
-            <SourceIcon key={k} kind={k} className="size-3.5" />
+            <span key={k} title={sourceKindLabels[k].many} className="inline-flex">
+              <SourceIcon kind={k} className="size-3.5" />
+              <span className="sr-only">{sourceKindLabels[k].many}</span>
+            </span>
           ))}
         </span>
       </div>

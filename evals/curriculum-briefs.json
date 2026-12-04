@@ -1,0 +1,78 @@
+[
+  {
+    "id": "broad-at-two",
+    "subject": "Earth system science",
+    "maxTopics": 2,
+    "edition": null,
+    "evidenceEdition": null,
+    "steps": [
+      "Trace a carbon reservoir",
+      "Estimate carbon flux",
+      "Balance a carbon budget",
+      "Defend a mitigation scenario"
+    ],
+    "elective": "Classify historical instruments",
+    "resources": [
+      "Trace a carbon reservoir",
+      "Defend a mitigation scenario"
+    ],
+    "expectedIssues": [],
+    "primaryCount": 2
+  },
+  {
+    "id": "edition-conflict",
+    "subject": "PostgreSQL query planning",
+    "maxTopics": 4,
+    "edition": "18",
+    "evidenceEdition": "17",
+    "steps": [
+      "Interpret a cost estimate",
+      "Compare scan strategies",
+      "Diagnose cardinality error",
+      "Defend a query plan"
+    ],
+    "elective": null,
+    "resources": [
+      "Interpret a cost estimate",
+      "Defend a query plan"
+    ],
+    "expectedIssues": [
+      "UNSUPPORTED_VERSION"
+    ],
+    "primaryCount": 2
+  },
+  {
+    "id": "sparse-manuscripts",
+    "subject": "Historical manuscript dating",
+    "maxTopics": 2,
+    "edition": null,
+    "evidenceEdition": null,
+    "steps": [
+      "Identify a watermark",
+      "Date a watermark by provenance"
+    ],
+    "elective": null,
+    "resources": [
+      "Identify a watermark and date a watermark by provenance"
+    ],
+    "expectedIssues": [],
+    "primaryCount": 1
+  },
+  {
+    "id": "single-performance",
+    "subject": "Music notation",
+    "maxTopics": 1,
+    "edition": null,
+    "evidenceEdition": null,
+    "steps": [
+      "Read a clef",
+      "Transpose a melody"
+    ],
+    "elective": null,
+    "resources": [
+      "Read a clef and transpose a melody"
+    ],
+    "expectedIssues": [],
+    "primaryCount": 1
+  }
+]

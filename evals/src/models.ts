@@ -10,7 +10,11 @@ import {
   planCourse,
   rankSources,
 } from "@myllabus/ai";
-import { generationConfig, getOptionalDatabaseUrl } from "@myllabus/config";
+import {
+  generationConfig,
+  getOptionalDatabaseUrl,
+  getOptionalRedisUrl,
+} from "@myllabus/config";
 import type { Fixture, FixtureCandidate } from "./fixtures.ts";
 import { planLessons } from "./fixtures.ts";
 
@@ -100,6 +104,8 @@ export function liveRequirements() {
   if (c.GENERATION_MODE !== "live") missing.push("GENERATION_MODE=live");
   if (!getOptionalDatabaseUrl())
     missing.push("DATABASE_URL (the usage ledger enforces budgets)");
+  if (!getOptionalRedisUrl())
+    missing.push("REDIS_URL (live model calls pass the shared provider caps)");
   if (!c.LLM_MODEL_FAST) missing.push("LLM_MODEL_FAST");
   if (!c.LLM_MODEL_SMART) missing.push("LLM_MODEL_SMART");
   const keys = {

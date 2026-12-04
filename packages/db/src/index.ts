@@ -40,4 +40,5 @@ export {
   indexLesson,
   lessonEmbeddings,
   nearestCourse,
+  rankEvidence,
 } from "./vector/generation.ts";

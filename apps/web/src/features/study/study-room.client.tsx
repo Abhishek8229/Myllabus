@@ -27,7 +27,7 @@ import {
 
 type Tab = "summary" | "notes" | "quiz" | "practice" | "tutor";
 
-export function StudyRoom({ course, lessonId, tutorDaily, tutorBurst }: { course: CourseDetail; lessonId: string; tutorDaily: number; tutorBurst: number }) {
+export function StudyRoom({ course, lessonId, tutorDaily, tutorBurst, quizzes = false }: { course: CourseDetail; lessonId: string; tutorDaily: number; tutorBurst: number; quizzes?: boolean }) {
   const lessons = allLessons(course);
   const index = lessons.findIndex((l) => l.id === lessonId);
   const lesson = lessons[index];
@@ -164,11 +164,12 @@ export function StudyRoom({ course, lessonId, tutorDaily, tutorBurst }: { course
             )}
             <SourceAttribution lesson={lesson} />
           </div>
+          <AlternateSources alternates={lesson.alternates} />
           {metadataOnly ? (
             <StatusBanner tone="info" icon={<FileText />} title={lesson.sourceType === "YOUTUBE_VIDEO" ? "No transcript for this source" : "Research abstract"}>
               {lesson.sourceType === "YOUTUBE_VIDEO"
-                ? "The quiz and tutor are limited to the available video information."
-                : "The tutor uses the abstract, and this lesson has no quiz."}
+                ? "The tutor is limited to the available video information."
+                : "The tutor uses the abstract for this lesson."}
             </StatusBanner>
           ) : null}
         </section>
@@ -185,7 +186,7 @@ export function StudyRoom({ course, lessonId, tutorDaily, tutorBurst }: { course
                 items={[
                   { key: "summary", label: "Summary", icon: <BookOpen /> },
                   { key: "notes", label: "My notes", icon: <NotebookPen /> },
-                  { key: "quiz", label: "Quiz", icon: <ListChecks /> },
+                  ...(quizzes ? [{ key: "quiz" as const, label: "Quiz", icon: <ListChecks /> }] : []),
                   { key: "practice", label: "Practice", icon: <Code /> },
                   { key: "tutor", label: "Tutor", icon: <MessageSquare /> },
                 ]}
@@ -194,7 +195,7 @@ export function StudyRoom({ course, lessonId, tutorDaily, tutorBurst }: { course
             <div role="tabpanel" className="min-h-0 flex-1 overflow-y-auto p-5">
               {tab === "summary" ? <SummaryPanel lesson={lesson} detail={detail} /> : null}
               {tab === "notes" ? <NotesPanel lessonId={lesson.id} /> : null}
-              {tab === "quiz" ? (
+              {quizzes && tab === "quiz" ? (
                 <QuizPanel
                   lessonId={lesson.id}
                   metadataOnly={metadataOnly}
@@ -276,7 +277,7 @@ function ReaderPane({ lesson, detail }: { lesson: CourseLesson; detail: LessonDe
         </span>
         <p className="mt-5 font-mono text-[11px] tracking-[0.16em] text-stone-500 uppercase">{sourceLabel(kind)} · {sourceHost(lesson.sourceUrl)}</p>
         <h2 className="mt-2 font-display text-xl font-semibold text-stone-900">{lesson.sourceTitle}</h2>
-        <p className="mt-3 text-[15px] leading-7 text-stone-600">This {kind === "readme" ? "README" : "article"} opens on its original site. Read it there, then come back to quiz yourself and ask the tutor.</p>
+        <p className="mt-3 text-[15px] leading-7 text-stone-600">This {kind === "repo" ? "README" : sourceLabel(kind).toLowerCase()} opens on its original site. Read it there, then come back to take notes and ask the tutor.</p>
         <LinkButton href={lesson.sourceUrl} target="_blank" rel="noopener noreferrer nofollow" size="lg" className="mt-6">
           Open original source <ExternalLink />
         </LinkButton>
@@ -308,6 +309,44 @@ function SourceAttribution({ lesson }: { lesson: CourseLesson }) {
       >
         Open original source <ExternalLink className="size-3.5" />
       </a>
+    </div>
+  );
+}
+
+/** The two verified alternates locked with this lesson's primary source at build time. */
+function AlternateSources({ alternates }: { alternates: CourseLesson["alternates"] }) {
+  if (!alternates.length) return null;
+  return (
+    <div className="rounded-2xl bg-white p-4 shadow-card sm:p-5">
+      <p className="font-mono text-[11px] tracking-[0.16em] text-stone-500 uppercase">Alternate sources</p>
+      <ul className="mt-3 space-y-2">
+        {alternates.map((a) => {
+          const kind = sourceKind(a);
+          return (
+            <li key={a.rank} className="flex items-center gap-3 rounded-xl p-2.5 ring-1 ring-stone-200">
+              <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-stone-100">
+                <SourceIcon kind={kind} className="size-4" />
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-medium text-stone-900">{a.sourceTitle}</p>
+                <p className="truncate text-xs text-stone-500">
+                  {sourceLabel(kind)} · {a.sourceAuthor ?? sourceHost(a.sourceUrl)}
+                  {a.sourceLicense ? ` · ${a.sourceLicense}` : ""} · {formatMinutes(a.estimatedMinutes)}
+                </p>
+              </div>
+              <a
+                href={a.sourceUrl}
+                target="_blank"
+                rel="noopener noreferrer nofollow"
+                className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg px-2.5 text-xs font-medium text-stone-800 ring-1 ring-stone-300 hover:bg-stone-50"
+              >
+                Open <ExternalLink className="size-3" />
+                <span className="sr-only">{a.sourceTitle}</span>
+              </a>
+            </li>
+          );
+        })}
+      </ul>
     </div>
   );
 }

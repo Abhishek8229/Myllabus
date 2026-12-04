@@ -1,4 +1,5 @@
 import { generationConfig } from "@myllabus/config";
+import type { CappedProvider, CapUsage } from "@myllabus/config";
 import { getDatabase, indexSource } from "@myllabus/db";
 import { cachedEmbedding } from "@myllabus/core";
 import { providerRequest, vectorModelName } from "@myllabus/ai";
@@ -10,6 +11,8 @@ import {
   candidateSchema,
   documentSchema,
   normalizeUrl,
+  ProviderError,
+  ProviderExhausted,
 } from "@myllabus/ingest";
 import type { Candidate, SearchProvider } from "@myllabus/ingest";
 import {
@@ -17,6 +20,13 @@ import {
   releaseFirecrawl,
   takeUnits,
   getRedis,
+  acquireProvider,
+  backoffProvider,
+  markProviderExhausted,
+  recordProviderUsage,
+  reportProviderError,
+  reportProviderSuccess,
+  ProviderCapExceeded,
 } from "@myllabus/queue";
 import { z } from "zod";
 import { randomUUID } from "node:crypto";
@@ -70,10 +80,49 @@ function sources(generationJobId: string, transport?: Transport) {
       },
       paid: (name, cost, run, admit) =>
         providerRequest(name, cost, { generationJobId }, run, admit),
+      capped: cappedCall,
+      record: recordProviderUsage,
+      exhaust: (provider, resetMs) =>
+        markProviderExhausted(provider, "utc-day", resetMs),
     },
     transport ??
       (c.GENERATION_MODE === "fixture" ? fixtureTransport : undefined),
   );
+}
+/**
+ * The worker side of ProviderGuard.capped: shared Redis caps around one provider call, with
+ * cap errors translated to the ingest package's ProviderBusy (wait and retry) and
+ * ProviderExhausted (skip until the daily reset).
+ */
+async function cappedCall<T>(
+  provider: CappedProvider,
+  usage: CapUsage,
+  run: () => Promise<T>,
+) {
+  let release: () => Promise<void>;
+  try {
+    release = await acquireProvider(provider, usage);
+  } catch (error) {
+    if (error instanceof ProviderCapExceeded)
+      throw error.daily
+        ? new ProviderExhausted(provider, error.retryMs)
+        : new ProviderBusy(error.retryMs);
+    throw error;
+  }
+  try {
+    const result = await run();
+    await reportProviderSuccess(provider).catch(() => undefined);
+    return result;
+  } catch (error) {
+    if (error instanceof ProviderError) {
+      if (error.status === 429) await backoffProvider(provider, error.retryMs);
+      else if (error.httpStatus >= 500 || [401, 403].includes(error.httpStatus))
+        await reportProviderError(provider, error.httpStatus);
+    }
+    throw error;
+  } finally {
+    await release();
+  }
 }
 const ttl = 86400000;
 export async function discover(
@@ -96,7 +145,7 @@ export async function discover(
   if (cached && cached.expiresAt > new Date()) return cached.id;
   const results = z
     .array(candidateSchema)
-    .max(8)
+    .max(50)
     .parse(await sources(id, transport).search(provider, query, scope));
   const fields = {
     query,
@@ -106,7 +155,8 @@ export async function discover(
     ),
     resultCount: results.length,
     expiresAt: new Date(Date.now() + (results.length ? ttl : 600000)),
-    quotaCost: provider === "YOUTUBE_SEARCH" ? 100 : 0,
+    // search.list (100 units) plus the bulk videos.list check (1 unit).
+    quotaCost: provider === "YOUTUBE_SEARCH" ? 101 : 0,
   };
   return (
     await db.searchCache.upsert({

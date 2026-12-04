@@ -424,8 +424,9 @@ describe("deterministic generation", () => {
       }),
     ).toEqual(
       expect.arrayContaining([
-        { operation: "COURSE_PLAN", _count: 1 },
-        { operation: "SOURCE_RANK", _count: 2 },
+        { operation: "COURSE_PLAN", _count: 13 },
+        // One ranking per topic: the long-course build ranks topic by topic.
+        { operation: "SOURCE_RANK", _count: 6 },
         { operation: "LESSON_QUIZ", _count: 6 },
       ]),
     );

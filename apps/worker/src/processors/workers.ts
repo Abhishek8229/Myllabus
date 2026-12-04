@@ -3,16 +3,23 @@ import {
   BudgetExceeded,
   settleAbandonedUsage,
   ModelRequestError,
+  ProviderCapExceeded,
 } from "@myllabus/ai";
 import { generationConfig } from "@myllabus/config";
 import { getDatabase } from "@myllabus/db";
-import { ProviderBusy, ProviderError } from "@myllabus/ingest";
+import { dispatchBuildQueue, noteLlmBudgetExhausted } from "@myllabus/core";
+import {
+  ProviderBusy,
+  ProviderError,
+  ProviderExhausted,
+} from "@myllabus/ingest";
 import {
   queueFor,
   queueNames,
   workerConnection,
   closeQueues,
   enqueueGeneration,
+  generationJobId,
   generationPayload,
 } from "@myllabus/queue";
 import type { Transport } from "./sources.ts";
@@ -38,22 +45,26 @@ async function reconcile() {
       },
       orderBy: { id: "asc" },
       take: 100,
-      select: { id: true, status: true },
+      select: { id: true, status: true, bullmqJobId: true },
     });
     for (const row of rows) {
       if (row.status === "FAILED") {
         await refundFailedGeneration(row.id);
         continue;
       }
-      const job = await queueFor(queueNames.courseGenerate).getJob(
-        "course-generate-" + row.id,
-      );
-      if (!job) await enqueueGeneration(row.id);
-      else if (await job.isFailed()) await failCourse(row.id, "JOB_FAILED");
+      // Resumed sessions run under "course-generate-<id>-s<session>".
+      const bullmqId = row.bullmqJobId ?? generationJobId(row.id);
+      const job = await queueFor(queueNames.courseGenerate).getJob(bullmqId);
+      if (!job) {
+        const session = /-s(\d+)$/.exec(bullmqId)?.[1];
+        await enqueueGeneration(row.id, session ? Number(session) : 1);
+      } else if (await job.isFailed()) await failCourse(row.id, "JOB_FAILED");
     }
     cursor = rows.at(-1)?.id;
-    if (rows.length < 100) return;
+    if (rows.length < 100) break;
   }
+  // The persistent build queue starts waiting builds once their blocking quota resets.
+  await dispatchBuildQueue();
 }
 export async function startGenerationWorkers(
   onError: () => void,
@@ -77,7 +88,7 @@ export async function startGenerationWorkers(
     {
       name: queueNames.ingestGithub,
       concurrency: 4,
-      limiter: { max: 60, duration: 60000 },
+      limiter: { max: c.GITHUB_RPM, duration: 60000 },
     },
     { name: queueNames.lessonEnrich, concurrency: 4 },
     { name: queueNames.ingestReference, concurrency: 4 },
@@ -107,7 +118,7 @@ export async function startGenerationWorkers(
           }
           if (name === queueNames.courseGenerate) {
             if (!token) throw new Error("Missing worker lock");
-            await processCourse(job, token);
+            await processCourse(job, token, transport);
             return;
           }
           return await processChild(job, transport);
@@ -116,12 +127,26 @@ export async function startGenerationWorkers(
           const providerError =
             error instanceof ProviderError ||
             error instanceof ModelRequestError;
+          if (error instanceof BudgetExceeded && error.scope === "daily")
+            await noteLlmBudgetExhausted().catch(() => undefined);
+          // A spent 24-hour cap: children skip their source, the parent waits for the reset.
+          const daily =
+            (error instanceof ProviderCapExceeded && error.daily) ||
+            error instanceof ProviderExhausted;
+          if (daily && name !== queueNames.courseGenerate) {
+            await job.log("Provider daily cap reached");
+            throw new UnrecoverableError("PROVIDER_EXHAUSTED");
+          }
           if (
             error instanceof ProviderBusy ||
+            error instanceof ProviderCapExceeded ||
             (providerError && error.status === 429) ||
             (error instanceof BudgetExceeded && error.scope === "daily")
           ) {
-            const ms = error instanceof BudgetExceeded ? 60000 : error.retryMs;
+            const ms =
+              error instanceof BudgetExceeded
+                ? 60000
+                : Math.min(error.retryMs, 300000);
             await queueFor(name).rateLimit(ms);
             throw Worker.RateLimitError();
           }

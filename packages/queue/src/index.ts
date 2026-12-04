@@ -58,3 +58,17 @@ export {
 } from "./limits.ts";
 export * from "./generation.ts";
 export { admit, RateLimited } from "./access-limits.ts";
+export {
+  ProviderCapExceeded,
+  acquireProvider,
+  recordProviderUsage,
+  markProviderExhausted,
+  backoffProvider,
+  reportProviderError,
+  reportProviderSuccess,
+  providerStates,
+  providerRemaining,
+  capKey,
+  msUntilMidnight,
+} from "./provider-caps.ts";
+export type { ProviderState } from "./provider-caps.ts";

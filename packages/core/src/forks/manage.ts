@@ -3,6 +3,7 @@ import { getDatabase, copyCurriculum } from "@myllabus/db";
 import type { Prisma } from "@myllabus/db";
 import { reviseForkLesson } from "@myllabus/ai";
 import { admit, AccessError, courseId, readable } from "../courses/access.ts";
+import { buildSelect, buildView } from "../build/status.ts";
 import { z } from "zod";
 const title = z.string().trim().min(1).max(200),
   version = z.number().int().positive(),
@@ -106,17 +107,32 @@ export async function readCourse(actor: string | null, id: string, ip: string) {
               videoEndSeconds: true,
               contentCompleteness: true,
               estimatedMinutes: true,
+              alternates: {
+                orderBy: { rank: "asc" },
+                select: {
+                  rank: true,
+                  sourceType: true,
+                  sourceUrl: true,
+                  sourceTitle: true,
+                  sourceAuthor: true,
+                  sourceLicense: true,
+                  contentCompleteness: true,
+                  estimatedMinutes: true,
+                },
+              },
             },
           },
         },
       },
+      build: { select: buildSelect },
     },
   });
   if (!row) throw new AccessError(404, "NOT_FOUND");
   // The owner's user ID stays server-side; readers only learn whether they own the course.
-  const { ownerId, skillTreeEdges, upvotes, ...course } = row;
+  const { ownerId, skillTreeEdges, upvotes, build, ...course } = row;
   return {
     ...course,
+    build: build ? buildView(build) : null,
     isOwner: actor !== null && ownerId === actor,
     viewerUpvoted: upvotes.length > 0,
     edges: skillTreeEdges.map((e) => ({

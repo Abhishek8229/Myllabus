@@ -1,3 +1,4 @@
+import * as ai from "@myllabus/ai";
 // Stage 3 failure modes: transient provider errors and timeouts retry with backoff, provider 429s
 // wait without spending an attempt, permanent 4xx failures drop one source without failing the
 // course, and a course with no verifiable sources fails openly and refunds the learner's quota.
@@ -68,12 +69,22 @@ function cookie(id: string) {
   return value;
 }
 
+/** The fetch child for a URL, whichever topic of the first build session verified it. */
 async function childJob(queue: QueueName, generationId: string, url: string) {
-  const job = await queueFor(queue).getJob(
-    generationId + "-fetch-" + digest(url),
-  );
-  if (!job) throw new Error("Missing child job for " + url);
-  return job;
+  for (let position = 0; position < 40; position++)
+    for (const phase of ["fetch", "rfetch"]) {
+      const job = await queueFor(queue).getJob(
+        generationId +
+          "-s1-" +
+          phase +
+          "-" +
+          String(position) +
+          "-" +
+          digest(url),
+      );
+      if (job) return job;
+    }
+  throw new Error("Missing child job for " + url);
 }
 
 async function courseShape(courseId: string | null) {
@@ -112,6 +123,7 @@ describe("worker retry, timeout and failure paths", () => {
     );
     const throttled = stub.inject(
       "videos.list 429",
+      // The bulk videos.list check of the first module's single search.list call.
       (u) =>
         u.pathname === "/youtube/v3/videos" &&
         u.searchParams.get("id") === "fixture0000",
@@ -167,11 +179,10 @@ describe("worker retry, timeout and failure paths", () => {
       [2, 1],
     );
     expect(await timedOut.isCompleted()).toBe(true);
-    const waited = await childJob(
-      queueNames.ingestYoutube,
-      job.id,
-      "https://www.youtube.com/watch?v=fixture0000",
+    const waited = await queueFor(queueNames.sourceDiscover).getJob(
+      job.id + "-s1-msearch-0-0-YOUTUBE_SEARCH",
     );
+    if (!waited) throw new Error("Missing module search job");
     // The rate-limited start went back to waiting without spending one of the 5 attempts.
     expect(waited.attemptsStarted - waited.attemptsMade).toBe(1);
     expect([waited.attemptsMade, (waited.stacktrace ?? []).length]).toEqual([
@@ -187,22 +198,27 @@ describe("worker retry, timeout and failure paths", () => {
     expect(dropped.failedReason).toBe("PERMANENT_FAILURE");
     expect(dropped.attemptsMade).toBe(1);
 
-    // Losing one source costs one lesson (5 of 6 still meets the 70% coverage rule) and the
-    // remaining prerequisite chain stays connected.
+    // Losing the only source of one topic marks that topic unavailable; the other five lessons
+    // are built and the prerequisite chain stays connected around the gap.
     const shape = await courseShape(job.courseId);
     expect(shape.lessons).toEqual([
       "lesson-0",
       "lesson-1",
       "lesson-2",
       "lesson-3",
-      "lesson-4",
+      "lesson-5",
     ]);
     expect(shape.edges).toEqual([
       "lesson-0>lesson-1",
       "lesson-1>lesson-2",
       "lesson-2>lesson-3",
-      "lesson-3>lesson-4",
+      "lesson-3>lesson-5",
     ]);
+    expect(
+      await getDatabase().courseBuildTopic.findFirstOrThrow({
+        where: { courseId: job.courseId ?? "", key: "lesson-4" },
+      }),
+    ).toMatchObject({ status: "UNAVAILABLE", lessonId: null });
     expect(shape.sources).not.toContain(
       "https://github.com/myllabus-fixtures/unit-4",
     );
@@ -231,25 +247,17 @@ describe("worker retry, timeout and failure paths", () => {
   it("recovers omitted rankings with lesson searches and isolates an unavailable quiz", async () => {
     const topic = "Cryptographic certificates";
     const db = getDatabase();
-    // Simulate an under-matching model response before discovery finishes.
-    stub.inject(
-      "partial ranking",
-      (url) =>
-        url.pathname.endsWith("/search") &&
-        url.searchParams.get("q")?.includes(topic) === true,
-      async () => {
-        const job = await db.generationJob.findFirstOrThrow({
-          where: { topic },
-        });
-        await getRedis().set(
-          "generation:" + job.id + ":ranking:0",
-          JSON.stringify({ matches: [] }),
-          "EX",
-          300,
-        );
-        return undefined;
-      },
-    );
+    // Omit the first verified rankings, as an under-matching live ranker can.
+    const originalRank = ai.rankSources;
+    const omitted = new Set(["lesson-0", "lesson-1", "lesson-2"]);
+    const rankStub = vi
+      .spyOn(ai, "rankSources")
+      .mockImplementation((lessons, ...rest) => {
+        const key = lessons[0]?.key;
+        return key && omitted.delete(key)
+          ? Promise.resolve({ matches: [] })
+          : originalRank(lessons, ...rest);
+      });
     const recovery = stub.inject(
       "lesson search",
       (url, body) => url.pathname === "/v2/search" && body.includes("Explain "),
@@ -317,6 +325,7 @@ describe("worker retry, timeout and failure paths", () => {
       ).toMatchObject({ cachedQuizJson: null });
       expect(lessons.some((l) => l.cachedQuizJson !== null)).toBe(true);
     } finally {
+      rankStub.mockRestore();
       stub.clear();
     }
   }, 120_000);
@@ -339,7 +348,7 @@ describe("worker retry, timeout and failure paths", () => {
       const job = await settledJob(requestId);
       expect(job).toMatchObject({
         status: "FAILED",
-        errorCode: "NO_VERIFIED_SOURCES",
+        errorCode: "SYLLABUS_NO_EVIDENCE",
       });
       await vi.waitFor(async () => {
         expect(
@@ -359,7 +368,7 @@ describe("worker retry, timeout and failure paths", () => {
           status,
           z.object({ status: z.string(), error: z.string().nullable() }),
         ),
-      ).toMatchObject({ status: "FAILED", error: "NO_VERIFIED_SOURCES" });
+      ).toMatchObject({ status: "FAILED", error: "SYLLABUS_NO_EVIDENCE" });
       const stream = await events(
         call("GET", "/api/requests/" + requestId + "/events", {
           cookie: cookie("gamma"),
@@ -369,7 +378,7 @@ describe("worker retry, timeout and failure paths", () => {
       const frames = eventReader(stream);
       expect(await frames.next()).toMatchObject({
         event: "failed",
-        data: { status: "FAILED", error: "NO_VERIFIED_SOURCES" },
+        data: { status: "FAILED", error: "SYLLABUS_NO_EVIDENCE" },
       });
       expect(await frames.closed()).toBe(true);
       expect(await db.course.count()).toBe(courses);
@@ -451,7 +460,9 @@ describe("worker retry, timeout and failure paths", () => {
     const paused = await db.generationJob.findUniqueOrThrow({
       where: { id: generationJobId ?? "" },
     });
-    expect(paused).toMatchObject({ status: "RUNNING", stage: "DISCOVERING" });
+    // The second module's discovery runs while its first topic builds.
+    expect(paused.status).toBe("RUNNING");
+    expect(["DISCOVERING", "INGESTING"]).toContain(paused.stage);
     stopWorkers = await startGenerationWorkers(vi.fn(), providerTransport);
     const finished = await settledJob(requestId);
     expect(finished.status).toBe("SUCCEEDED");

@@ -2,15 +2,56 @@ import { createHash } from "node:crypto";
 import { generateText, Output, embedMany } from "ai";
 import { z } from "zod";
 import { generationConfig } from "@myllabus/config";
+import type { CapUsage } from "@myllabus/config";
 import { reserveUsage, settleUsage } from "@myllabus/db/ledger";
+import {
+  acquireProvider,
+  backoffProvider,
+  reportProviderError,
+  reportProviderSuccess,
+} from "@myllabus/queue";
 import { languageModel, embeddingModel } from "./providers.ts";
 import { modelError, ModelRequestError } from "./provider-error.ts";
 export { ModelRequestError } from "./provider-error.ts";
 import { tokenPrice } from "./pricing.ts";
 export { BudgetExceeded, settleAbandonedUsage } from "@myllabus/db/ledger";
+export { ProviderCapExceeded } from "@myllabus/queue";
 export interface Context {
   generationJobId?: string;
   userId?: string;
+}
+
+/**
+ * Runs one live model call inside the shared Redis caps: LLM_RPM and LLM_CONCURRENCY for the
+ * language model, EMBEDDING_RPM, EMBEDDING_TPM and EMBEDDING_DAILY_REQUESTS for embeddings.
+ * A provider 429 makes every process back off; other failures are recorded for the status
+ * banner. Fixture mode never reaches this, so offline evals need no Redis.
+ */
+async function capped<T>(
+  provider: "llm" | "embeddings",
+  usage: CapUsage,
+  run: () => Promise<T>,
+) {
+  const release = await acquireProvider(provider, usage);
+  try {
+    const result = await run();
+    await reportProviderSuccess(provider).catch(() => undefined);
+    return result;
+  } catch (error) {
+    const failure = modelError(error);
+    if (failure instanceof ModelRequestError) {
+      if (failure.status === 429)
+        await backoffProvider(provider, failure.retryMs).catch(() => undefined);
+      else if (failure.status >= 500 || [401, 403].includes(failure.status))
+        await reportProviderError(provider, failure.status).catch(
+          () => undefined,
+        );
+    } else if (error instanceof Error && error.name === "TimeoutError")
+      await reportProviderError(provider, 504).catch(() => undefined);
+    throw error;
+  } finally {
+    await release();
+  }
 }
 const limits = {
   INTAKE_NORMALIZE: [1000, 300, 0.2],
@@ -64,7 +105,13 @@ export async function generate<T, R>(
   finalize?: (output: T) => R,
 ) {
   const c = generationConfig();
-  const [maxIn, maxOut, temperature] = limits[operation];
+  const [inputLimit, maxOut, temperature] = limits[operation];
+  // Curriculum passes carry structured records. Never cut a capability or evidence ID mid-JSON.
+  const input = JSON.stringify(data);
+  const structured = promptVersion.startsWith("backward-");
+  const bytes = Buffer.byteLength(input) + Buffer.byteLength(system) + 32;
+  if (structured && bytes > 65000) throw new Error("CURRICULUM_CONTEXT_LIMIT");
+  const maxIn = structured ? bytes : inputLimit;
   const model =
     c.GENERATION_MODE === "fixture"
       ? "fixture-v1"
@@ -75,10 +122,7 @@ export async function generate<T, R>(
   const price = tokenPrice(c, provider, model);
   const prompt =
     "<data>" +
-    boundedText(
-      JSON.stringify(data),
-      Math.max(0, maxIn - Buffer.byteLength(system) - 32),
-    ) +
+    boundedText(input, Math.max(0, maxIn - Buffer.byteLength(system) - 32)) +
     "</data>";
   const maxCost = Math.ceil(maxIn * price.input + maxOut * price.output);
   const charge = await reserveUsage(
@@ -88,20 +132,24 @@ export async function generate<T, R>(
   let cost = maxCost,
     inputTokens = 0,
     outputTokens = 0,
-    succeeded = false;
+    succeeded = false,
+    dispatched = c.GENERATION_MODE === "fixture";
   try {
     let output: unknown;
     if (c.GENERATION_MODE === "fixture") output = fixture();
     else {
-      const result = await generateText({
-        model: languageModel(c, model),
-        instructions: system,
-        prompt,
-        temperature,
-        maxOutputTokens: maxOut,
-        maxRetries: 0,
-        abortSignal: AbortSignal.timeout(60000),
-        output: Output.object({ schema }),
+      const result = await capped("llm", {}, () => {
+        dispatched = true;
+        return generateText({
+          model: languageModel(c, model),
+          instructions: system,
+          prompt,
+          temperature,
+          maxOutputTokens: maxOut,
+          maxRetries: 0,
+          abortSignal: AbortSignal.timeout(60000),
+          output: Output.object({ schema }),
+        });
       });
       inputTokens = result.usage.inputTokens ?? maxIn;
       outputTokens = result.usage.outputTokens ?? maxOut;
@@ -119,7 +167,14 @@ export async function generate<T, R>(
       cost = 0;
     throw failure;
   } finally {
-    await settleUsage(charge, inputTokens, outputTokens, cost, succeeded);
+    // A call the caps never let through costs nothing.
+    await settleUsage(
+      charge,
+      inputTokens,
+      outputTokens,
+      dispatched ? cost : 0,
+      succeeded,
+    );
   }
 }
 export function vectorModelName() {
@@ -160,19 +215,25 @@ export async function embedTexts(texts: string[], ctx: Context) {
   );
   let tokens = 0,
     cost = maximum,
-    ok = false;
+    ok = false,
+    dispatched = c.GENERATION_MODE === "fixture";
   try {
     let vectors: number[][];
     if (c.GENERATION_MODE === "fixture") {
       vectors = values.map(fixtureEmbedding);
     } else {
-      const response = await embedMany({
-        model: embeddingModel(c),
-        values,
-        maxParallelCalls: 1,
-        maxRetries: 0,
-        abortSignal: AbortSignal.timeout(30000),
-        dimensions: 1024,
+      // About four bytes per token; the TPM window is charged with this estimate.
+      const estimate = Math.ceil(tokenLimit / 4);
+      const response = await capped("embeddings", { tokens: estimate }, () => {
+        dispatched = true;
+        return embedMany({
+          model: embeddingModel(c),
+          values,
+          maxParallelCalls: 1,
+          maxRetries: 0,
+          abortSignal: AbortSignal.timeout(30000),
+          dimensions: 1024,
+        });
       });
       tokens = Number.isFinite(response.usage.tokens)
         ? response.usage.tokens
@@ -192,7 +253,7 @@ export async function embedTexts(texts: string[], ctx: Context) {
       cost = 0;
     throw failure;
   } finally {
-    await settleUsage(charge, tokens, 0, cost, ok);
+    await settleUsage(charge, tokens, 0, dispatched ? cost : 0, ok);
   }
 }
 export async function embedText(value: string, ctx: Context) {

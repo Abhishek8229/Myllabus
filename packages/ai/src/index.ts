@@ -66,7 +66,8 @@ import { fixturePlan } from "./fixtures.ts";
 export { fixturePlan, fixtureQuiz } from "./fixtures.ts";
 import { prompt as intakePrompt } from "./prompts/intake-normalize.v1.ts";
 import { prompt as planPrompt } from "./prompts/course-plan.v1.ts";
-import { prompt as rankPrompt } from "./prompts/source-rank.v2.ts";
+import { prompt as rankPrompt } from "./prompts/source-rank.v4.ts";
+import type { Topic } from "./syllabus.ts";
 export * from "./gateway.ts";
 export * from "./schemas.ts";
 export function normalizeIntake(
@@ -105,8 +106,17 @@ export function planCourse(
     ctx,
   );
 }
+/**
+ * Ranks verified candidates per lesson. Matches for one lesson arrive best first: the first is
+ * the primary source and up to two more are alternates (prompt v4).
+ */
 export function rankSources(
-  lessons: { key: string; title: string }[],
+  lessons: {
+    key: string;
+    title: string;
+    objectives?: string[];
+    retrieval?: Topic["retrieval"];
+  }[],
   candidates: {
     candidateId: string;
     title: string;
@@ -122,19 +132,32 @@ export function rankSources(
     rankingSchema,
     rankPrompt,
     { lessons, candidates },
-    () => ({
-      matches: lessons.flatMap((lesson, i) => {
-        const candidate =
+    () => {
+      const used = new Set<string>();
+      const matches = lessons.flatMap((lesson, i) => {
+        const primary =
           candidates.find((c) =>
             c.title.toLowerCase().includes(lesson.title.toLowerCase()),
           ) ?? candidates[i];
-        return candidate
-          ? [{ lessonKey: lesson.key, candidateId: candidate.candidateId }]
-          : [];
-      }),
-    }),
+        if (!primary) return [];
+        used.add(primary.candidateId);
+        // A single-lesson ranking also names up to two alternates.
+        const alternates =
+          lessons.length === 1
+            ? candidates.filter((c) => !used.has(c.candidateId)).slice(0, 2)
+            : [];
+        for (const a of alternates) used.add(a.candidateId);
+        return [primary, ...alternates].map((c) => ({
+          lessonKey: lesson.key,
+          candidateId: c.candidateId,
+        }));
+      });
+      return { matches: matches.slice(0, 8) };
+    },
     ctx,
-    "v2",
+    "v4",
   );
 }
 export { generateLessonArtifact } from "./lesson-artifact.ts";
+export * from "./syllabus.ts";
+export * from "./curriculum-planner.ts";

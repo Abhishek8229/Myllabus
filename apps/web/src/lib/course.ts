@@ -6,8 +6,10 @@ export type CourseModule = CourseDetail["modules"][number];
 export type CourseLesson = CourseModule["lessons"][number];
 export type ProgressSnapshot = NonNullable<Awaited<ReturnType<typeof readProgress>>>;
 
-export type SourceKind = "video" | "readme" | "article";
+export type SourceKind = "video" | "article" | "paper" | "qa" | "wiki" | "repo";
 export type CourseLevel = CourseDetail["level"];
+export type CourseBuild = NonNullable<CourseDetail["build"]>;
+export type LessonAlternate = CourseLesson["alternates"][number];
 
 export function slugify(value: string) {
   return (
@@ -33,13 +35,16 @@ export function sourceKind(lesson: Pick<CourseLesson, "sourceType">): SourceKind
     case "YOUTUBE_VIDEO":
       return "video";
     case "GITHUB_README":
-      return "readme";
-    case "WEB_ARTICLE":
-    case "DEV_ARTICLE":
-    case "STACKEXCHANGE_ANSWER":
+      return "repo";
     case "OPENALEX_ABSTRACT":
     case "ARXIV_ABSTRACT":
+      return "paper";
+    case "STACKEXCHANGE_ANSWER":
+      return "qa";
     case "WIKIPEDIA_ARTICLE":
+      return "wiki";
+    case "WEB_ARTICLE":
+    case "DEV_ARTICLE":
       return "article";
     default: {
       const unreachable: never = lesson.sourceType;

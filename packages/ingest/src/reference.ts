@@ -1,6 +1,13 @@
 import { DomUtils, parseDocument } from "htmlparser2";
 import { z } from "zod";
-import { documentSchema, normalizeUrl, ProviderError } from "./document.ts";
+import type { CappedProvider, CapUsage } from "@myllabus/config";
+import {
+  documentSchema,
+  normalizeUrl,
+  ProviderBusy,
+  ProviderError,
+  ProviderExhausted,
+} from "./document.ts";
 import type { Candidate, Document, SourceContext } from "./document.ts";
 
 export class ReferenceUnavailable extends Error {
@@ -20,27 +27,44 @@ export async function readReference<T>(result: Promise<T>) {
   }
 }
 
+export interface ReferenceCall {
+  options?: RequestInit;
+  raw?: boolean;
+  metering?: { provider: string; costMicroUsd: number };
+  /** Charged against the provider's caps in addition to one request. */
+  usage?: CapUsage;
+  observe?: (headers: Headers) => void;
+}
+
 export async function referenceRequest(
   ctx: SourceContext,
+  provider: CappedProvider,
   url: URL,
-  options?: RequestInit,
-  raw = false,
-  metering?: { provider: string; costMicroUsd: number },
+  call: ReferenceCall = {},
 ) {
   if (await ctx.guard.referenceBackoff?.(url.hostname))
     throw new ReferenceUnavailable(429);
   const dispatch = async () => {
     try {
-      return await ctx.http(url.href, options, raw);
+      return await ctx.guard.capped(provider, call.usage ?? {}, () =>
+        ctx.http(url.href, call.options, call.raw ?? false, call.observe),
+      );
     } catch (error) {
+      // Shared caps decide waiting and skipping; the worker handles both kinds.
+      if (error instanceof ProviderBusy || error instanceof ProviderExhausted)
+        throw error;
       const status = error instanceof ProviderError ? error.status : 502;
       if (status === 429 && error instanceof ProviderError)
         await ctx.guard.referenceBackoff?.(url.hostname, error.retryMs);
       throw new ReferenceUnavailable(status);
     }
   };
-  return metering
-    ? ctx.guard.paid(metering.provider, metering.costMicroUsd, dispatch)
+  return call.metering
+    ? ctx.guard.paid(
+        call.metering.provider,
+        call.metering.costMicroUsd,
+        dispatch,
+      )
     : dispatch();
 }
 

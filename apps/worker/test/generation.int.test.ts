@@ -69,6 +69,7 @@ let stop: (() => Promise<void>) | undefined;
 beforeAll(() => {
   vi.stubEnv("GENERATION_MODE", "fixture");
   vi.stubEnv("FIRECRAWL_API_KEYS", "fixture-a,fixture-b");
+  vi.stubEnv("QUIZ_GENERATION_ENABLED", "true");
   mock.listen({ onUnhandledRequest: "error" });
 });
 afterAll(async () => {

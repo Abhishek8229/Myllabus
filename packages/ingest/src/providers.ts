@@ -41,7 +41,7 @@ export class Sources {
   search(provider: SearchProvider, query: string, scope = "") {
     switch (provider) {
       case "YOUTUBE_SEARCH":
-        return searchYoutube(this.context, query);
+        return searchYoutube(this.context, query, scope);
       case "GITHUB_SEARCH":
         return searchGithub(this.context, query);
       case "FIRECRAWL_SEARCH":

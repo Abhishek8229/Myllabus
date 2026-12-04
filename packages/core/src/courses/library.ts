@@ -8,6 +8,15 @@ import {
   readable,
 } from "./access.ts";
 
+export const sourceKinds = [
+  "video",
+  "article",
+  "paper",
+  "qa",
+  "wiki",
+  "repo",
+] as const;
+export type SourceKind = (typeof sourceKinds)[number];
 interface BrowseRow {
   id: string;
   title: string;
@@ -19,7 +28,7 @@ interface BrowseRow {
   forkCount: number;
   enrollmentCount: number;
   lessonCount: number;
-  sourceMix: ("video" | "readme" | "article")[];
+  sourceMix: SourceKind[];
   viewerUpvoted: boolean;
   forkedFrom: { id: string; title: string; owner: string | null } | null;
 }
@@ -27,10 +36,18 @@ const querySchema = z.strictObject({
   q: z.string().trim().max(160).default(""),
   sort: z.enum(["trending", "top", "new"]).default("trending"),
   level: z.enum(["BEGINNER", "INTERMEDIATE", "ADVANCED"]).optional(),
-  source: z.enum(["video", "article", "readme"]).optional(),
+  // "readme" is the filter's earlier name for repositories; old links keep working.
+  source: z
+    .union([
+      z.enum(sourceKinds),
+      z.literal("readme").transform(() => "repo" as const),
+    ])
+    .optional(),
   cursor: z.uuid().optional(),
   limit: z.coerce.number().int().min(1).max(50).default(12),
 });
+// One mapping for the filter and the card badges: Video, Articles & Guides, Papers, Q&A, Wiki,
+// Repos. The same CASE appears twice in the query below; keep them identical.
 export const listCourses = accessUseCase(
   async (actor: string | null, ip: string, input: unknown) => {
     const parsed = querySchema.safeParse(input);
@@ -53,9 +70,13 @@ export const listCourses = accessUseCase(
           AND (${q}='' OR title ILIKE ${pattern} OR topic ILIKE ${pattern} OR summary ILIKE ${pattern}
             OR EXISTS (SELECT 1 FROM unnest(tags) AS tag WHERE tag ILIKE ${pattern}))
           AND (${source ?? null}::text IS NULL OR EXISTS (
-            SELECT 1 FROM lessons WHERE course_id=c.id AND
-              CASE source_type WHEN 'YOUTUBE_VIDEO' THEN 'video'
-                WHEN 'GITHUB_README' THEN 'readme' ELSE 'article' END = ${source ?? null}))
+            SELECT 1 FROM lessons WHERE course_id=c.id AND CASE source_type
+              WHEN 'YOUTUBE_VIDEO' THEN 'video' WHEN 'GITHUB_README' THEN 'repo'
+              WHEN 'OPENALEX_ABSTRACT' THEN 'paper' WHEN 'ARXIV_ABSTRACT' THEN 'paper'
+              WHEN 'STACKEXCHANGE_ANSWER' THEN 'qa' WHEN 'WIKIPEDIA_ARTICLE' THEN 'wiki'
+              ELSE 'article' END = ${source ?? null}))
+          -- Courses still being built (or paused) appear once their build is complete.
+          AND NOT EXISTS (SELECT 1 FROM course_builds b WHERE b.course_id=c.id AND b.status<>'COMPLETE')
           AND NOT (
             EXISTS (SELECT 1 FROM course_requests r WHERE r.user_id=${actor} AND r.course_id=c.id AND r.min_reveal_at>now())
             AND NOT EXISTS (SELECT 1 FROM course_requests r WHERE r.user_id=${actor} AND r.course_id=c.id AND r.min_reveal_at<=now())
@@ -80,10 +101,11 @@ export const listCourses = accessUseCase(
         AND ((parent.status='PUBLISHED' AND parent.visibility='PUBLIC') OR parent.owner_id=${actor})
       LEFT JOIN users owner ON owner.id=parent.owner_id
       CROSS JOIN LATERAL (
-        SELECT count(*)::int AS "lessonCount", coalesce(array_agg(DISTINCT
-          CASE source_type WHEN 'YOUTUBE_VIDEO' THEN 'video'
-            WHEN 'GITHUB_README' THEN 'readme' ELSE 'article' END
-        ), ARRAY[]::text[]) AS "sourceMix"
+        SELECT count(*)::int AS "lessonCount", coalesce(array_agg(DISTINCT CASE source_type
+              WHEN 'YOUTUBE_VIDEO' THEN 'video' WHEN 'GITHUB_README' THEN 'repo'
+              WHEN 'OPENALEX_ABSTRACT' THEN 'paper' WHEN 'ARXIV_ABSTRACT' THEN 'paper'
+              WHEN 'STACKEXCHANGE_ANSWER' THEN 'qa' WHEN 'WIKIPEDIA_ARTICLE' THEN 'wiki'
+              ELSE 'article' END), ARRAY[]::text[]) AS "sourceMix"
         FROM lessons WHERE course_id=c.id
       ) curriculum
       ORDER BY page.score DESC, page.id DESC

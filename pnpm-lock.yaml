@@ -401,6 +401,9 @@ importers:
       '@myllabus/db':
         specifier: workspace:*
         version: link:../db
+      '@myllabus/queue':
+        specifier: workspace:*
+        version: link:../queue
       ai:
         specifier: ^7.0.0
         version: 7.0.186(zod@4.6.7)

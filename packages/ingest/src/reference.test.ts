@@ -11,6 +11,9 @@ const guard: ProviderGuard = {
   acquire: () => Promise.reject(new Error("References must use their own API")),
   release: () => Promise.resolve(),
   paid: (_provider, _cost, dispatch) => dispatch(),
+  capped: (_provider, _usage, run) => run(),
+  record: () => Promise.resolve(),
+  exhaust: () => Promise.resolve(),
 };
 const config = { ...generationConfig(), GENERATION_MODE: "fixture" } as const;
 
@@ -164,5 +167,93 @@ describe("native source API fixtures", () => {
         "Renaissance source coverage module 1",
       ),
     ).resolves.toHaveLength(1);
+  });
+});
+
+describe("shared provider caps", () => {
+  it("charges every reference call to its provider and lets cap errors through untouched", async () => {
+    const calls: [string, unknown][] = [];
+    const capped: ProviderGuard["capped"] = (provider, usage, run) => {
+      calls.push([provider, usage]);
+      return run();
+    };
+    const sources = new Sources(config, { ...guard, capped }, fixtureTransport);
+    await sources.search(
+      "WIKIPEDIA_SEARCH",
+      "Renaissance source coverage module 1",
+    );
+    await sources.search(
+      "DEV_SEARCH",
+      "JavaScript source coverage module 1",
+      "javascript",
+    );
+    await sources.search(
+      "STACKEXCHANGE_SEARCH",
+      "source coverage module 1",
+      "dba",
+    );
+    await sources.search("ARXIV_SEARCH", "JavaScript source coverage module 2");
+    await sources.search(
+      "OPENALEX_SEARCH",
+      "JavaScript source coverage module 2",
+    );
+    expect(calls).toEqual([
+      ["wikipedia", {}],
+      ["dev", {}],
+      ["stackexchange", {}],
+      ["arxiv", {}],
+      ["openalex", { searches: 1 }],
+    ]);
+    const { ProviderBusy, ProviderExhausted } = await import("./document.ts");
+    const busy = new Sources(
+      config,
+      { ...guard, capped: () => Promise.reject(new ProviderBusy(1500)) },
+      fixtureTransport,
+    );
+    await expect(
+      busy.search("DEV_SEARCH", "x", "javascript"),
+    ).rejects.toBeInstanceOf(ProviderBusy);
+    const spent = new Sources(
+      config,
+      {
+        ...guard,
+        capped: () => Promise.reject(new ProviderExhausted("openalex", 60000)),
+      },
+      fixtureTransport,
+    );
+    await expect(spent.search("OPENALEX_SEARCH", "x")).rejects.toBeInstanceOf(
+      ProviderExhausted,
+    );
+  });
+
+  it("records OpenAlex spend from the cost header and marks the budget spent when none is left", async () => {
+    const record = vi
+      .fn<ProviderGuard["record"]>()
+      .mockResolvedValue(undefined);
+    const exhaust = vi
+      .fn<ProviderGuard["exhaust"]>()
+      .mockResolvedValue(undefined);
+    const transport: typeof request = async (input, options, raw, observe) => {
+      if (new URL(input).hostname === "api.openalex.org")
+        observe?.(
+          new Headers({
+            "x-ratelimit-credits-used": "0.001",
+            "x-ratelimit-remaining": "0",
+            "x-ratelimit-reset": "120",
+          }),
+        );
+      return fixtureTransport(input, options, raw);
+    };
+    const sources = new Sources(
+      config,
+      { ...guard, record, exhaust },
+      transport,
+    );
+    await sources.search(
+      "OPENALEX_SEARCH",
+      "JavaScript source coverage module 2",
+    );
+    expect(record).toHaveBeenCalledWith("openalex", "microUsd", 1000);
+    expect(exhaust).toHaveBeenCalledWith("openalex", 120000);
   });
 });

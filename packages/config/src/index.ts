@@ -53,6 +53,10 @@ export function getRedisUrl() {
   return redisUrl.parse(process.env["REDIS_URL"]);
 }
 
+export function getOptionalRedisUrl() {
+  return redisUrl.optional().parse(process.env["REDIS_URL"]);
+}
+
 export function getGoogleAuthConfig() {
   const config = auth.parse(process.env);
   if (!config.clientId || !config.clientSecret || !config.secret) {
@@ -67,3 +71,5 @@ export function getGoogleAuthConfig() {
   };
 }
 export { generationConfig, type GenerationConfig } from "./generation.ts";
+export * from "./provider-caps.ts";
+export { fallbackConfig, type FallbackConfig } from "./fallback.ts";

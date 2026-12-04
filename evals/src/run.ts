@@ -18,8 +18,9 @@ import { suites } from "./suites/index.ts";
 const usage = `Usage: pnpm evals [options]
 
   --live              Call the configured providers instead of replaying recorded outputs.
-                      Needs GENERATION_MODE=live, model ids, keys, MODEL_PRICES_JSON and a
-                      migrated DATABASE_URL (the usage ledger enforces LLM_DAILY_BUDGET_USD).
+                      Needs GENERATION_MODE=live, model ids, keys, MODEL_PRICES_JSON, a
+                      migrated DATABASE_URL (the usage ledger enforces LLM_DAILY_BUDGET_USD)
+                      and REDIS_URL (live model calls pass the shared provider caps).
   --suite <names>     Comma-separated: ${suites.map((s) => s.name).join(", ")}
   --fixture <ids>     Comma-separated fixture ids (default: all files in evals/fixtures)
   --quizzes <n>       Live quizzes generated per fixture (default 2)
@@ -82,7 +83,11 @@ async function main() {
     }
     model = liveModel(quizzes);
     const { closeDatabase } = await import("@myllabus/db");
-    close = closeDatabase;
+    const { closeRedis } = await import("@myllabus/core");
+    close = async () => {
+      await closeDatabase();
+      closeRedis();
+    };
   }
   const started = new Date();
   const results: SuiteResult[] = [];

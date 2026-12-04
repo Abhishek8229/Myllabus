@@ -15,6 +15,9 @@ function setup() {
       await admit?.();
       return run();
     },
+    capped: (_provider, _usage, run) => run(),
+    record: () => Promise.resolve(),
+    exhaust: () => Promise.resolve(),
   };
   const transport = vi.fn<typeof request>();
   return {

@@ -20,12 +20,18 @@ export async function nearestCourse(
   model: string,
   level: string,
   threshold: number,
+  policy: {
+    compatibilityKey: string;
+    language: string;
+    seedCompatible: boolean;
+    seedCutoff: Date;
+  },
 ) {
   await searchSettings(tx);
   const rows = await tx.$queryRaw<
     { id: string; distance: number }[]
   >`SELECT id, topic_embedding <=> ${vectorLiteral(values)}::vector AS distance FROM courses
- WHERE kind='CANONICAL' AND status='PUBLISHED' AND deleted_at IS NULL AND level=${level}::course_level AND language='en' AND embedding_model=${model}
+ WHERE kind='CANONICAL' AND status='PUBLISHED' AND deleted_at IS NULL AND level=${level}::course_level AND language=${policy.language} AND ((compatibility_key=${policy.compatibilityKey} AND valid_until>now()) OR (${policy.seedCompatible} AND family_key IS NULL AND slug LIKE 'seed-%' AND created_at>${policy.seedCutoff})) AND embedding_model=${model}
  ORDER BY topic_embedding <=> ${vectorLiteral(values)}::vector LIMIT 1`;
   const row = rows[0];
   return row && row.distance <= threshold ? row : undefined;
@@ -122,4 +128,20 @@ function isVector(value: unknown): value is number[] {
     value.length === 1024 &&
     value.every((n: unknown) => typeof n === "number" && Number.isFinite(n))
   );
+}
+
+/** Reciprocal rank fusion over bounded verified evidence candidates, using both independent ranks. */
+export async function rankEvidence(
+  ids: string[],
+  query: string,
+  values: number[],
+  model: string,
+) {
+  const db = getDatabaseForTutor();
+  return db.$queryRaw<{ id: string }[]>`WITH eligible AS (
+    SELECT id, embedding, to_tsvector('simple',coalesce(title,'') || ' ' || left(coalesce(content_markdown,''),6000)) AS doc
+    FROM url_cache WHERE id=ANY(${ids}::uuid[]) AND status='OK' AND expires_at>now() AND embedding_model=${model} AND duplicate_of_id IS NULL
+  ), ranked AS (SELECT id, rank() OVER (ORDER BY ts_rank(doc,plainto_tsquery('simple',${query})) DESC) AS lex,
+    rank() OVER (ORDER BY embedding <=> ${vectorLiteral(values)}::vector) AS sem FROM eligible)
+  SELECT id FROM ranked ORDER BY 1.0/(60+lex)+1.0/(60+sem) DESC,id LIMIT 4`;
 }

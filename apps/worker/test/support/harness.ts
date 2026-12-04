@@ -26,6 +26,8 @@ export function configureAuth() {
 export function configureFixtureGeneration() {
   vi.stubEnv("GENERATION_MODE", "fixture");
   vi.stubEnv("FIRECRAWL_API_KEYS", "fixture-a,fixture-b");
+  // These scenarios cover quiz grading; quiz generation is paused by default in production.
+  vi.stubEnv("QUIZ_GENERATION_ENABLED", "true");
 }
 
 /** Creates a user and a signed Better Auth session cookie, as the Google callback would. */
@@ -216,6 +218,8 @@ export async function resetProviderWindows() {
     "github:*",
     "youtube:*",
     "transcript:*",
+    "cap:*",
+    "reference:*",
     "bull:*:limiter",
   ]) {
     let cursor = "0";

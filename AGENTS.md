@@ -13,6 +13,10 @@ course, progress, quiz, notes and dashboard APIs. Verified source discovery and 
 run through the web app and worker, and prior-knowledge skips apply at enrollment. Stage 6 added
 the verification suite (critical-path integration tests, the `evals/` harness and GitHub Actions
 CI); Stage 7 adds the starter catalog (`pnpm db:seed`), `README.md` and `CONTRIBUTING.md`.
+Courses are built as long courses: the worker saves the whole syllabus first, builds it topic by
+topic in 15-minute sessions and pauses with a 24-hour "Resume Course Build"; every provider call
+passes shared Redis caps, and a fallback banner beside the build tracker offers recovery options
+when a cap or an error stops a build. Quiz generation is paused (`QUIZ_GENERATION_ENABLED`).
 Practice-link discovery, container images and production deployment below describe the target
 design.
 
@@ -20,8 +24,9 @@ design.
 
 ## 1. Product invariants
 
-1. **No invented links.** Every URL shown to a learner, stored in `lessons.source_url` or
-   `practice_links.url`, or rendered inside AI-generated text comes from a provider API response
+1. **No invented links.** Every URL shown to a learner, stored in `lessons.source_url`,
+   `lesson_alternates.source_url` or `practice_links.url`, or rendered inside AI-generated text
+   comes from a provider API response
    (YouTube Data API, GitHub REST, Firecrawl, Jina, DEV, Stack Exchange, OpenAlex, arXiv or
    MediaWiki) and is verified before it is
    saved. Language models choose among candidates by an opaque `candidateId`; model output that
@@ -160,7 +165,7 @@ apps/web    -> core, queue (producers only), db (types only), ai (tutor streamin
 apps/worker -> core, ingest, ai, queue, db, config
 core        -> db, ai, queue, config
 ingest      -> config, db (url_cache and search_cache repositories only)
-ai          -> config, db (llm_usage ledger only)
+ai          -> config, db (llm_usage ledger only), queue (shared provider caps only)
 queue       -> config
 db          -> config
 config      -> nothing internal
@@ -238,7 +243,10 @@ prisma/seed -> core, ai, ingest, db (including the vector helpers), config
   learner dashboard and limits (`/api/me`, `/api/me/limits`), lesson detail, progress, notes
   and quizzes (`/api/lessons/[id]/...`), course read/edit/delete (`/api/courses/[id]`), atomic fork
   (`/api/courses/[id]/fork`), authenticated intake (`POST /api/courses/generate`), progress polling
-  (`GET /api/requests/[id]`), SSE (`/api/requests/[id]/events`), tutor streaming
+  (`GET /api/requests/[id]`), SSE (`/api/requests/[id]/events`), the fallback banner
+  (`GET /api/requests/[id]/fallback`, `POST`/`DELETE .../queue`, `POST .../promo`,
+  `POST .../limited`), long-course builds (`GET /api/courses/[id]/build`,
+  `POST /api/courses/[id]/build/resume`), tutor streaming
   (`/api/tutor/[lessonId]`), exports (`/api/courses/[id]/export.md` and `.../schedule.ics`), Better
   Auth (`/api/auth/[...all]`), `/api/health` (liveness) and `/api/ready` (database and Redis).
 - No Prisma calls in components or actions; data access goes through `packages/core`.
@@ -257,19 +265,22 @@ Queue names are kebab-case and defined once in `packages/queue/src/names.ts`:
 
 | Queue | Purpose | Concurrency and limits |
 | --- | --- | --- |
-| `course-generate` | Flow parent: plan, check the graph, fan out discovery, assemble | concurrency 2 |
-| `source-discover` | YouTube, GitHub and Firecrawl search, reading `search_cache` first | concurrency 4 |
-| `ingest-youtube` | `videos.list` checks and transcript extraction | limiter `TRANSCRIPT_RPM` per minute |
+| `course-generate` | Flow parent, one per build session: plan and save the syllabus, then build topics in order until the session ends | concurrency 2 |
+| `source-discover` | YouTube, GitHub, Firecrawl and reference search, reading `search_cache` first | concurrency 4 |
+| `ingest-youtube` | Transcript extraction (`videos.list` already ran in bulk at discovery) | limiter `TRANSCRIPT_RPM` per minute |
 | `ingest-web` | Firecrawl key pool with Jina fallback | `setGlobalConcurrency(FIRECRAWL_GLOBAL_CONCURRENCY)`, limiter `FIRECRAWL_GLOBAL_RPM` per 60 s |
-| `ingest-github` | README and repository metadata | concurrency 4, limiter 60 per minute |
+| `ingest-github` | README and repository metadata | concurrency 4, limiter `GITHUB_RPM` per minute |
 | `ingest-reference` | DEV articles, accepted Stack Exchange answers, OpenAlex and arXiv abstracts, Wikipedia extracts | concurrency 4, provider-specific backoff |
-| `embed-batch` | Batched embeddings, up to 96 inputs per call | concurrency 2 |
-| `lesson-enrich` | Generate-once notes and quiz | concurrency 4, higher priority than backfills |
-| `maintenance` | Job Schedulers: cache refresh, ledger rollups, stale-job cleanup | concurrency 1 |
+| `embed-batch` | Batched source-chunk embeddings, up to 96 inputs per call (long-course builds embed each lesson in the parent, one batched call) | concurrency 2 |
+| `lesson-enrich` | Generate-once notes and quiz (quiz generation paused unless `QUIZ_GENERATION_ENABLED`) | concurrency 4, higher priority than backfills |
+| `maintenance` | Job Schedulers: dispatch and reconcile, the build queue, cache refresh, ledger rollups | concurrency 1 |
 
 - **Processors are idempotent.** The in-flight database constraint deduplicates on `cache_key`.
-  The parent ID is `course-generate-<generationId>` and child IDs use `<generationId>-<phase>-<itemId>`.
-  BullMQ reserves colons in job IDs. A URL lease and the shared caches coalesce fetches across parents.
+  The parent ID is `course-generate-<generationId>` for the first session and
+  `course-generate-<generationId>-s<session>` after a resume. Child IDs use
+  `<generationId>-<phase>-<itemId>`, where topic phases carry the session and topic position
+  (`s1-fetch-3`). BullMQ reserves colons in job IDs. A URL lease and the shared caches coalesce
+  fetches across parents.
   Running a job twice never duplicates rows (upserts on natural keys).
 - **Payloads carry IDs only**, under 2 KB, validated by the same Zod schema in producer and
   consumer. No content, keys or personal data in job data. Payload schemas change only by adding
@@ -277,7 +288,13 @@ Queue names are kebab-case and defined once in `packages/queue/src/names.ts`:
   during a deploy.
 - Retries: `attempts: 5`, exponential backoff with jitter. Permanent failures (4xx other than 408
   and 429) throw `UnrecoverableError`. Provider 429s call `worker.rateLimit(ms)` and throw
-  `Worker.RateLimitError()`, so the job goes back to waiting without using an attempt.
+  `Worker.RateLimitError()`, so the job goes back to waiting without using an attempt. A child
+  that meets a spent 24-hour cap fails permanently (its source is skipped); a parent pauses the
+  build instead (see [ARCHITECTURE.md section 5.2](ARCHITECTURE.md#52-generation-pipeline)).
+- **Build sessions.** The parent checks `course_builds.session_deadline_at` only before starting
+  a topic, so a topic in progress always finishes. A pause sets the job to `PAUSED`, which
+  maintenance never re-dispatches; only "Resume Course Build" (or the build queue, once
+  `resume_available_at` has passed) returns it to `QUEUED`.
 - `removeOnComplete` and `removeOnFail` always have age and count limits. Redis runs with
   `noeviction`, so unbounded retention eventually blocks writes.
 - Flow children set `ignoreDependencyOnFailure: true`; one bad source must not fail a course. The
@@ -359,6 +376,10 @@ Defined in `prisma/migrations/20261202000100_db_invariants/migration.sql` unless
 | `x_*_embedding_model_chk` | No vector without its model name |
 | `x_course_upvotes_count`, `x_enrollments_count`, `x_courses_fork_count_*` triggers | Counters match rows |
 | `x_courses_topic_embedding_hnsw`, `x_url_cache_embedding_hnsw` | Vector indexes for the semantic cache and source deduplication |
+| `x_course_builds_shape_chk` (in `20261204200000_course_builds`) | A paused build has a reason, `paused_at` and `resume_available_at >= paused_at`; a complete build has `completed_at` |
+| `x_course_build_topics_shape_chk` | A lesson row exists exactly for READY topics, so no lesson is stored without its verified source |
+| `x_lesson_alternates_shape_chk` | Alternates are rank 1 or 2, https-only, with the YouTube ID shape of primary sources |
+| `x_build_queue_entries_shape_chk`, `x_promo_redemptions_code_hash_chk` | Started queue entries have `started_at`; only SHA-256 digests of promo codes are stored |
 
 ## 9. Ingestion rules
 
@@ -378,15 +399,23 @@ Defined in `prisma/migrations/20261202000100_db_invariants/migration.sql` unless
 - Normalize the URL and check `url_cache` (by `url_hash`) and `search_cache` (by `query_hash`)
   before any network call.
 - **Firecrawl is only called through `FirecrawlPool`** (`packages/ingest/src/firecrawl-pool/`).
-  The pool counts every dispatch in a shared rolling 60-second window (`FIRECRAWL_GLOBAL_RPM`, maximum 16;
-  `FIRECRAWL_GLOBAL_CONCURRENCY`, default 4) and per-key limits. It falls back to Jina Reader when
-  the pool has no active keys or Firecrawl refuses the current scrape with HTTP 403. The algorithm
+  The pool counts every dispatch in a shared rolling 60-second window (`FIRECRAWL_GLOBAL_RPM`, maximum 16,
+  at `FIRECRAWL_PER_KEY_RPM` 8 per key; `FIRECRAWL_GLOBAL_CONCURRENCY`, default 3) and per-key limits,
+  plus `FIRECRAWL_DAILY_CREDITS` (2,500) per UTC day. It falls back to Jina Reader when
+  the pool has no active keys, the daily credits are spent, or Firecrawl refuses the current scrape with HTTP 403. The algorithm
   and Redis keys are in [ARCHITECTURE.md section 5.3](ARCHITECTURE.md#53-ingestion-queue-and-firecrawl-key-rotation).
+- **Every other provider call goes through `ProviderGuard.capped`**, which the worker implements
+  with `acquireProvider` from `packages/queue` (per-minute, per-hour, per-day and concurrency
+  windows in one Lua script). Adapters never count quota themselves. A spent daily cap surfaces
+  as `ProviderExhausted` (skip the source); a full short window as `ProviderBusy` (wait).
 - The key pool spreads load and fails over across keys the operator is entitled to use (several
   paid seats, team keys, a self-hosted Firecrawl). Operators are responsible for each provider's
   terms. Features that create accounts or get around a provider's limits are out of scope.
-- YouTube: check every candidate with `videos.list` (`part=snippet,contentDetails,status`) and
-  require `status.embeddable = true` and `status.privacyStatus = "public"`. Transcripts are best
+- YouTube: discovery runs one module-level `search.list` (`maxResults=50`) and one bulk
+  `videos.list` (`part=snippet,contentDetails,status,statistics`, all IDs, 1 unit), and keeps only
+  candidates with `status.embeddable = true`, `status.privacyStatus = "public"`, 3 to 60 minutes,
+  not live, not `#shorts`, and at least `YOUTUBE_MIN_VIEWS` views. A topic with no matching video
+  gets one targeted search only while the daily search and unit caps allow it. Transcripts are best
   effort. A missing transcript means `content_completeness = METADATA_ONLY`, never a made-up one.
 - GitHub: `GET /repos/{owner}/{repo}/readme` with the raw media type; record the SPDX license and
   the `archived` flag in `url_cache.metadata`.
@@ -417,12 +446,12 @@ prompt version.
 | Operation (`LlmOperation`) | Model tier | Max input tokens | Max output tokens | When | Cached |
 | --- | --- | --- | --- | --- | --- |
 | `INTAKE_NORMALIZE` | FAST | 1,000 | 300 | every intake | by raw-input hash, 30 days |
-| `COURSE_PLAN` | SMART | 4,000 | 6,000 | cache miss only | stored as the course |
-| `SOURCE_RANK` | FAST | 12,000 | 1,500 | per module and per uncovered lesson during coverage recovery, cache miss only | stored as the lesson's source |
+| `COURSE_PLAN` | SMART | Legacy 4,000. Structured curriculum passes bound the full JSON input to 65,000 bytes and reserve that upper-bound token cost | 6,000 | design, module drafts, audits and up to two repairs per cache miss | approved snapshot in `course_builds.plan` |
+| `SOURCE_RANK` | FAST | 12,000 | 1,500 | per topic (primary plus up to 2 alternates), and once more for a topic whose ranking named nothing | stored as the lesson's sources |
 | `LESSON_NOTES` | FAST | 16,000 | 1,500 | first time a lesson is opened | once, in `lessons` |
-| `LESSON_QUIZ` | FAST | 12,000 | 2,000 | assembly for lessons with verified full text | once, in `lessons` |
+| `LESSON_QUIZ` | FAST | 12,000 | 2,000 | paused; only with `QUIZ_GENERATION_ENABLED=true`, for lessons with verified full text | once, in `lessons` |
 | `TUTOR_REPLY` | FAST | 6,000 (top 6 chunks + last 6 turns) | 600 | each learner message | no; rate limited |
-| `EMBEDDING` | embedding model | 8,000 per input, 96 inputs per batch | n/a | courses, lessons, chunks, sources, intake | by `content_hash` + model |
+| `EMBEDDING` | embedding model | 8,000 per input, 96 inputs per batch | n/a | one batched call per lesson (lesson text + primary chunks), plus courses, new sources and intake | by `content_hash` + model |
 
 - `FAST` and `SMART` map to `LLM_MODEL_FAST` and `LLM_MODEL_SMART`. SMART is used only for
   `COURSE_PLAN`.
@@ -434,7 +463,14 @@ prompt version.
 - Fan-out is capped: at most 10 modules, 40 lessons and 8 candidates per lesson. No model call sits
   inside an unbounded loop.
 - When the daily budget runs out: new cache misses wait in the queue behind a "high demand" notice,
-  cache hits keep working, the tutor shows a limit message, and an alert fires.
+  cache hits keep working, the tutor shows a limit message, and an alert fires. A build already
+  in progress pauses before its next topic and the fallback banner names the exhausted service.
+- The per-job budget (`LLM_JOB_BUDGET_USD`) applies to each build session; resuming starts a new
+  session budget.
+- Live model calls also pass the shared caps: `LLM_RPM` (20) and `LLM_CONCURRENCY` (2) for the
+  language model, `EMBEDDING_RPM` (60), `EMBEDDING_TPM` (24,000) and `EMBEDDING_DAILY_REQUESTS`
+  (850 per Pacific day) for embeddings. A provider 429 makes every process wait out its
+  `Retry-After`.
 
 ### Learner rate limits
 
@@ -447,20 +483,24 @@ Redis token buckets per user; defaults in `.env.example`.
 | `tutor` | 30 per day, burst of 5 per minute | tutor messages |
 | `anon` | 60 per minute per IP (`CLIENT_IP_HEADER`) | signed-out reads: browse and public course pages |
 
-Generating, the tutor, forks, upvotes and progress require sign-in. Browsing public courses does
-not.
+Generating, the tutor, forks, upvotes, progress, resuming a build, the build queue and promo codes
+require sign-in. Browsing public courses does not.
 
 ### Provider budgets
 
 | Provider | Limit we enforce | Notes |
 | --- | --- | --- |
-| YouTube Data API | `YOUTUBE_DAILY_QUOTA_UNITS` (10,000), counted in Redis per Pacific-time day | `search.list` costs 100 units; `videos.list` costs 1 unit for up to 50 IDs. Search once per module, not per lesson: at most 8 searches (800 units) per new course, about 12 new courses a day per key. When the quota is spent, discovery uses Firecrawl search with `site:youtube.com` plus `videos.list`, or articles and READMEs only |
+| YouTube Data API | `YOUTUBE_DAILY_QUOTA_UNITS` (8,500) and `YOUTUBE_DAILY_SEARCHES` (85), counted in Redis per Pacific-time day | `search.list` costs 100 units; `videos.list` costs 1 unit for up to 50 IDs. One module search with `maxResults=50` plus one bulk check: at most 8 module searches (808 units) per new course, plus targeted topic searches only while quota remains. When the search cap is spent, discovery continues with the other providers |
 | Transcript extractor | `TRANSCRIPT_RPM` (10 per minute), cached forever by video ID | unofficial and best effort; failures degrade the lesson, never block the course |
-| Firecrawl | 16 per minute and 4 concurrent overall; per key `FIRECRAWL_PER_KEY_CONCURRENCY` (2) and `FIRECRAWL_PER_KEY_RPM` | set `FIRECRAWL_PER_KEY_MONTHLY_CREDITS` to the plan allowance (up to 50,000 per key); a 402 exhausts the key until the next UTC month |
+| Firecrawl | 16 per minute (8 per key across 2 keys) and 3 concurrent overall; per key `FIRECRAWL_PER_KEY_CONCURRENCY` (2); `FIRECRAWL_DAILY_CREDITS` (2,500) per UTC day | set `FIRECRAWL_PER_KEY_MONTHLY_CREDITS` to the plan allowance (up to 50,000 per key); a 402 exhausts the key until the next UTC month |
 | Jina Reader | `JINA_RPM` (20 without a key) | fallback only; alert when it serves more than 10% of web fetches in an hour |
-| GitHub REST | 5,000 requests per hour with `GITHUB_TOKEN`; search 30 per minute | honor `x-ratelimit-reset` |
-| OpenAlex | Search through the provider budget and usage ledger | Optional `OPENALEX_API_KEY`. Single-work lookups are free |
-| Stack Exchange and arXiv | Honor Stack Exchange backoff and space arXiv requests across workers | Optional `STACKEXCHANGE_KEY` |
+| GitHub REST | `GITHUB_RPM` (24), `GITHUB_HOURLY_REQUESTS` (4,000), `GITHUB_DAILY_REQUESTS` (50,000) | honor `x-ratelimit-reset` |
+| OpenAlex | `OPENALEX_RPM` (50), `OPENALEX_DAILY_SEARCHES` (850), `OPENALEX_DAILY_BUDGET_USD` ($0.85) per UTC day | spend is read from the `X-RateLimit-Credits-Used` response header; `X-RateLimit-Remaining` at 0 marks the provider exhausted. Optional `OPENALEX_API_KEY` |
+| Stack Exchange | `STACKEXCHANGE_RPM` (60), `STACKEXCHANGE_DAILY_REQUESTS` (8,500) | honor `backoff`; `quota_remaining = 0` marks it exhausted. Optional `STACKEXCHANGE_KEY` |
+| Wikipedia, DEV, arXiv | `WIKIPEDIA_RPM` (120, 2 concurrent), `DEV_RPM` (30), `ARXIV_RPM` (18, 1 concurrent) | arXiv also keeps 3 seconds between requests across workers |
+
+Shared caps live in Redis (`cap:<provider>:*`) and are enforced for web and worker processes alike
+([ARCHITECTURE.md section 7](ARCHITECTURE.md#7-rate-limiting)).
 
 ## 11. Security rules
 

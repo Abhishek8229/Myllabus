@@ -39,9 +39,10 @@ beginning or describes what they already know. Myllabus first looks for an exist
 an exact key match, then vector similarity, then a generation already in progress. Only on a miss
 does a background worker plan a skill tree with a language model, discover real sources through the
 YouTube Data API, GitHub REST and Firecrawl search, fetch and verify them under strict rate limits,
-and assemble the course. Either way the learner sees at least 15 seconds of progress, then gets an
-interactive roadmap and a split-screen study room with AI notes, a cached quiz, practice links and a
-rate-limited tutor grounded in the lesson's transcript.
+and save the whole syllabus before building it lesson by lesson in 15-minute sessions. Either way
+the learner sees at least 15 seconds of progress, then gets an interactive roadmap and a
+split-screen study room with each lesson's verified source and two alternates, AI notes, practice
+links and a rate-limited tutor grounded in the lesson's transcript.
 
 The system has:
 
@@ -277,81 +278,115 @@ workers with provider HTTP intercepted by MSW.
 
 ### 5.2 Generation pipeline
 
-The pipeline is a BullMQ flow with one parent job and its children. The ingestion adapters use
-bounded native HTTP for each provider operation so that retries and
-credit reservations are visible to the worker. GitHub results discovered by Firecrawl are
-verified through repository metadata and the raw README endpoint. If raw content delivery fails,
-the adapter can scrape the README file URL returned by GitHub through the same Firecrawl/Jina pool.
-The reference adapters verify DEV articles, accepted Stack Exchange answers, OpenAlex works,
-arXiv records and Wikipedia pages directly with their APIs. Each full-text lesson gets a
-grounded summary and a quiz with a checked evidence quote per answer. Abstracts and videos
-without a transcript retain verified partial content. Lesson and chunk embeddings are prepared
-before the publication transaction.
+Courses are built as **long courses**: the worker plans and saves the whole master syllabus
+first, then builds it topic by topic (one topic is one planned lesson) in sessions of
+`GENERATION_SESSION_MS` (15 minutes). The pipeline is a BullMQ flow with one parent job per
+session and its children. The ingestion adapters use bounded native HTTP for each provider
+operation so that retries and credit reservations are visible to the worker, and every
+provider call passes the shared Redis caps of [section 7](#7-rate-limiting).
 
 ```mermaid
 flowchart TD
-  A[course-generate<br/>PLANNING: COURSE_PLAN, SMART model,<br/>Zod CoursePlan, no URL fields] --> B[VALIDATING_DAG<br/>drop edges that close a cycle,<br/>transitive reduction, caps]
-  B --> C{fan out per module}
-  C --> D1[source-discover<br/>YouTube search.list per module]
-  C --> D2[source-discover<br/>GitHub repo search]
-  C --> D3[source-discover<br/>Firecrawl search: articles, docs, GitHub]
-  C --> D4[source-discover<br/>DEV, Stack Exchange, OpenAlex, arXiv, Wikipedia]
-  D1 --> E1[ingest-youtube<br/>videos.list verify + transcript]
-  D2 --> E3[ingest-github<br/>README + license]
-  D3 --> E2[ingest-web<br/>FirecrawlPool, Jina fallback]
-  D4 --> E4[ingest-reference<br/>Native provider API text and attribution]
-  E1 & E2 & E3 & E4 --> F[Content hash and pgvector dedup]
-  F --> G[RANKING: SOURCE_RANK per module<br/>model returns candidateId per lesson]
-  G --> H{coverage check}
-  H -->|at least 70% of lessons and at least 5| J[lesson-enrich: grounded summaries and quizzes]
-  H -->|below minimum| R[Discover, verify and rank sources for uncovered lessons once]
-  R -->|coverage restored| J
-  R -->|still below minimum| X[Record coverage failure and refund generation quota]
-  J --> K[embed-batch: source chunks]
-  K --> I[ASSEMBLING: publish curriculum, artifacts and progress in one transaction]
+  A[Freeze brief and retrieve attributable evidence] --> B[Design exit tasks and capabilities, fit scope,<br/>compile hard edges, audit and repair up to twice]
+  B --> S[Save the syllabus: canonical course, every module,<br/>one PENDING topic per lesson, course_builds row,<br/>enrollments; the request points at the course]
+  S --> T{next topic in order}
+  T -->|session deadline passed| P[PAUSED: SESSION_TIMEOUT<br/>resume unlocks after BUILD_RESUME_DELAY_MS]
+  T -->|LLM or embeddings at a 24-hour cap| Q[PAUSED: PROVIDER_EXHAUSTED]
+  T -->|topic starts| D[First topic of a module: one search per provider<br/>YouTube search.list maxResults 50 + one bulk videos.list]
+  D --> E[Assign canonical resources across pending topics<br/>maximize primary coverage before alternates]
+  E -->|no matching video and quota left| Y[Targeted topic search.list]
+  E --> F[ingest-* children verify, content hash and pgvector dedup]
+  Y --> F
+  F --> G[SOURCE_RANK for this topic:<br/>primary + up to 2 alternates by candidateId]
+  G -->|nothing suitable| R[One targeted Firecrawl search, verify, rank again]
+  G --> H[One batched embedding call:<br/>lesson text + primary chunks]
+  R --> H
+  R -->|still nothing| U[Topic UNAVAILABLE]
+  H --> I[Save the lesson, alternates, chunks, vectors,<br/>edges and prior-knowledge skips]
+  I --> T
+  U --> T
+  T -->|every topic READY or UNAVAILABLE| Z[COMPLETE, job SUCCEEDED<br/>no lesson at all: course removed, job FAILED, quota refunded]
 ```
 
-- **The plan has no URL fields.** `CoursePlan` holds modules, lessons (stable `key`, title,
-  objectives), module discovery queries and edges between lesson keys. The Zod schema
-  is strict, and a second check rejects any string matching `https?://`.
-- **The graph is repaired before anything is fetched.** Add prerequisites in descending confidence
-  order, checking reachability before each insertion. Transitive reduction removes redundant
-  edges. The database trigger enforces acyclicity again during assembly.
-- **Discovery watches the YouTube quota.** One `search.list` per module (100 units each, at most 8
-  per course), with results cached in `search_cache`. Each lesson gets at most 8 candidates.
+- Intake freezes the normalized brief and topic ceiling on the generation job. Exact and semantic
+  reuse require compatible language, edition, jurisdiction, scope, audience, entry capabilities,
+  intended use, contract and budget. An explicit as-of date partitions historical requests.
+  Expiry creates a new canonical revision under its own cache key. Existing enrollments retain
+  their course IDs. Curated seed courses retain their default English intake path for 90 days.
+- The worker searches publisher documentation or standards where applicable, followed by scholarly
+  reviews and a reference fallback. It verifies up to three candidates per lookup through the
+  existing metered adapters and caches. PostgreSQL combines lexical and vector ranks with reciprocal
+  rank fusion. The snapshot preserves the source ID, issuer, verified URL, section, edition,
+  applicability, effective dates when supplied, retrieval time, content hash and passage.
+  Revalidation is due after seven days for technical or edition-sensitive material and 30 days
+  for surveys, subject to an earlier known expiry. Unsupported editions fail before publication.
+- The SMART planner specifies outcomes, assessment criteria and capabilities before drafting each
+  module. Dependency-closed scope fitting defers optional leaves and can co-teach adjacent
+  prerequisites, retaining the activities and assessed transfer performance. The compiler uses
+  Kahn ordering and identifies cyclic strongly connected components. Only required capability
+  claims enter the transitive reduction. The snapshot retains recommended and redundant claims.
+- Structural checks and five bounded model audits examine alignment, cognitive demand, edge
+  direction, evidence and duplicate performances. The worker targets deficient modules for at
+  most two repairs. Persistent issues stay on the private generation job. Every model call uses
+  the budget ledger and Redis caps. Only provider-derived evidence records carry URLs.
+- **The syllabus is saved first.** One transaction writes the canonical course (`PUBLISHED`,
+  holding the cache key), every module and one `course_build_topics` row per planned lesson,
+  enrolls the requesters and points their requests at the course. A deferred PostgreSQL insert
+  trigger sets the session clock during commit. A retried publication reads the existing window.
+  Workers project version 2 and legacy snapshots into the same lesson-building interface. After the 15-second progress
+  screen the learner opens the full tree while lessons keep building. A lesson row exists only
+  for a `READY` topic (`x_course_build_topics_shape_chk`), so every stored lesson keeps its
+  verified primary source. Explore lists a course once its build is `COMPLETE`.
+- **Sessions pause cleanly.** The worker checks the session deadline only before starting a
+  topic, so the topic in progress always finishes. It also pauses before a topic when the LLM or
+  embeddings reached a 24-hour cap, when the per-session job budget is spent, or after a session
+  exhausts its retries (`BUILD_ERROR`, only when some lessons exist; otherwise the job fails). A
+  pause returns unbuilt topics to `PENDING`, keeps built lessons playable, sets the job to
+  `PAUSED` and records `resume_available_at = paused_at + BUILD_RESUME_DELAY_MS` (24 hours).
+  Any enrolled learner can then press "Resume Course Build": the job returns to `QUEUED` under
+  BullMQ ID `course-generate-<id>-s<session>`, with a fresh 15-minute window and job budget.
+  Later sessions read the plan from `course_builds.plan` and never re-plan.
+- **YouTube is batched per module.** The first topic of a module runs that module's searches:
+  one `search.list` with `maxResults=50` (100 units) and one `videos.list` for all 50 IDs
+  (1 unit). The bulk check keeps public, embeddable, processed videos of 3 to 60 minutes with at
+  least `YOUTUBE_MIN_VIEWS` views, dropping Shorts (`#shorts` or under 3 minutes), live streams
+  and low-quality clips. Its metadata travels with the candidate, so verification spends no
+  further unit. A topic gets a targeted `search.list` (`maxResults=10`) only when no offered
+  video matches its title and the Pacific-day search and unit caps still allow one.
 - **Discovery follows the subject.** GitHub and DEV (using a relevant Forem tag) are enabled for
   recognized technical subjects. Stack Exchange uses the matching site's API parameter, with
   that site included in the cache key. Wikipedia and OpenAlex are available across subjects,
-  and arXiv is used for covered disciplines. The worker interleaves results within the existing
-  candidate cap. Reference API failures skip that provider's result and throttles apply to the
-  affected provider. OpenAlex searches use the metered gateway. A shared lease maintains one
-  arXiv connection at a time with a delay between requests. The adapters use htmlparser2
-  for Stack Exchange HTML and arXiv Atom XML because Node has no built-in parser for either.
+  and arXiv is used for covered disciplines. A provider at its daily cap is skipped for the
+  session; with limited sources ([section 5.9](#59-fallback-banner-and-build-queue)) failing or
+  throttled providers are skipped too. The adapters use htmlparser2 for Stack Exchange HTML and
+  arXiv Atom XML because Node has no built-in parser for either.
+- Each discovery batch joins the rolling course pool. A residual bipartite matching assigns
+  each canonical resource once across pending topics. Eligible primary coverage has first
+  priority, primary alignment second and alternate alignment third. Verification failures
+  and newly discovered mirrors cause reassignment. A build-row lock serializes final claims.
 - **Ingestion is shared across courses.** Each flow owns its child jobs. A lease keyed by URL hash
   coalesces concurrent fetches, and `url_cache` reuses verified content across flows.
 - **Duplicate sources are dropped.** After embedding, a full-text candidate with the same content
   hash as an existing full-text document, or within `SOURCE_DEDUP_MAX_DISTANCE` of one, gets
   `duplicate_of_id` and is skipped, so a course never uses two copies of the same article.
   Metadata-only documents (abstracts and videos without a transcript) are never merged in either
-  direction. Partial content can describe several documents or omit important differences.
-  `contentIdentity` in `packages/ingest` makes that decision, and ingestion refetches any
-  metadata-only row an earlier version had merged.
-- **Ranking returns IDs.** `SOURCE_RANK` receives candidate IDs, verified titles, durations,
-  short source excerpts, source types and content completeness. It returns
-  `{ lessonKey, candidateId }`. The worker verifies membership
-  in that module's candidate set and assigns each source once. Videos must be public, embeddable
-  and between 3 and 60 minutes long. Stage 3 uses whole videos.
-- **Coverage rule.** A lesson with no verified source is removed, and its prerequisites are linked
-  to its dependents so the graph stays connected. Below 70% coverage or five lessons, the worker runs one targeted Firecrawl search per
-  uncovered lesson, verifies up to eight candidates through the ingestion queues, and ranks the
-  results for that lesson. The same minimum applies after recovery. Exhausted transient retries
-  and insufficient ranked coverage have separate terminal codes.
-- Quiz evidence references select verbatim passages from chunk zero. If enrichment exhausts its
-  retries, that lesson retains its objectives and verified source and publishes without a quiz.
-- **Assembly is atomic.** All provider work completes before the transaction. The worker inserts
-  the published course, modules, lessons with verified source snapshots, quizzes, prerequisite
-  edges, chunks, embeddings and enrollments. The same commit marks the job `SUCCEEDED` and
-  attaches every joined request. The live cache-key index enforces one canonical course.
+  direction. `contentIdentity` in `packages/ingest` makes that decision.
+- **Ranking returns IDs.** `SOURCE_RANK` (prompt v4) ranks one topic's verified candidates by ID
+  and returns up to three matches, best first: the primary source and two alternates. A single verified primary opens the lesson. The build API reports the alternate shortfall. Alternates are
+  stored in `lesson_alternates` (rank 1 and 2) with the same https and attribution shape as the
+  primary. If the ranking names nothing, one targeted Firecrawl search runs for that topic;
+  otherwise the topic is `UNAVAILABLE`.
+- **One embedding call per lesson.** The lesson text (title and objectives) and the primary
+  source's chunks go into one batched call, trimmed to fit `EMBEDDING_TPM`. Source deduplication
+  still embeds each newly fetched document once at ingestion.
+- **Quizzes are paused.** With `QUIZ_GENERATION_ENABLED=false` (the default) the worker skips
+  `LESSON_QUIZ` and the Study Room hides the quiz tab; the quiz columns, attempts table and
+  grading routes are unchanged. When enabled, quiz evidence references select verbatim passages
+  from chunk zero, and a lesson whose enrichment fails publishes without a quiz.
+- **Every write is short.** No provider call runs inside a transaction. The syllabus, each
+  lesson, each pause and the finish are separate transactions under the course's cache-key
+  advisory lock or the build row lock. A finish with no lesson removes the empty course, fails
+  the job and refunds the generation quota.
 - Flow children use `ignoreDependencyOnFailure`, so one dead link cannot fail the course.
 
 ### 5.3 Ingestion queue and Firecrawl key rotation
@@ -433,7 +468,10 @@ Split screen on desktop, stacked on mobile.
   `https://www.youtube-nocookie.com/embed/{id}?start=…&end=…`, or a clean Markdown reader
   (sanitized, images lazy-loaded) for articles and READMEs. An **Open Original Source** button is
   always visible, with title, author and license.
-- **Right pane, tabs:** Notes, Quiz, Practice, Tutor.
+- **Right pane, tabs:** Summary, Notes, Practice, Tutor, plus Quiz when
+  `QUIZ_GENERATION_ENABLED=true` (quizzes are paused by default; the tables and grading routes
+  below are kept). Under the source, the two verified alternates from `lesson_alternates` open on
+  their original sites.
 
 **Generate-once notes and quiz.**
 
@@ -592,6 +630,41 @@ A completed lesson or a quiz attempt runs one transaction that:
 Reads treat `last_active_date` older than yesterday as a streak of 0, so no midnight job is needed.
 `user_activity_days` also feeds a contribution-style heatmap.
 
+### 5.9 Fallback banner and build queue
+
+The progress screen renders a fallback banner beside the unchanged build tracker
+(`GET /api/requests/[id]/fallback`, polled every 6 seconds). While the build is healthy the
+banner is blurred, `inert` and readable, so learners see that options exist without being able
+to click them. `fallbackView` in `packages/core` unblurs it when the request failed, when its
+build paused on a cap or an error, or when a waiting build meets a provider that is exhausted,
+erroring or down. The banner then lists each affected service with its state, the spent window
+(for example YouTube `searches` or Firecrawl `credits`), the last HTTP status and a reset
+countdown. Provider states come from the Redis cap notes ([section 7](#7-rate-limiting)), and
+PostgreSQL and Redis are pinged live; when the API itself cannot answer, the 503 response still
+carries the service list.
+
+It offers three recovery options and one discouraged continuation:
+
+1. **Explore existing courses**, filtered by the requested topic.
+2. **Join the build queue** (`build_queue_entries`). The queue is persistent and first in, first
+   out by UUIDv7 id, with a priority lane in front for promo holders. The banner shows the live
+   position. Each 30-second maintenance tick starts up to `BUILD_QUEUE_DISPATCH_PER_TICK` waiting
+   builds once no essential service fails and the provider that blocked an entry has reset: a
+   live job simply continues, a failed request gets a new generation for the same intake, and a
+   paused build resumes once its 24 hours have passed. The banner follows the new request.
+3. **Ask the builder**: Gmail compose and LinkedIn links from `BUILDER_CONTACT_EMAIL` and
+   `BUILDER_LINKEDIN_URL`, and a promo-code field. Codes come from `PROMO_CODES`
+   (`CODE` or `CODE:maxRedemptions`), are compared as SHA-256 digests in constant time, work
+   once per learner, and move the learner's queue entry into the priority lane. A build the
+   queue starts for a promo entry does not use a daily generation.
+
+Below them, never numbered, sits **Continue with limited sources (not recommended)**. It warns
+that quality drops, then sets `generation_jobs.limited_sources` on a live job or starts a new
+limited build for a failed request; discovery then skips providers that are failing or throttled
+as well as exhausted ones. It stays blurred and returns 423 `ESSENTIAL_SERVICE_DOWN` while an
+essential service (the LLM proxy, Gemini embeddings, PostgreSQL or Redis) fails, because no
+course can be built without them.
+
 ## 6. Data model
 
 The schema is [`prisma/schema.prisma`](prisma/schema.prisma). Invariants Prisma cannot express are
@@ -617,6 +690,11 @@ erDiagram
   courses ||--o{ course_upvotes : receives
   courses ||--o{ enrollments : has
   courses ||--o| generation_jobs : "produced by"
+  courses ||--o| course_builds : "built by"
+  course_builds ||--o{ course_build_topics : "plans"
+  lessons ||--o{ lesson_alternates : "has up to 2"
+  course_requests ||--o| build_queue_entries : "waits in"
+  users ||--o{ promo_redemptions : redeems
 
   modules ||--o{ lessons : groups
   lessons ||--o{ skill_tree_edges : "from / to"
@@ -698,9 +776,21 @@ return {0, math.ceil((cost - tokens) / rate)}  -- retry-after ms
 | `artifact`, 40 a day | user | web app, before queueing notes or a quiz | "notes are being prepared" shown only for jobs already queued |
 | `tutor`, 30 a day and 5 a minute | user | tutor Route Handler | 429 with `Retry-After` and a countdown |
 | `anon`, 60 a minute | IP from `CLIENT_IP_HEADER` and `TRUSTED_PROXY_COUNT` | `proxy.ts` | 429 |
-| Firecrawl, 16 a minute and 4 at once | global and per key | BullMQ and `FirecrawlPool` | job waits; Jina fallback |
-| YouTube quota units | per Pacific-time day | `source-discover` | fallback discovery |
-| Model spend | per job and per UTC day | `packages/ai` | job fails cleanly or new generations pause |
+| Firecrawl, 16 a minute (8 per key), 3 at once, 2,500 credits a UTC day | global and per key | BullMQ and `FirecrawlPool` | job waits; Jina fallback |
+| YouTube, 85 `search.list` and 8,500 units | per Pacific-time day | shared caps | provider skipped until the reset |
+| OpenAlex 50/min, 850 searches and $0.85 a UTC day; Stack Exchange 60/min and 8,500 a day; GitHub 24/min, 4,000/hour, 50,000/day; Wikipedia 120/min, 2 at once; DEV 30/min; arXiv 18/min, 1 at once | global | shared caps | short windows wait; a spent day skips the provider |
+| LLM 20 a minute and 2 at once; embeddings 60 a minute, 24,000 tokens a minute, 850 a Pacific day | global | `packages/ai` gateway through the shared caps | wait; a 429 backs off every process; a spent day pauses builds |
+| Model spend | per build session and per UTC day | `packages/ai` | the build pauses or new generations wait |
+
+**Shared provider caps.** `acquireProvider` in `packages/queue/src/provider-caps.ts` runs one Lua
+script that checks and charges every window of a provider together: rolling minute and hour
+windows are sorted sets of weighted entries (tokens for embeddings), daily windows are counters
+keyed by the provider's calendar day, and concurrency is a lease set. Usage known only after a
+response, such as OpenAlex's `X-RateLimit-Credits-Used`, is added with `recordProviderUsage`. A
+short window is waited out in-process for up to `PROVIDER_WAIT_MS`; a spent daily cap throws at
+once and writes `cap:<provider>:state` until the reset, which is what the fallback banner reads.
+Provider 429s set a backoff key that every web and worker process honors. Fixture mode skips the
+model caps so offline evals need no Redis.
 
 An edge rate limit (Cloudflare, or an AWS WAF rate-based rule in the reference setup) can add a
 coarse first layer against floods.

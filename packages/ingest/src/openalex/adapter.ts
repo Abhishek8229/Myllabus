@@ -33,20 +33,44 @@ function candidateFor(item: z.infer<typeof work>) {
     : [];
 }
 
-function get(ctx: SourceContext, url: URL, searchCostMicroUsd?: number) {
+/** Search cost when the response carries no cost header ($0.001 per search). */
+const searchCostMicroUsd = 1000;
+async function get(ctx: SourceContext, url: URL, search: boolean) {
   const key = ctx.config.OPENALEX_API_KEY;
-  return referenceRequest(
-    ctx,
-    url,
-    key ? { headers: { Authorization: "Bearer " + key } } : {},
-    false,
-    searchCostMicroUsd === undefined
-      ? undefined
-      : {
-          provider: "openalex",
-          costMicroUsd: searchCostMicroUsd,
-        },
-  );
+  let used: number | undefined,
+    remaining: number | undefined,
+    reset: number | undefined;
+  const result = await referenceRequest(ctx, "openalex", url, {
+    ...(key
+      ? { options: { headers: { Authorization: "Bearer " + key } } }
+      : {}),
+    ...(search
+      ? {
+          metering: { provider: "openalex", costMicroUsd: searchCostMicroUsd },
+          usage: { searches: 1 },
+        }
+      : {}),
+    // Every response reports its USD cost and what is left of the daily budget.
+    observe: (headers) => {
+      const number = (name: string) => {
+        const value = Number(headers.get(name) ?? NaN);
+        return Number.isFinite(value) ? value : undefined;
+      };
+      used = number("x-ratelimit-credits-used");
+      remaining = number("x-ratelimit-remaining");
+      reset = number("x-ratelimit-reset");
+    },
+  });
+  const cost =
+    used !== undefined
+      ? Math.round(used * 1e6)
+      : search
+        ? searchCostMicroUsd
+        : 0;
+  await ctx.guard.record("openalex", "microUsd", cost);
+  if (remaining !== undefined && remaining <= 0)
+    await ctx.guard.exhaust("openalex", Math.max(1000, (reset ?? 3600) * 1000));
+  return result;
 }
 
 export async function searchOpenAlex(ctx: SourceContext, query: string) {
@@ -60,7 +84,7 @@ export async function searchOpenAlex(ctx: SourceContext, query: string) {
   // Searches draw from the OpenAlex account's API budget. Work lookups are free.
   const { results } = z
     .object({ results: z.array(z.unknown()) })
-    .parse(await get(ctx, url, 1000));
+    .parse(await get(ctx, url, true));
   return results.flatMap((item) => {
     const parsed = work.safeParse(item);
     return parsed.success ? candidateFor(parsed.data) : [];
@@ -73,7 +97,7 @@ export async function fetchOpenAlex(ctx: SourceContext, candidate: Candidate) {
     .regex(/^W\d+$/)
     .parse(candidate.externalId);
   const url = new URL("https://api.openalex.org/works/" + id);
-  const item = detail.parse(await get(ctx, url));
+  const item = detail.parse(await get(ctx, url, false));
   const tokens: string[] = [];
   for (const [word, positions] of Object.entries(
     item.abstract_inverted_index ?? {},

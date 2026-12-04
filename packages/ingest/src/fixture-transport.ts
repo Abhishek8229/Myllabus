@@ -59,21 +59,23 @@ export const fixtureTransport: typeof request = (input, init) => {
       };
     }
     if (u.pathname.endsWith("/videos")) {
-      const vid = u.searchParams.get("id") ?? "";
-      const n = Number(vid.at(-1));
+      // Bulk videos.list: one call checks every ID from a module search.
       return {
-        items: [
-          {
+        items: (u.searchParams.get("id") ?? "")
+          .split(",")
+          .filter(Boolean)
+          .map((vid) => ({
             id: vid,
             status: { embeddable: true, privacyStatus: "public" },
             snippet: {
-              title: row(n)[0],
+              title: row(Number(vid.at(-1)))[0],
               channelTitle: "Fixture channel",
               description: "A recorded lesson",
+              liveBroadcastContent: "none",
             },
             contentDetails: { duration: "PT10M" },
-          },
-        ],
+            statistics: { viewCount: "25000" },
+          })),
       };
     }
     if (u.pathname.endsWith("/timedtext"))
@@ -92,6 +94,13 @@ export const fixtureTransport: typeof request = (input, init) => {
       .object({ url: z.string().optional(), query: z.string().optional() })
       .parse(typeof init?.body === "string" ? JSON.parse(init.body) : {});
     if (u.pathname.endsWith("/search") || u.hostname === "s.jina.ai") {
+      if (
+        (body.query ?? q).includes("official documentation") ||
+        (body.query ?? q).includes("performance standard")
+      )
+        return u.hostname === "s.jina.ai"
+          ? { code: 200, data: [] }
+          : { success: true, data: { web: [] } };
       const n = group(body.query ?? q) + 2;
       const web = [article(n), article(n, "-mirror"), article(n, "-reordered")];
       return u.hostname === "s.jina.ai"
@@ -172,6 +181,33 @@ function nativeResponse(url: URL): unknown {
   }
   if (url.hostname === "api.openalex.org") {
     const [title, text] = row(4);
+    const review = {
+      title: "Curriculum review of query planning",
+      id: "https://openalex.org/W9100",
+    };
+    if (url.searchParams.get("search")?.endsWith(" curriculum review"))
+      return { results: [review] };
+    if (path.endsWith("/W9100"))
+      return {
+        ...review,
+        is_retracted: false,
+        abstract_inverted_index: {
+          Planning: [0],
+          requires: [1],
+          selectivity: [2],
+          estimates: [3],
+          and: [4, 10],
+          knowledge: [5],
+          of: [6],
+          index: [7],
+          access: [8],
+          methods: [9],
+          cardinality: [11],
+          statistics: [12],
+        },
+        authorships: [{ author: { display_name: "Fixture review authors" } }],
+        primary_location: { license: "cc-by" },
+      };
     const work = { title, id: "https://openalex.org/W1004" };
     if (path.endsWith("/W1004"))
       return {
@@ -217,15 +253,17 @@ function nativeResponse(url: URL): unknown {
     const pageId = url.searchParams.get("pageids");
     const index = pageId
       ? Number(pageId) - 400
-      : query === "JavaScript source coverage module 2"
-        ? 3
-        : /^(Quantum error correction|Volcanic soil chemistry|Cryptographic certificates|Physics source coverage|Renaissance source coverage) module [12]$/.test(
-              query,
-            )
-          ? query.endsWith("2")
-            ? 4
-            : 1
-          : -1;
+      : query.endsWith(" overview")
+        ? 0
+        : query === "JavaScript source coverage module 2"
+          ? 3
+          : /^(Quantum error correction|Volcanic soil chemistry|Cryptographic certificates|Physics source coverage|Renaissance source coverage) module [12]$/.test(
+                query,
+              )
+            ? query.endsWith("2")
+              ? 4
+              : 1
+            : -1;
     if (index < 0) return { query: { pages: [] } };
     const [title, extract] = row(index);
     return {

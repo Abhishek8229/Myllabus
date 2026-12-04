@@ -9,7 +9,8 @@ const layers = {
   worker: ["core", "ingest", "ai", "queue", "db", "config"],
   core: ["db", "ai", "queue", "config"],
   ingest: ["config"],
-  ai: ["config"],
+  // The model gateway enforces the shared Redis caps for the LLM and embeddings.
+  ai: ["config", "queue"],
   queue: ["config"],
   db: ["config"],
   config: [],
