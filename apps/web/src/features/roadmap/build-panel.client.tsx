@@ -144,7 +144,7 @@ export function BuildPanel({ course }: { course: CourseDetail & { build: BuildSt
                     ) : (
                       <span className={cn("min-w-0 flex-1 truncate", t.status === "UNAVAILABLE" ? "text-stone-400 line-through" : "text-stone-600")}>{t.title}</span>
                     )}
-                    <span className="shrink-0 text-xs text-stone-500">{meta.label}{t.status === "READY" && t.alternateShortfall ? ` · ${2-t.alternateShortfall} of 2 alternates` : ""}</span>
+                    <span className="shrink-0 text-xs text-stone-500">{meta.label}{t.status === "READY" && t.alternateShortfall ? `, ${2-t.alternateShortfall} of 2 alternates` : ""}</span>
                   </div>{t.prerequisiteKeys?.length ? <p className="ml-6 text-xs text-stone-500">Builds on {t.prerequisiteKeys.map(k=>titles.get(k) ?? k).join(", ")}</p> : null}</li>
                 );
               })}

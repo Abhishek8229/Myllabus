@@ -4,14 +4,18 @@ import { ArrowRight } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useState } from "react";
 import type { ReactNode } from "react";
+import { checkInput, noticeFromCheck } from "../../lib/api.ts";
+import type { GuardNotice } from "../../lib/api.ts";
 import { cn } from "../../lib/cn.ts";
+import { describeError } from "../../lib/errors.ts";
+import { GuardNotice as Notice } from "../guard/guard-notice.tsx";
 import { topicSearchPath } from "../../lib/post-auth.ts";
 import { exampleTopics } from "../../lib/topics.ts";
 import { useSession, useSignIn } from "../app/providers.client.tsx";
 
 
 
-/** Types the example topics into the placeholder, one character at a time, and deletes them. */
+/** Types the example topics into the placeholder, one character at a time, and deletes them. After one pass through the list it rests on the first topic, so nothing moves for good. */
 export function useTypedPlaceholder(enabled: boolean, items = exampleTopics) {
   const [text, setText] = useState("");
   useEffect(() => {
@@ -42,6 +46,10 @@ export function useTypedPlaceholder(enabled: boolean, items = exampleTopics) {
         if (char <= 0) {
           deleting = false;
           item++;
+          if (item >= items.length) {
+            setText(items[0] ?? "");
+            return;
+          }
           timer = window.setTimeout(tick, 350);
           return;
         }
@@ -94,12 +102,33 @@ export function HeroPromptBox() {
   const openSignIn = useSignIn();
   const [topic, setTopic] = useState("");
   const [focused, setFocused] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const [guard, setGuard] = useState<GuardNotice | null>(null);
+  const [limited, setLimited] = useState<string | null>(null);
   const typed = useTypedPlaceholder(!focused && topic === "");
   const inputId = useId();
 
-  function go() {
+  async function go() {
+    const value = topic.trim() || typed.trim();
+    // The input guard checks the topic before leaving the page; the build re-checks it on submit.
+    if (value) {
+      setChecking(true);
+      const check = await checkInput("topic", value);
+      setChecking(false);
+      if (check.ok && check.data.blocked) {
+        setGuard(noticeFromCheck(check.data));
+        return;
+      }
+      if (!check.ok && check.status === 429) {
+        setGuard(null);
+        setLimited(describeError(check.error, 429).body);
+        return;
+      }
+    }
+    setGuard(null);
+    setLimited(null);
     // A topic search always lands on /new with the topic, so the course match runs first.
-    const target = topicSearchPath(topic.trim() || typed);
+    const target = topicSearchPath(value);
     if (viewer) router.push(target);
     else
       openSignIn({
@@ -112,17 +141,17 @@ export function HeroPromptBox() {
     <form
       onSubmit={(e) => {
         e.preventDefault();
-        go();
+        void go();
       }}
       className="relative mx-auto w-full max-w-2xl animate-blur-in [animation-delay:240ms]"
     >
-      <div className="relative rounded-[20px] bg-white/[0.97] p-2 shadow-[0_24px_60px_-24px_rgb(10_10_11/0.65),0_0_0_1px_rgb(255_255_255/0.4)]">
+      <div className="relative rounded-[20px] bg-white/[0.97] p-2 shadow-[0_24px_60px_-24px_rgb(10_10_11/0.65),0_0_0_1px_rgb(255_255_255/0.4)] focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ink-950">
         <OrbitFrame radius={20} />
         <div className="flex items-center gap-2">
           <label htmlFor={inputId} className="sr-only">
             What do you want to learn?
           </label>
-          <span className="pl-3 font-mono text-[11px] font-medium tracking-[0.14em] text-ember-700 uppercase max-sm:hidden">Learn</span>
+          <span className="pl-3 text-sm font-semibold text-ember-700 max-sm:hidden">Learn</span>
           <div className="relative min-w-0 flex-1">
             <input
               id={inputId}
@@ -131,6 +160,8 @@ export function HeroPromptBox() {
               autoComplete="off"
               onChange={(e) => {
                 setTopic(e.target.value);
+                setGuard(null);
+                setLimited(null);
               }}
               onFocus={() => {
                 setFocused(true);
@@ -142,19 +173,39 @@ export function HeroPromptBox() {
               placeholder="Any topic"
             />
             {topic === "" ? (
-              <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 left-2 flex items-center truncate text-base text-stone-400">
+              <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 left-2 flex items-center truncate text-base text-stone-500">
                 {focused ? "Type any topic…" : typed}
                 {!focused ? <span className="ml-px inline-block h-5 w-[1.5px] animate-caret bg-ember-500" /> : null}
               </span>
             ) : null}
           </div>
-          <button type="submit" className="btn-ember inline-flex h-11 shrink-0 items-center gap-2 rounded-[14px] px-4 text-sm font-semibold text-white sm:px-5">
+          <button type="submit" disabled={checking} className="press-spring btn-ember inline-flex h-11 shrink-0 items-center gap-2 rounded-[14px] px-4 text-sm font-semibold text-white disabled:opacity-70 sm:px-5">
             <span className="max-sm:sr-only">Build my course</span>
             <ArrowRight className="size-4" />
           </button>
         </div>
       </div>
+      {guard ? (
+        <HeroGuardNotice
+          notice={guard}
+          onPick={(t) => {
+            setTopic(t);
+            setGuard(null);
+            document.getElementById(inputId)?.focus();
+          }}
+        />
+      ) : null}
+      {limited ? <p className="mt-3 rounded-2xl bg-white/95 p-3 text-left text-sm text-stone-700 shadow-card">{limited}</p> : null}
     </form>
+  );
+}
+
+/** The guard notice on a white card, so it reads against the hero gradient. */
+function HeroGuardNotice({ notice, onPick }: { notice: GuardNotice; onPick: (topic: string) => void }) {
+  return (
+    <div className="mt-3 rounded-[20px] bg-white/95 p-1.5 text-left shadow-card">
+      <Notice notice={notice} onPick={onPick} />
+    </div>
   );
 }
 

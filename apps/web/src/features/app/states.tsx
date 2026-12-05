@@ -52,7 +52,7 @@ export function StatusPanel({
       <span className={cn("mx-auto grid size-14 place-items-center rounded-2xl ring-1", status === 429 || status === 503 ? "bg-ember-50 text-ember-700 ring-ember-100" : status === 404 ? "bg-stone-100 text-stone-600 ring-stone-200" : "bg-danger-soft text-red-700 ring-red-100")}>
         <StatusIcon status={status} />
       </span>
-      <p className="mt-5 font-mono text-[11px] tracking-[0.16em] text-stone-400 uppercase">Error {status || "offline"}</p>
+      <p className="mt-5 text-sm text-stone-500">Error {status || "offline"}</p>
       <h2 className="mt-2 font-display text-2xl font-semibold text-stone-900">{copy.title}</h2>
       <p className="mt-2 text-[15px] leading-7 text-stone-600">{copy.body}</p>
       {status === 429 && retryAfter ? <Countdown seconds={retryAfter} className="mt-4 text-sm text-ember-700" /> : null}

@@ -14,8 +14,8 @@ import { isDone, nodeStateMeta } from "./node-state.ts";
 import type { NodeState } from "./node-state.ts";
 
 const nodeStyles: Record<NodeState, string> = {
-  locked: "border-dashed border-stone-300 bg-stone-50/80 text-stone-400 hover:border-stone-400 hover:text-stone-600",
-  available: "border-ink-900 bg-white text-stone-900 hover:-translate-y-px hover:bg-ember-50 hover:shadow-card",
+  locked: "border-dashed border-stone-400 bg-stone-50/80 text-stone-500 hover:border-stone-500 hover:text-stone-700",
+  available: "border-ink-900 bg-white text-stone-900 hover:bg-ember-50 hover:shadow-card",
   "in-progress": "border-ember-500 bg-ember-50 text-ember-900 shadow-[0_0_0_4px_rgb(249_102_26/0.14)] hover:bg-ember-100",
   completed: "border-ember-700 bg-ember-600 text-white hover:bg-ember-700",
   known: "border-stone-300 bg-stone-100 text-stone-500 line-through decoration-stone-400 hover:bg-stone-200",
@@ -54,7 +54,7 @@ export function LessonNode({ lesson, state, onOpen, compact = false }: { lesson:
       onClick={onOpen}
       aria-label={`${lesson.title}, ${nodeStateMeta[state].label}`}
       className={cn(
-        "group flex w-full items-center gap-2.5 rounded-xl border-2 text-left transition-[transform,background-color,box-shadow,border-color] duration-150",
+        "press-spring group flex w-full items-center gap-2.5 rounded-xl border-2 text-left",
         compact ? "px-3 py-2 text-[13px]" : "px-3.5 py-2.5 text-sm",
         nodeStyles[state],
       )}
@@ -106,7 +106,7 @@ export function SkillTree({ course, states, onOpen }: { course: CourseDetail; st
           const cluster = (
             <div
               className={cn(
-                "relative ml-10 rounded-2xl border-2 border-stone-900/80 bg-white/90 p-2.5 shadow-card backdrop-blur md:ml-0",
+                "relative ml-10 rounded-2xl bg-stone-100/80 p-2.5 md:ml-0",
                 "md:before:absolute md:before:top-1/2 md:before:w-10 md:before:border-t-2 md:before:border-dotted md:before:border-ember-500",
                 right ? "md:before:-left-10" : "md:before:-right-10",
               )}
@@ -125,7 +125,7 @@ export function SkillTree({ course, states, onOpen }: { course: CourseDetail; st
                   </li>
                 ))}
               </ul>
-              <p className="px-1.5 pt-2 pb-0.5 text-center text-[11px] text-stone-500">{m.title}</p>
+              <p className="px-1.5 pt-2 pb-0.5 text-center text-xs text-stone-600">{m.title}</p>
             </div>
           );
           return (
@@ -134,11 +134,11 @@ export function SkillTree({ course, states, onOpen }: { course: CourseDetail; st
               <div className="relative flex items-center gap-3 md:flex-col md:gap-1.5">
                 <span className="absolute left-5 z-10 size-3 -translate-x-1/2 rounded-full bg-ember-500 ring-4 ring-white md:hidden" aria-hidden="true" />
                 <div className="ml-10 flex flex-col md:ml-0 md:items-center">
-                  <span className="font-mono text-[10px] tracking-[0.16em] text-stone-500 uppercase">Module {i + 1}</span>
+                  <span className="rounded-md bg-white px-1.5 text-xs font-medium text-stone-600">Module {i + 1}</span>
                   <span className="mt-1 inline-flex max-w-[240px] items-center gap-2 rounded-xl border-2 border-ink-900 bg-ember-200 px-4 py-2.5 text-center font-display text-sm font-semibold text-ember-950 shadow-[0_2px_0_#0a0a0b]">
                     {m.title}
                   </span>
-                  <span className="mt-1.5 font-mono text-[11px] text-stone-500 tabular-nums">
+                  <span className="mt-1.5 rounded-md bg-white px-1.5 text-xs text-stone-600 tabular-nums">
                     {done}/{total} done
                   </span>
                 </div>
@@ -179,9 +179,9 @@ export function OutlineView({ course, states, onOpen }: { course: CourseDetail; 
                     onClick={() => {
                       onOpen(l.id);
                     }}
-                    className="flex w-full items-center gap-3 px-5 py-3 text-left hover:bg-stone-50"
+                    className="flex w-full items-center gap-3 px-5 py-3 text-left transition-colors duration-150 hover:bg-ember-50/60 active:bg-ember-50"
                   >
-                    <span className="w-6 font-mono text-xs text-stone-400 tabular-nums">{String(n).padStart(2, "0")}</span>
+                    <span className="w-6 font-mono text-xs text-stone-500 tabular-nums">{String(n).padStart(2, "0")}</span>
                     <span className={cn("grid size-6 place-items-center rounded-md border-2", nodeStyles[state])}>
                       <StateIcon state={state} className="size-3" />
                     </span>
@@ -231,7 +231,7 @@ export function LessonDrawer({
       }}
       variant="right"
       title={lesson?.title ?? ""}
-      description={lesson ? `${lesson.moduleTitle} · ${formatMinutes(lesson.estimatedMinutes)}` : undefined}
+      description={lesson ? `${lesson.moduleTitle}, ${formatMinutes(lesson.estimatedMinutes)}` : undefined}
       footer={
         lesson ? (
           <>
@@ -303,13 +303,13 @@ export function LessonDrawer({
           ) : null}
           {lesson.summary ? (
             <section>
-              <h3 className="font-mono text-[10px] tracking-[0.16em] text-stone-500 uppercase">Summary</h3>
+              <h3 className="text-[13px] font-semibold text-stone-700">Summary</h3>
               <p className="mt-2 text-[15px] leading-7 text-stone-700">{lesson.summary}</p>
             </section>
           ) : null}
           {lesson.objectives.length ? (
             <section>
-              <h3 className="font-mono text-[10px] tracking-[0.16em] text-stone-500 uppercase">You&apos;ll be able to</h3>
+              <h3 className="text-[13px] font-semibold text-stone-700">You&apos;ll be able to</h3>
               <ul className="mt-2 space-y-2">
                 {lesson.objectives.map((o) => (
                   <li key={o} className="flex gap-2 text-sm leading-6 text-stone-700">
@@ -320,7 +320,7 @@ export function LessonDrawer({
             </section>
           ) : null}
           <section>
-            <h3 className="font-mono text-[10px] tracking-[0.16em] text-stone-500 uppercase">Source</h3>
+            <h3 className="text-[13px] font-semibold text-stone-700">Source</h3>
             <a href={lesson.sourceUrl} target="_blank" rel="noopener noreferrer nofollow" className="mt-2 flex items-start gap-3 rounded-2xl p-4 ring-1 ring-stone-200 hover:bg-stone-50 hover:ring-stone-300">
               <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-stone-100">
                 <SourceIcon kind={kind} className="size-4" />
@@ -328,16 +328,16 @@ export function LessonDrawer({
               <span className="min-w-0 flex-1">
                 <span className="block text-sm font-medium text-stone-900">{lesson.sourceTitle}</span>
                 <span className="mt-0.5 block text-xs text-stone-500">
-                  {sourceLabel(kind)} · {lesson.sourceAuthor ?? sourceHost(lesson.sourceUrl)}
-                  {lesson.sourceLicense ? ` · ${lesson.sourceLicense}` : ""}
+                  {sourceLabel(kind)}, {lesson.sourceAuthor ?? sourceHost(lesson.sourceUrl)}
+                  {lesson.sourceLicense ? `, ${lesson.sourceLicense}` : ""}
                 </span>
               </span>
-              <ExternalLink className="size-4 shrink-0 text-stone-400" />
+              <ExternalLink className="size-4 shrink-0 text-stone-500" />
             </a>
           </section>
           {prerequisites.length ? (
             <section>
-              <h3 className="font-mono text-[10px] tracking-[0.16em] text-stone-500 uppercase">Builds on</h3>
+              <h3 className="text-[13px] font-semibold text-stone-700">Builds on</h3>
               <ul className="mt-2 flex flex-wrap gap-2">
                 {prerequisites.map((p) => (
                   <li key={p.id}>

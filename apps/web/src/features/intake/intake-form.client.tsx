@@ -18,6 +18,8 @@ import { OrbitFrame, useTypedPlaceholder } from "../landing/prompt-box.client.ts
 import { exampleTopics } from "../../lib/topics.ts";
 import { useLimitHits } from "../learner/learner-state.ts";
 import { useDashboard } from "../learner/dashboard-state.client.tsx";
+import { GuardNotice } from "../guard/guard-notice.tsx";
+import type { GuardNotice as Notice } from "../../lib/api.ts";
 import { ArrivalPopup } from "./arrival-popup.client.tsx";
 import type { MatchedCourse } from "./arrival-popup.client.tsx";
 
@@ -33,10 +35,9 @@ const courseTypeIcons: Record<CourseTypeId, LucideIcon> = {
  * Adaptive intake. The course type starts on Crash Course. "Start from beginner" is ticked by
  * default; unticking it reveals the required "What have you learned so far?" field. Steer
  * direction is optional in both modes. Submits to POST /api/courses/generate and moves to the
- * progress screen. Every arrival first sees a popup: the matching course for a searched topic,
- * or the free library.
+ * progress screen. Eligible arrivals see a matching course or the free-library popup.
  */
-export function IntakeForm({ initialTopic, match }: { initialTopic: string; match: MatchedCourse | null }) {
+export function IntakeForm({ userId, initialTopic, match, initialGuard = null }: { userId: string; initialTopic: string; match: MatchedCourse | null; initialGuard?: Notice | null }) {
   const router = useRouter();
   const handle = useApiFailure();
   const now = useNow();
@@ -51,6 +52,11 @@ export function IntakeForm({ initialTopic, match }: { initialTopic: string; matc
   const [touched, setTouched] = useState(false);
   const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState<Failure>(null);
+  // The input guard's answer for one field, shown under it. Editing that field clears it.
+  const [guard, setGuard] = useState<Notice | null>(initialGuard);
+  const clearGuard = (field: Notice["field"]) => {
+    setGuard((g) => (g?.field === field ? null : g));
+  };
   const typed = useTypedPlaceholder(!focused && topic === "");
   const ids = { topic: useId(), steer: useId(), prior: useId(), beginner: useId(), courseType: useId() };
 
@@ -67,6 +73,7 @@ export function IntakeForm({ initialTopic, match }: { initialTopic: string; matc
     e.preventDefault();
     setTouched(true);
     setFailure(null);
+    setGuard(null);
     if (!topic.trim() || (!beginner && !prior.trim())) return;
     const input: IntakeInput = intakeInputFrom({ topic, beginner, prior, steer, courseType });
     setPending(true);
@@ -85,12 +92,18 @@ export function IntakeForm({ initialTopic, match }: { initialTopic: string; matc
       handle(result, { reason: "Your session ended. Sign in again to build this course." });
       return;
     }
+    if (result.guard) {
+      const field = result.guard.field;
+      setGuard(result.guard);
+      document.getElementById(field === "priorKnowledge" ? ids.prior : field === "steerDirection" ? ids.steer : ids.topic)?.focus();
+      return;
+    }
     setFailure({ status: result.status, error: result.error, retryAfter: result.retryAfter });
   }
 
   return (
     <>
-    <ArrivalPopup topic={initialTopic.trim().slice(0, 200)} match={match} onDismiss={focusTopic} />
+    {initialGuard && initialGuard.verdict !== "TOO_BROAD" ? null : <ArrivalPopup userId={userId} topic={initialTopic.trim().slice(0, 200)} match={match} onDismiss={focusTopic} />}
     <form onSubmit={(e) => void submit(e)} noValidate className="grid gap-6 lg:grid-cols-[1fr_340px]">
       <div className="space-y-6">
         <div className="rounded-3xl bg-white p-5 shadow-lift sm:p-7">
@@ -98,7 +111,7 @@ export function IntakeForm({ initialTopic, match }: { initialTopic: string; matc
             What do you want to learn?
           </Label>
           <CourseTypePicker name={ids.courseType} value={courseType} onChange={setCourseType} />
-          <div className={cn("relative mt-5 rounded-[18px] bg-stone-50 ring-1 transition-shadow", topicError ? "ring-danger" : "ring-stone-200", focused && "bg-white ring-ember-400")}>
+          <div className={cn("relative mt-5 rounded-[18px] bg-stone-50 ring-1 transition-[background-color,box-shadow] duration-150", topicError ? "ring-danger" : "ring-stone-500/80", focused && "bg-white ring-2 ring-ember-700")}>
             {!focused && !topic ? <OrbitFrame radius={18} className="[&_rect:first-child]:stroke-transparent" /> : null}
             <input
               id={ids.topic}
@@ -109,6 +122,7 @@ export function IntakeForm({ initialTopic, match }: { initialTopic: string; matc
               aria-describedby={topicError ? `${ids.topic}-err` : undefined}
               onChange={(e) => {
                 setTopic(e.target.value);
+                clearGuard("topic");
               }}
               onFocus={() => {
                 setFocused(true);
@@ -120,7 +134,7 @@ export function IntakeForm({ initialTopic, match }: { initialTopic: string; matc
               className="h-16 w-full rounded-[18px] bg-transparent px-5 font-display text-xl font-medium text-stone-900 placeholder:text-transparent focus:outline-none"
             />
             {!topic ? (
-              <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 left-5 flex items-center font-display text-xl text-stone-400">
+              <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 left-5 flex items-center font-display text-xl text-stone-500">
                 {focused ? "Type a topic…" : typed}
                 {!focused ? <span className="ml-0.5 inline-block h-6 w-[1.5px] animate-caret bg-ember-500" /> : null}
               </span>
@@ -136,6 +150,17 @@ export function IntakeForm({ initialTopic, match }: { initialTopic: string; matc
             )}
             <CharCount value={topic.length} max={200} />
           </div>
+          {guard?.field === "topic" ? (
+            <GuardNotice
+              notice={guard}
+              className="mt-3"
+              onPick={(t) => {
+                setTopic(t);
+                setGuard(null);
+                focusTopic();
+              }}
+            />
+          ) : null}
           <div className="mt-4 flex flex-wrap gap-2">
             {exampleTopics.slice(0, 5).map((t) => (
               <button
@@ -143,8 +168,9 @@ export function IntakeForm({ initialTopic, match }: { initialTopic: string; matc
                 type="button"
                 onClick={() => {
                   setTopic(t);
+                  clearGuard("topic");
                 }}
-                className="rounded-full bg-stone-100 px-3 py-1.5 text-[13px] text-stone-700 transition-colors hover:bg-ember-50 hover:text-ember-800"
+                className="press-spring rounded-full bg-stone-100 px-3 py-1.5 text-[13px] text-stone-700 hover:bg-ember-50 hover:text-ember-800"
               >
                 {t}
               </button>
@@ -166,11 +192,11 @@ export function IntakeForm({ initialTopic, match }: { initialTopic: string; matc
             <span
               aria-hidden="true"
               className={cn(
-                "mt-0.5 grid size-6 shrink-0 place-items-center rounded-lg ring-1 transition-colors peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ember-500",
+                "mt-0.5 grid size-6 shrink-0 place-items-center rounded-lg ring-1 transition-colors peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ember-700",
                 beginner ? "bg-ember-500 text-white ring-ember-600" : "bg-white ring-stone-300",
               )}
             >
-              {beginner ? <Check className="size-4" /> : null}
+              {beginner ? <Check className="size-4 animate-pop" /> : null}
             </span>
             <span>
               <span className="block font-display text-[16px] font-semibold text-stone-900">Start from beginner</span>
@@ -196,6 +222,7 @@ export function IntakeForm({ initialTopic, match }: { initialTopic: string; matc
                   aria-describedby={`${ids.prior}-hint`}
                   onChange={(e) => {
                     setPrior(e.target.value);
+                    clearGuard("priorKnowledge");
                   }}
                   className="mt-2 min-h-32"
                   placeholder="For example: I write SELECT and JOIN queries every day but have never read a query plan or created an index."
@@ -203,6 +230,7 @@ export function IntakeForm({ initialTopic, match }: { initialTopic: string; matc
                 <p id={`${ids.prior}-hint`} className={cn("mt-2 text-sm", priorError ? "text-danger" : "text-stone-500")}>
                   {priorError ?? "Specific beats modest. List tools, concepts and projects you're comfortable with."}
                 </p>
+                {guard?.field === "priorKnowledge" ? <GuardNotice notice={guard} className="mt-3" /> : null}
               </div>
             </div>
           </div>
@@ -220,10 +248,12 @@ export function IntakeForm({ initialTopic, match }: { initialTopic: string; matc
               maxLength={500}
               onChange={(e) => {
                 setSteer(e.target.value);
+                clearGuard("steerDirection");
               }}
               className="mt-2 min-h-20"
               placeholder="A goal or angle, like “for embedded systems” or “to pass the AWS SAA exam”."
             />
+            {guard?.field === "steerDirection" ? <GuardNotice notice={guard} className="mt-3" /> : null}
           </div>
         </div>
 
@@ -260,8 +290,8 @@ function CourseTypePicker({ name, value, onChange }: { name: string; value: Cour
             <label
               key={option.id}
               className={cn(
-                "relative flex cursor-pointer flex-col rounded-2xl p-4 ring-1 transition-[background-color,box-shadow] has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ember-500",
-                selected ? "bg-ember-50 ring-2 ring-ember-400" : "bg-white ring-stone-200 hover:bg-stone-50 hover:ring-stone-300",
+                "press-spring relative flex cursor-pointer flex-col rounded-2xl p-4 ring-1 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ember-700",
+                selected ? "bg-ember-50 ring-2 ring-ember-500" : "bg-white ring-stone-200 hover:bg-ember-50/40 hover:ring-ember-200",
               )}
             >
               <input
@@ -275,18 +305,18 @@ function CourseTypePicker({ name, value, onChange }: { name: string; value: Cour
                 className="sr-only"
               />
               <span className="flex items-center justify-between gap-2">
-                <span className={cn("grid size-9 place-items-center rounded-xl", selected ? "bg-ember-500 text-white" : "bg-stone-100 text-stone-600")}>
+                <span className={cn("grid size-9 place-items-center rounded-xl transition-[scale,rotate,background-color,color] duration-500 ease-spring", selected ? "scale-110 -rotate-6 bg-ember-500 text-white" : "bg-stone-100 text-stone-600")}>
                   <Icon className="size-[18px]" aria-hidden="true" />
                 </span>
                 <span
                   aria-hidden="true"
                   className={cn("grid size-5 place-items-center rounded-full ring-1 transition-colors", selected ? "bg-ember-500 text-white ring-ember-600" : "bg-white ring-stone-300")}
                 >
-                  {selected ? <Check className="size-3" /> : null}
+                  {selected ? <Check className="size-3 animate-pop" /> : null}
                 </span>
               </span>
               <span className="mt-3 font-display text-[16px] font-semibold text-stone-900">{option.title}</span>
-              <span className={cn("mt-1.5 inline-flex w-fit rounded-full px-2 py-0.5 font-mono text-[11px] font-medium", selected ? "bg-ember-100 text-ember-800" : "bg-stone-100 text-stone-600")}>
+              <span className={cn("mt-1.5 inline-flex w-fit rounded-full px-2 py-0.5 text-xs font-medium", selected ? "bg-ember-100 text-ember-800" : "bg-stone-100 text-stone-600")}>
                 {option.badge}
               </span>
               <span className="mt-2 text-[13px] leading-5 text-stone-600">{option.description}</span>
@@ -304,10 +334,10 @@ function FreeLibraryCard() {
       <span className="grid size-11 place-items-center rounded-2xl bg-ember-500/20 text-ember-300">
         <Library className="size-5" aria-hidden="true" />
       </span>
-      <p className="mt-4 font-mono text-[10px] tracking-[0.18em] text-ember-200 uppercase">Free course library</p>
+      <p className="mt-4 text-[13px] font-semibold text-ember-200">Free course library</p>
       <h2 className="mt-2 font-display text-xl font-semibold leading-snug">Your course may already exist</h2>
       <p className="mt-3 text-sm leading-6 text-stone-300">
-        Myllabus already has an abundance of ready-made courses, created by the platform and by other learners. Every one is completely free and uses zero credits.
+        Myllabus already has ready-made courses, built by the platform and by other learners. Every one is free to open and uses no credits.
       </p>
       <LinkButton href="/explore" size="lg" className="mt-5 w-full">
         Browse free courses <ArrowRight />

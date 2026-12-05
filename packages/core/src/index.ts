@@ -67,7 +67,7 @@ export {
   dispatchBuildQueue,
   queuePosition,
 } from "./fallback/queue.ts";
-export { sourceKinds } from "./courses/library.ts";
+export { sourceFilters, sourceKinds } from "./courses/library.ts";
 export type { SourceKind } from "./courses/library.ts";
 export {
   applyPriorKnowledgeSkips,
@@ -83,6 +83,30 @@ export {
 } from "./progress/prior-knowledge.ts";
 export type { PriorKnowledgeMatch } from "./progress/prior-knowledge.ts";
 export { BudgetExceeded, ProviderCapExceeded } from "@myllabus/ai";
+export { screenByRules, normalizeInput } from "./guard/rules.ts";
+export type { GuardField, Verdict, RuleResult } from "./guard/rules.ts";
+export {
+  screenInput,
+  guardField,
+  assertNoAbuseCooldown,
+  abuseKey,
+  blocks,
+  noticeOf,
+  GuardUnavailable,
+} from "./guard/screen.ts";
+export type {
+  GuardNotice,
+  GuardResult,
+  ScreenDeps,
+  Who,
+} from "./guard/screen.ts";
+export {
+  screenIntake,
+  previewTopicNotice,
+  checkInput,
+  admitQuizAttempt,
+} from "./guard/inputs.ts";
+export { offTopicReply } from "./courses/tutor.ts";
 export * from "./courses/access.ts";
 import { accessUseCase } from "./courses/access.ts";
 import * as courses from "./forks/manage.ts";
@@ -91,7 +115,14 @@ export const forkCourse = accessUseCase(courses.forkCourse);
 export const editCourse = accessUseCase(courses.editCourse);
 export const readCourse = accessUseCase(courses.readCourse);
 export const prepareTutor = accessUseCase(authorizeTutor);
-export { listCourses, changeUpvote } from "./courses/library.ts";
+export {
+  listCourses,
+  changeUpvote,
+  builtByFilters,
+  courseTracks,
+} from "./courses/library.ts";
+export type { CourseTrack } from "./courses/library.ts";
+export { libraryTopicKeys, topicPattern } from "./courses/library-topics.ts";
 export {
   findCourseMatch,
   learnerHistory,

@@ -16,6 +16,7 @@ import {
   readable,
 } from "../courses/access.ts";
 import { recordActivity } from "../streaks/activity.ts";
+import { admitQuizAttempt } from "../guard/inputs.ts";
 
 type Tx = Prisma.TransactionClient;
 async function guardCourse(tx: Tx, actor: string, id: string) {
@@ -326,8 +327,11 @@ const attemptInput = z.strictObject({
 });
 export const gradeLessonQuiz = accessUseCase(
   async (actor: string, id: string, ip: string, input: unknown) => {
+    // The body carries only question and choice IDs; the lesson comes from the URL and is
+    // verified against the database, and the answer key never leaves the server.
     const parsed = attemptInput.safeParse(input);
     if (!parsed.success) throw new AccessError(422, "INVALID_ANSWERS");
+    await admitQuizAttempt(actor, lessonId(id));
     return lessonWrite(actor, id, ip, async (tx, course) => {
       const { quiz, minutes } = await lockedQuiz(tx, actor, id);
       const answers = new Map(

@@ -48,12 +48,15 @@ function read<T>(key: string, schema: z.ZodType<T>, fallback: T): T {
 }
 
 export function writeLocal(key: string, value: unknown) {
+  let stored = false;
   try {
     window.localStorage.setItem(prefix + key, JSON.stringify(value));
+    stored = true;
   } catch {
     // Storage full or disabled: the in-memory UI state still updates through React.
   }
   emit();
+  return stored;
 }
 
 export function readLocal<T>(key: string, schema: z.ZodType<T>, fallback: T) {

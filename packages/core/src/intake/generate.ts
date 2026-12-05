@@ -26,6 +26,8 @@ import {
   intakeSchema,
   normalizationInput,
 } from "./brief.ts";
+import { screenIntake } from "../guard/inputs.ts";
+import { assertNoAbuseCooldown } from "../guard/screen.ts";
 export { cachedEmbedding } from "../cache/embeddings.ts";
 export { intakeSchema } from "./brief.ts";
 
@@ -65,6 +67,13 @@ export async function submitCourse(
   if (!parsed.success) return { ok: false, error: "INVALID_INTAKE" } as const;
   const c = generationConfig();
   const data = parsed.data;
+  // The input guard runs before the cache, the queue and the generation limit: a refused intake
+  // creates no request or job and charges nothing.
+  const who = { actor: userId, ip };
+  await assertNoAbuseCooldown(who);
+  const refusal = await screenIntake(data, who);
+  if (refusal)
+    return { ok: false, error: refusal.verdict, guard: refusal } as const;
   const normInput = normalizationInput(data);
   const norm = await cachedValue(
     "intake:v1:" +

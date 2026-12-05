@@ -86,6 +86,7 @@ export function StudyRoom({ course, lessonId, tutorDaily, tutorBurst, quizzes = 
 
   return (
     <div className="mx-auto max-w-[1440px] px-3 sm:px-5">
+      <h1 className="sr-only">{lesson.title}</h1>
       {/* Header */}
       <div className="rounded-2xl bg-white px-4 py-3 shadow-card sm:px-5">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
@@ -211,7 +212,7 @@ export function StudyRoom({ course, lessonId, tutorDaily, tutorBurst, quizzes = 
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-stone-100 bg-stone-50/70 px-4 py-3">
               {done ? (
                 <>
-                  <Badge tone="success" className="h-8 px-3 text-[13px]">
+                  <Badge tone="success" className="h-8 animate-pop px-3 text-[13px] [&_svg]:animate-boing">
                     <Check /> {status === "SKIPPED" ? "Marked as known" : "Completed"}
                   </Badge>
                   <Button
@@ -275,7 +276,7 @@ function ReaderPane({ lesson, detail }: { lesson: CourseLesson; detail: LessonDe
         <span className="mx-auto grid size-14 place-items-center rounded-2xl bg-white shadow-lift">
           <SourceIcon kind={kind} className="size-6" />
         </span>
-        <p className="mt-5 font-mono text-[11px] tracking-[0.16em] text-stone-500 uppercase">{sourceLabel(kind)} · {sourceHost(lesson.sourceUrl)}</p>
+        <p className="mt-5 text-sm text-stone-600">{sourceLabel(kind)}, {sourceHost(lesson.sourceUrl)}</p>
         <h2 className="mt-2 font-display text-xl font-semibold text-stone-900">{lesson.sourceTitle}</h2>
         <p className="mt-3 text-[15px] leading-7 text-stone-600">This {kind === "repo" ? "README" : sourceLabel(kind).toLowerCase()} opens on its original site. Read it there, then come back to take notes and ask the tutor.</p>
         <LinkButton href={lesson.sourceUrl} target="_blank" rel="noopener noreferrer nofollow" size="lg" className="mt-6">
@@ -297,8 +298,8 @@ function SourceAttribution({ lesson }: { lesson: CourseLesson }) {
       <div className="min-w-0 flex-1">
         <p className="truncate text-sm font-medium text-stone-900">{lesson.sourceTitle}</p>
         <p className="truncate text-xs text-stone-500">
-          {sourceLabel(kind)} · {lesson.sourceAuthor ?? sourceHost(lesson.sourceUrl)}
-          {lesson.sourceLicense ? ` · ${lesson.sourceLicense}` : ""} · {formatMinutes(lesson.estimatedMinutes)}
+          {sourceLabel(kind)}, {lesson.sourceAuthor ?? sourceHost(lesson.sourceUrl)}
+          {lesson.sourceLicense ? `, ${lesson.sourceLicense}` : ""}, {formatMinutes(lesson.estimatedMinutes)}
         </p>
       </div>
       <a
@@ -318,7 +319,7 @@ function AlternateSources({ alternates }: { alternates: CourseLesson["alternates
   if (!alternates.length) return null;
   return (
     <div className="rounded-2xl bg-white p-4 shadow-card sm:p-5">
-      <p className="font-mono text-[11px] tracking-[0.16em] text-stone-500 uppercase">Alternate sources</p>
+      <p className="text-[13px] font-semibold text-stone-700">Alternate sources</p>
       <ul className="mt-3 space-y-2">
         {alternates.map((a) => {
           const kind = sourceKind(a);
@@ -330,8 +331,8 @@ function AlternateSources({ alternates }: { alternates: CourseLesson["alternates
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-medium text-stone-900">{a.sourceTitle}</p>
                 <p className="truncate text-xs text-stone-500">
-                  {sourceLabel(kind)} · {a.sourceAuthor ?? sourceHost(a.sourceUrl)}
-                  {a.sourceLicense ? ` · ${a.sourceLicense}` : ""} · {formatMinutes(a.estimatedMinutes)}
+                  {sourceLabel(kind)}, {a.sourceAuthor ?? sourceHost(a.sourceUrl)}
+                  {a.sourceLicense ? `, ${a.sourceLicense}` : ""}, {formatMinutes(a.estimatedMinutes)}
                 </p>
               </div>
               <a

@@ -70,13 +70,13 @@ export function SiteFooter({ fade = true }: { fade?: boolean }) {
             <div className="max-w-xs">
               <Wordmark />
               <p className="mt-4 text-sm leading-6">{site.tagline} Every lesson links to the video, article or README it came from.</p>
-              <a href={site.repoUrl} target="_blank" rel="noreferrer" className="mt-5 inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm text-stone-300 ring-1 ring-white/10 hover:text-white hover:ring-white/25">
+              <a href={site.repoUrl} target="_blank" rel="noreferrer" className="press-spring mt-5 inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm text-stone-300 ring-1 ring-white/10 hover:text-white hover:ring-white/25">
                 <GitHubIcon /> Star on GitHub
               </a>
             </div>
             {footerColumns.map((col) => (
               <div key={col.title}>
-                <SectionEyebrow className="text-stone-500">{col.title}</SectionEyebrow>
+                <SectionEyebrow className="text-stone-200">{col.title}</SectionEyebrow>
                 <ul className="mt-4 space-y-2.5">
                   {col.links.map((l) => (
                     <li key={l.label}>
@@ -99,7 +99,7 @@ export function SiteFooter({ fade = true }: { fade?: boolean }) {
             <p>
               © {new Date().getFullYear()} Myllabus contributors. Released under the {site.licenseName} license.
             </p>
-            <p className="text-stone-500">Video plays on YouTube. Articles and READMEs belong to their authors.</p>
+            <p className="text-stone-400">Video plays on YouTube. Articles and READMEs belong to their authors.</p>
           </div>
         </div>
       </div>
@@ -130,7 +130,7 @@ export function PageHero({
       <div className="mx-auto max-w-7xl px-4 sm:px-6">
         <div className="flex flex-col gap-6 md:flex-row md:items-end md:justify-between">
           <div className="max-w-3xl animate-blur-in">
-            {eyebrow ? <div className="mb-3 font-mono text-[11px] font-semibold tracking-[0.18em] text-ink-950 uppercase">{eyebrow}</div> : null}
+            {eyebrow ? <div className="mb-3 text-sm font-semibold text-ink-950/85">{eyebrow}</div> : null}
             <h1 className="text-on-ember font-display text-3xl font-semibold text-white sm:text-[40px] sm:leading-[1.1]">{title}</h1>
             {description ? <div className="mt-3 max-w-2xl text-[15px] leading-7 font-medium text-ink-950/85">{description}</div> : null}
           </div>

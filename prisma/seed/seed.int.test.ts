@@ -63,9 +63,15 @@ const page = z.object({
       title: z.string(),
       lessonCount: z.number(),
       sourceMix: z.array(z.string()),
+      platform: z.boolean(),
+      track: z.string(),
     }),
   ),
 });
+const levelRank = { ADVANCED: 3, INTERMEDIATE: 2, BEGINNER: 1 } as const;
+const sourceKinds = (course: (typeof seedCourses)[number]) =>
+  new Set(course.modules.flatMap((m) => m.lessons.map((l) => l.source.type)))
+    .size;
 const request = (path: string) =>
   new Request("http://localhost:3000" + path, {
     headers: { "x-forwarded-for": "192.0.2.50" },
@@ -113,8 +119,17 @@ describe("pnpm db:seed", () => {
     );
     expect(response.status).toBe(200);
     const { items } = page.parse(await response.json());
-    // Newest first, matching the seed's staggered publication times.
-    expect(items.map((c) => c.title)).toEqual(seedCourses.map((c) => c.title));
+    // Every starter course is an Ultimate (platform) Deep Mastery course, so the library ranks
+    // them by level, then by source variety, then newest first (the seed's listed order).
+    expect(items.every((c) => c.platform && c.track === "DEEP_MASTERY")).toBe(
+      true,
+    );
+    const ranked = seedCourses.toSorted(
+      (a, b) =>
+        levelRank[b.level] - levelRank[a.level] ||
+        sourceKinds(b) - sourceKinds(a),
+    );
+    expect(items.map((c) => c.title)).toEqual(ranked.map((c) => c.title));
     expect(items.every((c) => c.lessonCount === 5)).toBe(true);
     expect(new Set(items.flatMap((c) => c.sourceMix))).toEqual(
       new Set(["article", "video", "repo"]),

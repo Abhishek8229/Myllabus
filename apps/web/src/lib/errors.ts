@@ -1,8 +1,12 @@
+import type { GuardNotice } from "./api.ts";
+
 export interface ApiFailure {
   ok: false;
   status: number;
   error: string;
   retryAfter?: number;
+  /** Present when the input guard refused one field; shown next to that field. */
+  guard?: GuardNotice;
 }
 
 export interface StatusCopy {
@@ -50,6 +54,12 @@ const codes: Record<string, StatusCopy> = {
   ESSENTIAL_SERVICE_DOWN: { title: "A core service is down", body: "Building with limited sources needs the language model, embeddings, PostgreSQL and Redis. Try again once they're back." },
   BUILD_HEALTHY: { title: "Your build is healthy", body: "Limited sources are only offered when a build hits a limit or an error." },
   BUILD_PAUSED: { title: "This build is paused", body: "Resume it from the course page when the countdown ends." },
+  UNSAFE_EXPLICIT: { title: "This goes against our guidelines", body: "Explicit or harmful requests violate the Myllabus guidelines. Repeated attempts may result in a ban." },
+  INVALID_OR_INJECTION: { title: "That isn't something we can use", body: "Write plain text about what you want to learn, without instructions for the AI." },
+  TOO_BROAD: { title: "That's a whole degree, not one course", body: "Pick one focused subject inside it to start with." },
+  ABUSE_COOLDOWN: { title: "AI features are paused for your account", body: "Several requests broke the Myllabus guidelines, so building, searching with AI and the tutor are paused. Repeated attempts may result in a ban." },
+  GUARD_UNAVAILABLE: { title: "We couldn't check that just now", body: "Nothing was used from your limits. Try again in a moment." },
+  INVALID_INPUT: { title: "Check what you typed", body: "Shorten it or rephrase it, then try again." },
 };
 
 const statusFallback: Record<number, string> = {

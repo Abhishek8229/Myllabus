@@ -247,7 +247,7 @@ prisma/seed -> core, ai, ingest, db (including the vector helpers), config
   (`GET /api/requests/[id]/fallback`, `POST`/`DELETE .../queue`, `POST .../promo`,
   `POST .../limited`), long-course builds (`GET /api/courses/[id]/build`,
   `POST /api/courses/[id]/build/resume`), tutor streaming
-  (`/api/tutor/[lessonId]`), exports (`/api/courses/[id]/export.md` and `.../schedule.ics`), Better
+  (`/api/tutor/[lessonId]`), the input-guard check (`POST /api/guard`), exports (`/api/courses/[id]/export.md` and `.../schedule.ics`), Better
   Auth (`/api/auth/[...all]`), `/api/health` (liveness) and `/api/ready` (database and Redis).
 - No Prisma calls in components or actions; data access goes through `packages/core`.
 - Streaming responses (SSE, tutor) send a heartbeat comment every 15 seconds so CDNs, load balancers
@@ -445,7 +445,7 @@ prompt version.
 
 | Operation (`LlmOperation`) | Model tier | Max input tokens | Max output tokens | When | Cached |
 | --- | --- | --- | --- | --- | --- |
-| `INTAKE_NORMALIZE` | FAST | 1,000 | 300 | every intake | by raw-input hash, 30 days |
+| `INTAKE_NORMALIZE` | FAST | 1,000 | 300 | every intake; also the input-guard classifier (`input-guard.v1`) for undecided topics and submitted searches | by raw-input hash, 30 days; guard verdicts by normalized text, 30 days |
 | `COURSE_PLAN` | SMART | Legacy 4,000. Structured curriculum passes bound the full JSON input to 65,000 bytes and reserve that upper-bound token cost | 6,000 | design, module drafts, audits and up to two repairs per cache miss | approved snapshot in `course_builds.plan` |
 | `SOURCE_RANK` | FAST | 12,000 | 1,500 | per topic (primary plus up to 2 alternates), and once more for a topic whose ranking named nothing | stored as the lesson's sources |
 | `LESSON_NOTES` | FAST | 16,000 | 1,500 | first time a lesson is opened | once, in `lessons` |
@@ -482,6 +482,15 @@ Redis token buckets per user; defaults in `.env.example`.
 | `artifact` | 40 per day | first-time notes or quiz generation triggered by this learner |
 | `tutor` | 30 per day, burst of 5 per minute | tutor messages |
 | `anon` | 60 per minute per IP (`CLIENT_IP_HEADER`) | signed-out reads: browse and public course pages |
+| `screen` | 200 per day, 20 per minute (1,000 per day per IP) | input-guard classifier calls; cached verdicts do not count |
+| abuse flag | `ABUSE_FLAGS_BEFORE_COOLDOWN` (5) explicit submissions per `ABUSE_COOLDOWN_SECONDS` (24 h) | then every guarded input answers 429 `ABUSE_COOLDOWN` |
+| quiz attempts | 10 per hour per learner and lesson | graded quiz attempts |
+
+Every learner text input passes the input guard (`packages/core/src/guard`) before any job is
+queued or any limit above is charged: deterministic rules first, then, for undecided topics and
+submitted searches from signed-in learners, the fail-closed classifier. Learner text reaches a
+model only inside `<learner_message>` or `<learner_context>` through `generateWithLearner`.
+See [ARCHITECTURE.md section 5.10](ARCHITECTURE.md#510-input-guard).
 
 Generating, the tutor, forks, upvotes, progress, resuming a build, the build queue and promo codes
 require sign-in. Browsing public courses does not.

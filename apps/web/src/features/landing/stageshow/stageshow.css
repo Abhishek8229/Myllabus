@@ -1,0 +1,328 @@
+/*
+ * Stageshow kit styles, trimmed to what the landing tour uses (kit/stage.css, kit/cursor.css and
+ * the browser chrome from kit/window.css), with the kit's tokens mapped to Myllabus's own: stone
+ * neutrals, ember accent, Inter for UI text and the app's radii.
+ */
+
+@layer stageshow {
+  .ss-fit {
+    position: relative;
+    width: 100%;
+    margin-inline: auto;
+  }
+
+  .ss-stage {
+    --ss-canvas: var(--color-stone-50, #fafaf9);
+    --ss-surface: #fff;
+    --ss-line: rgb(28 25 23 / 0.08);
+    --ss-text: var(--color-stone-600, #57534e);
+    --ss-text-faint: var(--color-stone-500, #78716c);
+    --ss-ink-1: rgb(28 25 23 / 0.05);
+    --ss-ink-2: rgb(28 25 23 / 0.08);
+    --ss-ink-3: rgb(28 25 23 / 0.11);
+    --ss-radius-window: 22px;
+    --ss-shadow-satellite: 0 0 0 1px rgb(28 25 23 / 0.05), 0 14px 32px -8px rgb(56 19 4 / 0.22), 0 4px 10px -4px rgb(28 25 23 / 0.1);
+    --ss-page: cubic-bezier(0.22, 1, 0.36, 1);
+    --ss-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+
+    position: absolute;
+    top: 0;
+    left: 0;
+    overflow: hidden;
+    transform-origin: 0 0;
+    font-family: var(--font-sans, ui-sans-serif, system-ui, sans-serif);
+    font-size: 16px;
+    line-height: normal;
+    letter-spacing: normal;
+    text-align: start;
+    color: var(--color-stone-900, #1c1917);
+    user-select: none;
+    pointer-events: none;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* Placing (first paint, a layout switch) and snaps: nothing transitions. */
+  .ss-stage[data-placing] *,
+  .ss-stage[data-instant] * {
+    transition: none !important;
+    animation: none !important;
+  }
+
+  /* Paused or offscreen: CSS animations hold with the script's clock. */
+  .ss-stage[data-paused] *,
+  .ss-stage[data-offscreen] * {
+    animation-play-state: paused !important;
+  }
+
+  /* Browser chrome (kit Window, url + pill + grey lights) */
+  .ss-window {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    background: var(--ss-canvas);
+    border-radius: var(--ss-radius-window);
+  }
+
+  .ss-window__bar {
+    display: grid;
+    grid-template-columns: 1fr minmax(0, 300px) 1fr;
+    align-items: center;
+    gap: 12px;
+    flex-shrink: 0;
+    height: 38px;
+    padding: 0 14.5px;
+    background: var(--ss-surface);
+    border-bottom: 1px solid var(--ss-line);
+  }
+
+  .ss-window__lights {
+    display: flex;
+    gap: 6px;
+  }
+
+  .ss-window__dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: var(--color-stone-300, #d6d3d1);
+  }
+
+  .ss-window__url {
+    padding: 4px 12px;
+    overflow: hidden;
+    border-radius: 999px;
+    background: var(--color-stone-100, #f5f5f4);
+    color: var(--ss-text-faint);
+    font-size: 11px;
+    line-height: 1.4;
+    text-align: center;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .ss-window__body {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+  }
+
+  /* A page swap inside one window keeps the chrome and crossfades the body with a small rise. */
+  .ss-page {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    transform: translateY(8px);
+    transition:
+      opacity 0.24s var(--ss-page),
+      transform 0.32s var(--ss-page);
+  }
+
+  .ss-page[data-show="true"] {
+    opacity: 1;
+    transform: none;
+  }
+
+  /* Something arriving from nowhere: a soft pop with a little spring. */
+  .ss-pop {
+    opacity: 0;
+    transform: scale(0.86);
+    will-change: transform;
+    transition:
+      opacity 0.22s ease-out,
+      transform 0.42s var(--ss-spring);
+  }
+
+  .ss-pop[data-show="true"] {
+    opacity: 1;
+    transform: none;
+  }
+
+  /* A line that draws downward (the skill tree's spine) */
+  .ss-grow-y {
+    transform: scaleY(0);
+    transform-origin: 50% 0;
+    transition: transform 0.6s var(--ss-page);
+  }
+
+  .ss-grow-y[data-show="true"] {
+    transform: none;
+  }
+
+  .ss-grow-x {
+    transform: scaleX(0);
+    transform-origin: 0 50%;
+    transition: transform 0.45s var(--ss-page);
+  }
+
+  .ss-grow-x[data-from="right"] {
+    transform-origin: 100% 50%;
+  }
+
+  .ss-grow-x[data-show="true"] {
+    transform: none;
+  }
+
+  /* A dotted mark only fades: resizing it would make its dots crawl. */
+  .ss-fade {
+    opacity: 0;
+    transition: opacity 0.4s ease-out;
+  }
+
+  .ss-fade[data-show="true"] {
+    opacity: 1;
+  }
+
+  /* A drawer arriving from the right edge */
+  .ss-drawer {
+    will-change: transform;
+    transform: translateX(104%);
+    transition: transform 0.5s var(--ss-page);
+  }
+
+  .ss-drawer[data-show="true"] {
+    transform: none;
+  }
+
+  /* The phone layout's drawer: a sheet rising from the bottom edge */
+  .ss-sheet {
+    will-change: transform;
+    transform: translateY(104%);
+    transition: transform 0.5s var(--ss-page);
+  }
+
+  .ss-sheet[data-show="true"] {
+    transform: none;
+  }
+
+  /* The ember band at the top of every app page, as .bg-page-top draws it at full size */
+  .ss-band {
+    background: linear-gradient(
+      180deg,
+      var(--color-ember-600, #ea540b) 0px,
+      #f2600f 70px,
+      var(--color-ember-400, #ff8f52) 120px,
+      var(--color-ember-200, #ffd3b5) 160px,
+      var(--color-ember-50, #fff7f1) 200px,
+      var(--ss-canvas) 240px
+    );
+  }
+
+  /* Two states of one control stacked in one cell and crossfaded, so nothing slides sideways */
+  .ss-states {
+    display: inline-grid;
+  }
+
+  .ss-states > * {
+    grid-area: 1 / 1;
+    transition: opacity 0.2s ease;
+  }
+
+  .ss-states > [data-show="false"] {
+    opacity: 0;
+  }
+
+  /* A track whose fill grows with transform only */
+  .ss-fill {
+    transform: scaleX(var(--ss-fill, 0));
+    transform-origin: 0 50%;
+    transition: transform 0.7s var(--ss-page);
+  }
+
+  .ss-fill[data-value="1"] {
+    --ss-fill: 0.2;
+  }
+
+  /* Pressed controls dip with the cursor's press, then spring back. */
+  .ss-press {
+    transition: transform 0.36s var(--ss-spring);
+  }
+
+  .ss-press[data-pressed] {
+    transform: scale(0.95);
+    transition: transform 0.08s ease-out;
+  }
+
+  .ss-caret {
+    animation: ss-caret 1s steps(1) infinite;
+  }
+
+  @keyframes ss-caret {
+    0%,
+    49% {
+      opacity: 1;
+    }
+    50%,
+    100% {
+      opacity: 0;
+    }
+  }
+
+  .ss-spin {
+    animation: ss-spin 0.8s linear infinite;
+  }
+
+  @keyframes ss-spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+
+  /* The cursor (kit/cursor.tsx) */
+  .ss-cursor {
+    position: absolute;
+    top: 0;
+    left: 0;
+    z-index: 100;
+    pointer-events: none;
+    will-change: transform;
+  }
+
+  .ss-cursor__press {
+    display: grid;
+    transform-origin: 0 0;
+    transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .ss-cursor[data-pressed="true"] .ss-cursor__press {
+    transform: scale(0.9);
+    transition: transform 0.08s ease-out;
+  }
+
+  .ss-cursor__glyph {
+    grid-area: 1 / 1;
+    opacity: 0;
+    transform: scale(0);
+    transition:
+      transform 0.2s ease,
+      opacity 0.2s ease;
+  }
+
+  .ss-cursor__glyph[data-glyph="pointer"] {
+    margin: -5.25px 0 0 -7.5px;
+    transform-origin: 7.5px 5.25px;
+  }
+
+  .ss-cursor__glyph[data-glyph="hand"] {
+    margin: -3.25px 0 0 -9.75px;
+    transform-origin: 9.75px 3.25px;
+  }
+
+  .ss-cursor__glyph[data-glyph="ibeam"] {
+    margin: -8px 0 0 -5px;
+    transform-origin: 5px 8px;
+  }
+
+  .ss-cursor[data-kind="pointer"] [data-glyph="pointer"],
+  .ss-cursor[data-kind="hand"] [data-glyph="hand"],
+  .ss-cursor[data-kind="ibeam"] [data-glyph="ibeam"] {
+    opacity: 1;
+    transform: none;
+  }
+
+  .ss-cursor__glyph svg {
+    display: block;
+    filter: drop-shadow(0 1px 2px rgb(0 0 0 / 0.3));
+  }
+}

@@ -31,7 +31,8 @@ export interface CourseMatch {
 /**
  * The best ready course for a searched topic, or null. A whole-phrase library hit (title, topic,
  * summary or tag) wins; otherwise the library is searched by the topic's longest word and a
- * title must cover the topic. Results come in the library's "top" order, so the most upvoted wins.
+ * title must cover the topic. Results come in plain "top" order (not the library's ranked
+ * order), so the most upvoted wins.
  */
 export const findCourseMatch = accessUseCase(
   async (actor: string, ip: string, topic: string) => {
@@ -53,16 +54,22 @@ export const findCourseMatch = accessUseCase(
       lessonCount,
       estimatedMinutes,
     });
-    const phrase = await searchCourses(actor, ip, { q, sort: "top", limit: 1 });
+    const phrase = await searchCourses(
+      actor,
+      ip,
+      { q, sort: "top", limit: 1 },
+      { ranked: false },
+    );
     const exact = phrase.items[0];
     if (exact) return pick(exact);
     const [longest] = words;
     if (!longest || longest === q.toLowerCase()) return null;
-    const related = await searchCourses(actor, ip, {
-      q: longest,
-      sort: "top",
-      limit: 20,
-    });
+    const related = await searchCourses(
+      actor,
+      ip,
+      { q: longest, sort: "top", limit: 20 },
+      { ranked: false },
+    );
     const covered = related.items.find((c) => titleCoversTopic(q, c.title));
     return covered ? pick(covered) : null;
   },

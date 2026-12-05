@@ -2,7 +2,24 @@ import { z } from "zod";
 import { getDatabase, tutorChunks } from "@myllabus/db";
 import { tutorReply, vectorModelName } from "@myllabus/ai";
 import { cachedEmbedding } from "../intake/generate.ts";
+import { assertNoAbuseCooldown, guardField } from "../guard/screen.ts";
 import { admit, AccessError, readable, lessonId } from "./access.ts";
+
+/** The server's own words for an off-topic turn; the model's answer text is not shown. */
+export function offTopicReply(objectives: string[]) {
+  const focus = objectives[0];
+  return (
+    "I can only help with this lesson" +
+    (focus ? ": " + focus.replace(/[.\s]+$/, "") : "") +
+    ". Ask about its ideas, examples or source."
+  );
+}
+
+/**
+ * Admits one tutor turn. Order: parse and cap the message, verify the lesson from the database,
+ * check the abuse cooldown, run the input rules, and only then charge the tutor limit. A refused
+ * message costs no tutor message.
+ */
 export async function prepareTutor(
   actor: string,
   id: string,
@@ -21,6 +38,12 @@ export async function prepareTutor(
     select: { objectives: true, courseId: true },
   });
   if (!lesson) throw new AccessError(404, "NOT_FOUND");
+  const who = { actor, ip };
+  await assertNoAbuseCooldown(who);
+  await guardField("tutorMessage", message, who, {
+    classifier: false,
+    submitted: true,
+  });
   await admit("tutor", actor, ip);
   return async () => {
     const vector = await cachedEmbedding(message, { userId: actor });
@@ -31,13 +54,20 @@ export async function prepareTutor(
       take: 6,
       select: { role: true, content: true },
     });
-    const reply = await tutorReply(
+    const model = await tutorReply(
       message,
       lesson.objectives,
       chunks,
       history.reverse(),
       actor,
     );
+    const reply = model.onTopic
+      ? { answer: model.answer, citations: model.citations, onTopic: true }
+      : {
+          answer: offTopicReply(lesson.objectives),
+          citations: [],
+          onTopic: false,
+        };
     await db.$transaction(
       async (tx) => {
         await tx.$queryRaw`SELECT id FROM courses WHERE id=${lesson.courseId}::uuid FOR SHARE`;

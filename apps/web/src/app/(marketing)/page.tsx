@@ -1,13 +1,14 @@
 import { accessConfig } from "@myllabus/config";
-import { ArrowRight, BadgeCheck, ChevronDown, FileText, GitFork, Layers, Link2, ListChecks, MonitorPlay, Plus, Zap } from "lucide-react";
+import { ArrowRight, BadgeCheck, ChevronDown, FileText, GitFork, Layers, Link2, ListChecks, Plus, Zap } from "lucide-react";
 import Link from "next/link";
 import { GitHubIcon, YouTubeIcon } from "../../components/icons.tsx";
 import { LinkButton } from "../../components/ui/button.tsx";
 import { SectionEyebrow } from "../../components/ui/primitives.tsx";
 import { SiteFooter } from "../../features/app/shell.tsx";
+import { CourseTour } from "../../features/landing/course-tour.client.tsx";
 import { HeroPromptBox } from "../../features/landing/prompt-box.client.tsx";
+import { TopicMarquee } from "../../features/landing/topic-marquee.client.tsx";
 import { LandingStartLink } from "../../features/landing/start-link.client.tsx";
-import { exampleTopics } from "../../lib/topics.ts";
 import { PricingCards } from "../../features/landing/pricing.client.tsx";
 import type { PlanLimits } from "../../features/landing/pricing.client.tsx";
 import { TrendingCourses } from "../../features/landing/trending.client.tsx";
@@ -94,11 +95,10 @@ export default function Home() {
               href={site.repoUrl}
               target="_blank"
               rel="noreferrer"
-              className="inline-flex animate-blur-in items-center gap-2 rounded-full bg-ink-950/55 py-1 pr-3 pl-1 text-[13px] font-medium text-white ring-1 ring-white/30 backdrop-blur transition-colors hover:bg-ink-950/70 hover:ring-white/50"
+              className="press-spring inline-flex animate-blur-in items-center gap-2 rounded-full bg-ink-950/55 py-1 pr-3 pl-1 text-[13px] font-medium text-white ring-1 ring-white/30 backdrop-blur hover:bg-ink-950/70 hover:ring-white/50"
             >
               <span className="rounded-full bg-white px-2 py-0.5 text-xs font-semibold text-ember-700">Open source</span>
               Free to learn, free to self-host
-              <ArrowRight className="size-3.5" />
             </a>
             <h1 className="mt-7 animate-blur-in text-on-ember font-display text-[44px] leading-[1.02] font-bold tracking-[-0.03em] text-white [animation-delay:80ms] sm:text-[72px]">
               Free courses.
@@ -126,15 +126,7 @@ export default function Home() {
               </span>
             </div>
           </div>
-          <div aria-hidden="true" className="mask-fade-x relative mt-16 overflow-hidden">
-            <div className="flex w-max animate-marquee gap-3">
-              {[...exampleTopics, ...exampleTopics].map((t, i) => (
-                <span key={i} className="rounded-full bg-white/70 px-4 py-2 text-sm whitespace-nowrap text-stone-700 ring-1 ring-stone-900/[0.06] backdrop-blur">
-                  {t}
-                </span>
-              ))}
-            </div>
-          </div>
+          <TopicMarquee />
         </section>
 
         <div className="bg-soft-center">
@@ -161,28 +153,9 @@ export default function Home() {
                   See a course come together
                 </h2>
               </div>
-              {/* Stageshow demo mount point. Replace the placeholder inside #product-demo with the embed. */}
-              <div id="product-demo" data-slot="stageshow-demo" className="mt-10 overflow-hidden rounded-[28px] bg-white p-2 shadow-lift ring-1 ring-stone-900/[0.04]">
-                <div className="flex items-center gap-1.5 px-3 py-2.5">
-                  <span className="size-2.5 rounded-full bg-stone-300" />
-                  <span className="size-2.5 rounded-full bg-stone-300" />
-                  <span className="size-2.5 rounded-full bg-stone-300" />
-                  <span className="mx-auto rounded-md bg-stone-100 px-10 py-1 font-mono text-[11px] text-stone-500">myllabus.app</span>
-                </div>
-                <div className="relative grid aspect-[16/9] place-items-center overflow-hidden rounded-[22px] bg-gradient-to-br from-ember-50 via-white to-stone-100">
-                  <div aria-hidden="true" className="grid-dots absolute inset-0 opacity-60" />
-                  <div className="relative flex flex-col items-center gap-4 px-6 text-center">
-                    <span className="relative grid size-16 place-items-center rounded-full bg-white shadow-lift">
-                      <span className="absolute inset-0 animate-pulse-ring rounded-full ring-2 ring-ember-300" />
-                      <MonitorPlay className="size-6 text-ember-600" />
-                    </span>
-                    <p className="font-display text-lg font-semibold text-stone-900">The guided tour lands here soon</p>
-                    <p className="max-w-sm text-sm leading-6 text-stone-600">Until then, the fastest tour is building a course yourself. It takes about 15 seconds when the course already exists.</p>
-                    <LandingStartLink href="/new" variant="dark" size="sm">
-                      <Plus /> Try it now
-                    </LandingStartLink>
-                  </div>
-                </div>
+              {/* Stageshow product tour. The kit's browser chrome draws the myllabus.app frame. */}
+              <div id="product-demo" data-slot="stageshow-demo" className="mt-10">
+                <CourseTour />
               </div>
             </div>
           </section>
@@ -191,8 +164,8 @@ export default function Home() {
           <section className="pb-20 sm:pb-28">
             <div className="mx-auto grid max-w-7xl gap-4 px-4 sm:grid-cols-2 sm:px-6 lg:grid-cols-4">
               {promises.map((p) => (
-                <div key={p.title} className="rounded-2xl bg-white p-6 shadow-card">
-                  <span className="grid size-10 place-items-center rounded-xl bg-ember-50 text-ember-700 ring-1 ring-ember-100">
+                <div key={p.title} className="lift-spring group rounded-2xl bg-white p-6 shadow-card hover:shadow-lift">
+                  <span className="grid size-10 place-items-center rounded-xl bg-ember-50 text-ember-700 ring-1 ring-ember-100 transition-[rotate,scale] duration-500 ease-spring group-hover:-rotate-6 group-hover:scale-110 motion-reduce:transition-none">
                     <p.icon className="size-5" />
                   </span>
                   <h3 className="mt-5 font-display text-[17px] font-semibold text-stone-900">{p.title}</h3>
@@ -213,7 +186,7 @@ export default function Home() {
                   </h2>
                 </div>
                 <Link href="/explore" className="inline-flex items-center gap-1.5 text-sm font-medium text-ember-700 hover:text-ember-800">
-                  Browse the library <ArrowRight className="size-4" />
+                  Browse the library
                 </Link>
               </div>
               <div className="mt-10">
@@ -250,7 +223,7 @@ export default function Home() {
                   </div>
                 </div>
                 <a href={site.repoUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 text-sm font-medium text-stone-900 hover:text-ember-700">
-                  Read the setup guide <ArrowRight className="size-4" />
+                  Read the setup guide
                 </a>
               </div>
               <details className="group mt-4 rounded-2xl bg-white/70 ring-1 ring-stone-200">
@@ -258,7 +231,7 @@ export default function Home() {
                   <span className="inline-flex items-center gap-2">
                     <Layers className="size-4 text-stone-500" /> Every Free plan limit
                   </span>
-                  <ChevronDown className="size-4 text-stone-500 transition-transform group-open:rotate-180" />
+                  <ChevronDown className="size-4 text-stone-600 transition-[rotate] duration-500 ease-spring group-open:rotate-180" />
                 </summary>
                 <div className="overflow-x-auto px-5 pb-5">
                   <table className="w-full min-w-[480px] text-left text-sm">
@@ -305,7 +278,7 @@ export default function Home() {
                   <details key={f.q} className="group py-5">
                     <summary className="flex items-center justify-between gap-6 font-display text-[16px] font-semibold text-stone-900 [&::-webkit-details-marker]:hidden">
                       {f.q}
-                      <span className="grid size-7 shrink-0 place-items-center rounded-full bg-stone-100 text-stone-600 transition-transform group-open:rotate-45">
+                      <span className="grid size-7 shrink-0 place-items-center rounded-full bg-stone-100 text-stone-600 transition-[rotate,background-color] duration-500 ease-spring group-open:rotate-45 group-open:bg-ember-50 group-open:text-ember-700 group-hover:bg-stone-200">
                         <Plus className="size-4" />
                       </span>
                     </summary>

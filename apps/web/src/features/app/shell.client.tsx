@@ -50,7 +50,7 @@ export function HeaderNav() {
             href={item.href}
             aria-current={active ? "page" : undefined}
             className={cn(
-              "rounded-full px-3.5 py-1.5 text-sm text-stone-300 ring-1 ring-transparent transition-[background-color,color,box-shadow] ring-inset hover:bg-white/[0.06] hover:text-white",
+              "press-spring rounded-full px-3.5 py-1.5 text-sm text-stone-300 ring-1 ring-transparent ring-inset hover:bg-white/[0.06] hover:text-white",
               active && "bg-white/10 text-white shadow-[inset_0_1px_0_rgb(255_255_255/0.08)] ring-white/15 backdrop-blur-md hover:bg-white/[0.12]",
             )}
           >
@@ -208,7 +208,7 @@ function StreakBadge() {
       href="/me"
       title={streak.current ? `${streak.current}-day streak` : "Finish a lesson today to start a streak"}
       className={cn(
-        "hidden h-8 items-center gap-1 rounded-lg px-2.5 text-[13px] font-medium tabular-nums ring-1 ring-inset transition-colors sm:inline-flex",
+        "press-spring hidden h-8 items-center gap-1 rounded-lg px-2.5 text-[13px] font-medium tabular-nums ring-1 ring-inset sm:inline-flex",
         streak.current ? "bg-ember-500/15 text-ember-200 ring-ember-400/30 hover:bg-ember-500/25" : "text-stone-400 ring-white/10 hover:text-stone-200",
       )}
     >
@@ -284,7 +284,7 @@ function QuotaChip({ dailyGenerations }: { dailyGenerations: number }) {
           setOpen((v) => !v);
         }}
         className={cn(
-          "inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[13px] font-medium ring-1 ring-inset transition-colors",
+          "press-spring inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[13px] font-medium ring-1 ring-inset",
           summary.blocked ? "bg-ember-500/15 text-ember-200 ring-ember-400/30" : "text-stone-300 ring-white/10 hover:text-white",
           open && !summary.blocked && "bg-white/[0.08] text-white",
         )}

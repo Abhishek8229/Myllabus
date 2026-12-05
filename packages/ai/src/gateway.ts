@@ -104,10 +104,108 @@ export async function generate<T, R>(
   promptVersion = "v1",
   finalize?: (output: T) => R,
 ) {
+  return run(
+    operation,
+    schema,
+    system,
+    data,
+    [],
+    fixture,
+    ctx,
+    promptVersion,
+    finalize,
+  );
+}
+
+/** Delimiters for text a learner typed. The prompt names these as data, never instructions. */
+export type LearnerTag = "learner_message" | "learner_context";
+export interface LearnerText {
+  tag: LearnerTag;
+  /** Which field the text came from, such as `steer_direction`. */
+  name: string;
+  text: string;
+}
+
+/**
+ * Serialized `data` with every `<` and `>` escaped as JSON unicode escapes. The JSON stays valid
+ * and readable, but no value (a source excerpt, a chat turn) can close `</data>` or open a tag.
+ */
+export function dataBlock(data: unknown) {
+  return JSON.stringify(data).replace(/</g, "\\u003c").replace(/>/g, "\\u003e");
+}
+/** Learner text as character data: it cannot close its own tag or forge another. */
+export function escapeLearnerText(text: string) {
+  return text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+/**
+ * The model prompt: learner sections first, each within the remaining byte budget, then the
+ * data block in whatever budget is left. Field names are fixed identifiers, never learner text.
+ */
+export function buildPrompt(
+  data: unknown,
+  learner: readonly LearnerText[],
+  budgetBytes: number,
+) {
+  let remaining = Math.max(0, budgetBytes);
+  const sections = learner.map(({ tag, name, text }) => {
+    if (!/^[a-z_]{1,40}$/.test(name)) throw new Error("INVALID_LEARNER_FIELD");
+    const open = `<${tag} name="${name}">`,
+      close = `</${tag}>`;
+    const body = boundedText(
+      escapeLearnerText(text),
+      Math.max(0, remaining - open.length - close.length),
+    ).replace(/&[a-z]*$/, "");
+    remaining -= open.length + close.length + Buffer.byteLength(body);
+    return open + body + close;
+  });
+  return (
+    sections.join("") +
+    "<data>" +
+    boundedText(dataBlock(data), Math.max(0, remaining)) +
+    "</data>"
+  );
+}
+
+/** Like `generate`, with learner-typed text isolated in `<learner_message>` and `<learner_context>`. */
+export function generateWithLearner<T>(
+  operation: keyof typeof limits,
+  schema: z.ZodType<T>,
+  system: string,
+  input: { data: unknown; learner: readonly LearnerText[] },
+  fixture: () => unknown,
+  ctx: Context,
+  promptVersion: string,
+): Promise<T> {
+  return run<T, T>(
+    operation,
+    schema,
+    system,
+    input.data,
+    input.learner,
+    fixture,
+    ctx,
+    promptVersion,
+  );
+}
+
+async function run<T, R>(
+  operation: keyof typeof limits,
+  schema: z.ZodType<T>,
+  system: string,
+  data: unknown,
+  learner: readonly LearnerText[],
+  fixture: () => unknown,
+  ctx: Context,
+  promptVersion: string,
+  finalize?: (output: T) => R,
+) {
   const c = generationConfig();
   const [inputLimit, maxOut, temperature] = limits[operation];
   // Curriculum passes carry structured records. Never cut a capability or evidence ID mid-JSON.
-  const input = JSON.stringify(data);
+  const input = dataBlock(data);
   const structured = promptVersion.startsWith("backward-");
   const bytes = Buffer.byteLength(input) + Buffer.byteLength(system) + 32;
   if (structured && bytes > 65000) throw new Error("CURRICULUM_CONTEXT_LIMIT");
@@ -120,10 +218,11 @@ export async function generate<T, R>(
         : c.LLM_MODEL_FAST;
   const provider = c.GENERATION_MODE === "fixture" ? "fixture" : c.LLM_PROVIDER;
   const price = tokenPrice(c, provider, model);
-  const prompt =
-    "<data>" +
-    boundedText(input, Math.max(0, maxIn - Buffer.byteLength(system) - 32)) +
-    "</data>";
+  const prompt = buildPrompt(
+    data,
+    learner,
+    maxIn - Buffer.byteLength(system) - 32,
+  );
   const maxCost = Math.ceil(maxIn * price.input + maxOut * price.output);
   const charge = await reserveUsage(
     { ...ctx, operation, provider, model, promptVersion },

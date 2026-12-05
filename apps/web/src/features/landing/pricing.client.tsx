@@ -89,7 +89,7 @@ export function PricingCards({ limits }: { limits: PlanLimits }) {
                 setBilling(b);
               }}
               className={cn(
-                "h-8 rounded-full px-4 text-sm font-medium capitalize transition-[background-color,color,box-shadow]",
+                "press-spring h-8 rounded-full px-4 text-sm font-medium capitalize",
                 billing === b ? "bg-white text-stone-900 shadow-card" : "text-stone-600 hover:text-stone-900",
               )}
             >
@@ -131,7 +131,7 @@ export function PricingCards({ limits }: { limits: PlanLimits }) {
             <ul className="mt-8 space-y-3 text-[15px] text-stone-700">
               {plan.features.map(([num, text]) => (
                 <li key={text} className="flex gap-2.5">
-                  <Check className={cn("mt-1 size-4 shrink-0", plan.highlight ? "text-ember-600" : "text-stone-400")} />
+                  <Check className={cn("mt-1 size-4 shrink-0", plan.highlight ? "text-ember-600" : "text-stone-500")} />
                   <span>
                     {num ? <strong className="font-semibold text-stone-900">{num} </strong> : null}
                     {text}
@@ -139,7 +139,7 @@ export function PricingCards({ limits }: { limits: PlanLimits }) {
                 </li>
               ))}
             </ul>
-            {plan.name !== "Free" ? <p className="mt-auto pt-8 font-mono text-[11px] tracking-[0.12em] text-stone-400 uppercase">Launching soon</p> : null}
+            {plan.name !== "Free" ? <p className="mt-auto pt-8 text-[13px] font-medium text-stone-600">Launching soon</p> : null}
           </div>
         ))}
       </div>

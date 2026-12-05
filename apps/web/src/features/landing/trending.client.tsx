@@ -45,13 +45,13 @@ export function TrendingCourses() {
         <Link
           key={topic}
           href={`/new?topic=${encodeURIComponent(topic)}`}
-          className="group flex items-center justify-between gap-3 rounded-2xl bg-white p-4 shadow-card transition-[box-shadow,transform] hover:-translate-y-0.5 hover:shadow-lift"
+          className="lift-spring group flex items-center justify-between gap-3 rounded-2xl bg-white p-4 shadow-card hover:shadow-lift"
         >
           <span>
-            <span className="block font-mono text-[10px] tracking-[0.14em] text-stone-400 uppercase">Starter {String(i + 1).padStart(2, "0")}</span>
+            <span className="block text-xs font-medium text-stone-600">Starter {String(i + 1).padStart(2, "0")}</span>
             <span className="mt-1 block text-[15px] font-medium text-stone-900">{topic}</span>
           </span>
-          <ArrowUpRight className="size-4 shrink-0 text-stone-400 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-ember-600" />
+          <ArrowUpRight className="size-4 shrink-0 text-stone-500 group-hover:text-ember-700" />
         </Link>
       ))}
     </div>

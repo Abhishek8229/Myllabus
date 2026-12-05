@@ -130,7 +130,7 @@ function Stats({ data }: { data: DashboardData }) {
       <div className="rounded-3xl bg-white p-6 shadow-card">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="font-display text-[15px] font-semibold text-stone-900">Study activity</p>
-          <p className="text-xs text-stone-500">{streak.activeDays} active days · last 20 weeks</p>
+          <p className="text-xs text-stone-500">{streak.activeDays} active days in the last 20 weeks</p>
         </div>
         <Heatmap activity={activity} />
       </div>
@@ -202,14 +202,14 @@ function LearningTab({ recent }: { recent: DashboardData["learning"] }) {
   return (
     <ul className="divide-y divide-stone-100">
       {recent.map((r) => (
-        <li key={r.id} className="flex flex-wrap items-center gap-4 py-4">
-          <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-ember-50 font-display text-base font-bold text-ember-700 ring-1 ring-ember-100">{r.title.slice(0, 1).toUpperCase()}</span>
+        <li key={r.id} className="group flex flex-wrap items-center gap-4 py-4">
+          <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-ember-50 font-display text-base font-bold text-ember-700 ring-1 ring-ember-100 transition-[rotate,scale] duration-500 ease-spring group-hover:-rotate-6 group-hover:scale-105">{r.title.slice(0, 1).toUpperCase()}</span>
           <div className="min-w-0 flex-1">
             <Link href={coursePath(r.id, r.title)} className="block truncate font-medium text-stone-900 hover:text-ember-700">
               {r.title}
             </Link>
             <p className="text-xs text-stone-500">
-              {r.lessonCount} lessons · opened {relative(r.visitedAt, now)}
+              {r.lessonCount} lessons, opened {relative(r.visitedAt, now)}
             </p>
           </div>
           <LinkButton href={r.lessonId ? lessonPath(r.id, r.lessonId) : coursePath(r.id, r.title)} size="sm" variant="dark">
@@ -319,7 +319,7 @@ function ForksTab({ forks }: { forks: DashboardData["forks"] }) {
                         {c.visibility.charAt(0) + c.visibility.slice(1).toLowerCase()}
                       </Badge>
                       <span className="text-xs text-stone-500">
-                        {c.modules.reduce((n, m) => n + m.lessons.length, 0)} lessons · forked {relative(f.createdAt, now)}
+                        {c.modules.reduce((n, m) => n + m.lessons.length, 0)} lessons, forked {relative(f.createdAt, now)}
                       </span>
                     </>
                   ) : (
@@ -337,7 +337,7 @@ function ForksTab({ forks }: { forks: DashboardData["forks"] }) {
                     value={c.visibility}
                     disabled={busy === f.id}
                     onChange={(e) => void setVisibility(c, e.target.value as CourseSummary["visibility"])}
-                    className="h-8 rounded-lg bg-white px-2 text-[13px] text-stone-700 ring-1 ring-stone-200 focus:ring-2 focus:ring-ember-400 focus:outline-none"
+                    className="h-8 rounded-lg bg-white px-2 text-[13px] text-stone-700 ring-1 ring-stone-500/80 focus:ring-2 focus:ring-ember-700 focus:outline-none"
                   >
                     <option value="PUBLIC">Public</option>
                     <option value="UNLISTED">Unlisted</option>
@@ -447,7 +447,7 @@ function RequestsTab({ requests }: { requests: DashboardData["requests"] }) {
                   ? "Ready"
                   : s.status === "FAILED"
                     ? describeError(s.error, 503).title
-                    : `In progress · ${Math.round(s.pct)}%`}
+                    : `In progress, ${Math.round(s.pct)}%`}
               </p>
             </div>
             {s.status === "READY" && s.courseId ? (
@@ -493,7 +493,7 @@ function UpvotedTab({ upvotes }: { upvotes: DashboardData["upvoted"] }) {
     <ul className="grid gap-3 sm:grid-cols-2">
       {upvotes.map((u) => (
         <li key={u.id}>
-          <Link href={coursePath(u.id, u.title)} className="flex items-center gap-3 rounded-2xl p-4 ring-1 ring-stone-200 hover:bg-stone-50">
+          <Link href={coursePath(u.id, u.title)} className="lift-spring flex items-center gap-3 rounded-2xl p-4 ring-1 ring-stone-200 hover:bg-ember-50/40 hover:ring-ember-200">
             <ThumbsUp className="size-4 fill-ember-500 text-ember-600" />
             <span className="min-w-0 flex-1 truncate text-sm font-medium text-stone-900">{u.title}</span>
             <ArrowRight className="size-4 text-stone-400" />

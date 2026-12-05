@@ -48,7 +48,7 @@ export function GoogleSignInButton({
         disabled={!available || status === "pending"}
         onClick={() => void signIn()}
         className={cn(
-          "flex h-12 w-full items-center justify-center gap-3 rounded-xl bg-white px-5 text-[15px] font-medium text-stone-900 shadow-[0_0_0_1px_rgb(28_25_23/0.14),0_1px_2px_rgb(28_25_23/0.06)] transition-[box-shadow,background-color] hover:bg-stone-50 hover:shadow-[0_0_0_1px_rgb(28_25_23/0.22),0_4px_12px_-4px_rgb(28_25_23/0.18)] disabled:cursor-not-allowed disabled:opacity-60",
+          "press-spring flex h-12 w-full items-center justify-center gap-3 rounded-xl bg-white px-4 text-[15px] font-medium whitespace-nowrap text-stone-900 shadow-[0_0_0_1px_rgb(28_25_23/0.14),0_1px_2px_rgb(28_25_23/0.06)] hover:bg-stone-50 hover:shadow-[0_0_0_1px_rgb(28_25_23/0.22),0_4px_12px_-4px_rgb(28_25_23/0.18)] disabled:cursor-not-allowed disabled:opacity-60",
           className,
         )}
       >

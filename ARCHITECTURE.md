@@ -166,11 +166,12 @@ managed Postgres is fine; building on its proprietary API layer is not.
   Direction stays available.
 - The sidebar holds one card pointing to `/explore`: ready-made courses are free and use no
   generation quota.
-- Every arrival opens a popup first. With `?topic=`, the page runs `findCourseMatch` (the public
+- An eligible arrival opens a popup first. With `?topic=`, the page runs `findCourseMatch` (the public
   library search: a whole-phrase hit, else a title sharing two thirds of the topic's words; no
   model call, no quota). A match shows the light-green "Congratulations" popup linking to that
-  course; otherwise the free-library popup links to `/explore`. Dismissing either focuses the
-  topic box.
+  course; otherwise the free-library popup links to `/explore`. Both popups share a limit of three
+  displays per learner per rolling 24 hours in browser storage. After the limit, when storage is
+  unavailable, or when a learner dismisses either popup, focus moves to the topic box.
 
 **Where sign-in lands.** An explicit `returnTo` wins (a course page, `/new?topic=…` from the
 landing-page search, or `/explore` from the landing page's Sign in, Start learning and
@@ -623,9 +624,24 @@ heartbeats while it waits.
 - **Users never edit canonical courses.** That keeps the cache trustworthy.
 - **Upvotes.** One per user per course (composite primary key), counted by a trigger.
 - **Browse ranking.** `GET /api/courses` searches public published courses by title, topic,
-  summary, and tags, with level and source filters. "Top" sorts by vote count, "New" by
-  publication time, and "Trending" by `log10(max(upvotes, 1)) + published_epoch_seconds / 45000`.
-  PostgreSQL computes the rank and applies a cursor with the course ID as the tie-breaker.
+  summary (the course description) and tags. Filters: `by` (`platform`, `community`, `mine`),
+  `category` (a topic family from `packages/core/src/courses/library-topics.ts`, matched as whole
+  keywords in the title, topic and tags; `other` is every course no family claims), `track`,
+  `level` and `source`. A source filter matches any primary lesson in the selected category.
+  `source=other` matches courses with a lesson whose source type has no named category.
+  `source=readme` remains an alias for `source=repo`. A **platform** course (Ultimate, "Powered by
+  Myllabus") is a canonical starter-catalog course (`seed-` slug); a fork of one is community.
+  A course's **track** is the course type in its generation's planning brief (a fork uses its
+  root's); no study budget, or no generation at all, is Deep Mastery. "Built by Me" is the viewer's
+  forks plus canonical courses their own intake generated or joined.
+  The order is strict, highest first, with and without a search: (1) platform before community;
+  (2) with `track` unset, Deep Mastery, Essentials, Crash Course; (3) with `level` unset,
+  Advanced, Intermediate, Beginner; (4) with `source` unset, more distinct named source kinds first.
+  The sort breaks the remaining ties: "Top" by vote count, "New" by publication time, "Trending"
+  by `log10(max(upvotes, 1)) + published_epoch_seconds / 45000`. PostgreSQL computes the rank
+  tuple and applies a keyset cursor over it with the course ID as the last tie-breaker, and
+  returns `total`, the match count across all pages. The `/new` course match keeps the plain sort
+  order (`ranked: false`).
 - **Fork network.** `root_course_id` turns "all forks of X" into one indexed query.
 
 ### 5.7 Exports
@@ -698,6 +714,64 @@ limited build for a failed request; discovery then skips providers that are fail
 as well as exhausted ones. It stays blurred and returns 423 `ESSENTIAL_SERVICE_DOWN` while an
 essential service (the LLM proxy, Gemini embeddings, PostgreSQL or Redis) fails, because no
 course can be built without them.
+
+### 5.10 Input guard
+
+Every text a learner types passes `packages/core/src/guard` before anything is queued, cached,
+embedded or charged. A refused input creates no request or job, makes no model call (except a
+step-2 classification) and uses none of the `gen`, `tutor` or `artifact` limits.
+
+**Step 1: rules** (`rules.ts`, pure, about 0.01 ms per input). In order: explicit or harmful
+content (after undoing leetspeak and letter-by-letter spacing; educational framings such as
+"addiction recovery" are left to step 2), prompt injection (instruction overrides, prompt
+extraction, role changes, forged `<system>`, `<learner_message>`, `[INST]` or `<|im_start|>`
+tags), empty and one-character input, keyboard mash and other gibberish, and scope. Scope compares
+the topic, stripped of "complete", "learn", "from scratch", "degree" and similar wrappers,
+against a catalog of multi-year disciplines ("Complete Computer Science", "Complete Biology",
+plain "math") that each carry four first-course suggestions, and an allowlist of deep single
+subjects ("Complete DSA", "System Design from Scratch", "Rust for Embedded Systems").
+
+**Step 2: classifier** (`classifyLearningInput`, prompt `input-guard.v1`, ledgered as
+`INTAKE_NORMALIZE`). Only topics and submitted searches the rules leave undecided, and only for
+signed-in learners. The strict Zod output names one of `BOUNDED_COURSE`, `TOO_BROAD`,
+`UNSAFE_EXPLICIT` or `INVALID_OR_INJECTION`; `TOO_BROAD` needs 3 or 4 suggestions, each of which
+must pass the topic rules itself. Any error or off-contract output fails closed with 503
+`GUARD_UNAVAILABLE`. Verdicts are cached for 30 days by normalized text; only a cache miss uses the
+`screen` limit.
+
+| Field | Rules | Classifier | TOO_BROAD |
+| --- | --- | --- | --- |
+| Topic (`/new`, landing hero via `POST /api/guard`) | all | yes | blocks, with pills |
+| Library search (`GET /api/courses`, keystrokes) | all; gibberish from 5 characters, no minimum length | no | advice; results still load |
+| Library search submit (`POST /api/guard`) | same as above | yes | advice |
+| "What have you learned so far?", steer direction | safety, injection, gibberish | no | not applied |
+| Tutor message | safety, injection, gibberish | no (the tutor prompt anchors it) | not applied |
+| Fork course, module and lesson titles | safety, injection | no | not applied |
+
+**Abuse flag.** An explicit submission (never a page load or a keystroke search, never self-harm
+wording) increments `abuse:user:<id>`, or `abuse:ip:<sha256>` when signed out. At
+`ABUSE_FLAGS_BEFORE_COOLDOWN` flags within `ABUSE_COOLDOWN_SECONDS`, every guarded input answers
+429 `ABUSE_COOLDOWN` until the window ends.
+
+**Responses.** A refusal is 422 with `{ error: <verdict>, guard: { field, verdict, suggestions,
+selfHarm } }` (the intake keeps its `{ ok: false }` shape). The UI shows it under the field: a red
+policy warning with the ban notice, a request for a real topic or plain text, or batch-learning
+pills that fill the input.
+
+**Delimiters.** Learner text reaches a model only through `generateWithLearner`, inside
+`<learner_message name="…">` or `<learner_context name="…">` with `&`, `<` and `>` escaped, and
+the data block escapes `<` and `>` as JSON unicode escapes, so neither a learner nor a source
+excerpt can close a tag. Prompts that use them: `intake-normalize.v2`, `input-guard.v1`,
+`tutor-reply.v2` and `fork-revision.v2` (the owner-editable lesson title).
+
+**Tutor anchoring.** The lesson comes from the URL and is read through `readable(actor)`; chunks
+come only from that lesson. `tutor-reply.v2` returns `onTopic`; an off-topic turn is replaced by
+the server's refusal with no citations, and citations must name supplied chunks.
+
+**Quiz.** Quizzes are multiple choice, so there is no free-text answer to delimit. Grading takes
+only question and choice IDs (a strict schema), resolves the lesson from the URL against the
+database, checks every ID against the stored quiz, keeps the answer key on the server and allows
+`LIMIT_QUIZ_ATTEMPTS_PER_LESSON_PER_HOUR` attempts per learner and lesson.
 
 ## 6. Data model
 
@@ -1648,7 +1722,8 @@ provider fixtures, and `providerStub().inject` replaces chosen calls with faults
 | `fork-isolation.int.test.ts` | A fork deep-copies the curriculum, edges and vectors with new ids and no learner state; an injected failure in the middle of the copy leaves nothing behind; concurrent forks and forks of forks keep lineage; a private fork returns 404 (401 signed out, 403 for edits) on every course and lesson endpoint; canonical courses are read-only; concurrent edits resolve to one 200 and one 409 |
 | `learning-progress.int.test.ts` | Quizzes are served without keys and graded on the server (60 fails, 80 passes, best score never drops); malformed, unavailable and tampered quizzes are rejected without writes; completion counts once under concurrent writes; skips, course completion and per-learner privacy; streaks advance, hold and reset on the learner's local day |
 | `personalization.int.test.ts` | Prior-knowledge statements skip matching lessons for every requester of a generated course and immediately on a cache hit; unrelated statements, beginners and `PRIOR_KNOWLEDGE_SKIP_MAX_DISTANCE` are respected; an undo or a completion is never overwritten; distinct transcript-less videos with one shared description stay separate, and a legacy merged row is repaired |
-| `prisma/seed/seed.int.test.ts` | `prisma db seed` twice on a fresh database: the second run changes nothing; `GET /api/courses` returns the catalog as trending with every source type; quizzes are served without keys; seeded courses answer exact and semantic cache lookups |
+| `prisma/seed/seed.int.test.ts` | `prisma db seed` twice on a fresh database: the second run changes nothing; `GET /api/courses` returns the catalog as platform Deep Mastery courses in library rank order with every source type; quizzes are served without keys; seeded courses answer exact and semantic cache lookups |
+| `library-ranking.int.test.ts` | The library order (platform, then track, then level, then source variety, then the sort) holds for every sort, with and without a search over titles and descriptions, and across cursor pages; each criterion drops out once its filter is set; Built by, Topics and Track filters; `total` counts every match |
 | `generation.int.test.ts`, `isolation.int.test.ts` | The Stage 3 to 5 regression suites: joined intakes, deduplication, the live adapter, auth hardening, limits, library and notes |
 
 **Evals** (`evals/`) score what the models produce. Fixtures in `evals/fixtures/` hold a recorded

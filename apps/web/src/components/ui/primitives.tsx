@@ -36,7 +36,7 @@ export function Label({ className, ...props }: ComponentProps<"label">) {
 }
 
 const field =
-  "w-full rounded-xl border border-stone-300 bg-white px-3.5 text-[15px] text-stone-900 shadow-[0_1px_2px_rgb(28_25_23/0.04)] transition-[border-color,box-shadow] placeholder:text-stone-400 hover:border-stone-400 focus:border-ember-500 focus:shadow-[0_0_0_4px_rgb(249_102_26/0.18)] focus:outline-none disabled:cursor-not-allowed disabled:bg-stone-50 aria-[invalid=true]:border-danger";
+  "w-full rounded-xl border border-stone-500/80 bg-white px-3.5 text-[15px] text-stone-900 shadow-[0_1px_2px_rgb(28_25_23/0.04)] transition-[border-color,box-shadow,outline-color] duration-150 placeholder:text-stone-500 hover:border-stone-600 focus:border-ember-700 focus:outline-2 focus:-outline-offset-1 focus:outline-ember-700 disabled:cursor-not-allowed disabled:bg-stone-50 aria-[invalid=true]:border-danger";
 
 export function Input({ className, ...props }: ComponentProps<"input">) {
   return <input className={cn(field, "h-11", className)} {...props} />;
@@ -52,7 +52,7 @@ export function Select({ className, ...props }: ComponentProps<"select">) {
 
 export function CharCount({ value, max, className }: { value: number; max: number; className?: string }) {
   return (
-    <span className={cn("font-mono text-xs tabular-nums", value > max ? "text-danger" : "text-stone-400", className)}>
+    <span className={cn("font-mono text-xs tabular-nums", value > max ? "text-danger" : "text-stone-500", className)}>
       {value}/{max}
     </span>
   );
@@ -75,10 +75,18 @@ export function Spinner({ className }: { className?: string }) {
   );
 }
 
-/** SVG progress bar: width is an SVG attribute, so it stays within the strict style CSP. */
+/** Fill steps as literal classes, so Tailwind generates them. The fill scales; it never animates width. */
+const fillSteps = [
+  "scale-x-0", "scale-x-[0.05]", "scale-x-[0.1]", "scale-x-[0.15]", "scale-x-[0.2]", "scale-x-[0.25]", "scale-x-[0.3]",
+  "scale-x-[0.35]", "scale-x-[0.4]", "scale-x-[0.45]", "scale-x-[0.5]", "scale-x-[0.55]", "scale-x-[0.6]", "scale-x-[0.65]",
+  "scale-x-[0.7]", "scale-x-[0.75]", "scale-x-[0.8]", "scale-x-[0.85]", "scale-x-[0.9]", "scale-x-[0.95]", "scale-x-100",
+] as const;
+
+/** SVG progress bar: no inline styles, so it stays within the strict style CSP. */
 export function ProgressBar({ value, className, tone = "ember", label }: { value: number; className?: string; tone?: "ember" | "dark" | "success"; label?: string }) {
   const pct = Math.min(100, Math.max(0, value));
   const fill = tone === "ember" ? "fill-ember-500" : tone === "success" ? "fill-success" : "fill-ink-900";
+  const step = fillSteps[Math.round(pct / 5)] ?? "scale-x-0";
   return (
     <svg
       role="progressbar"
@@ -91,7 +99,7 @@ export function ProgressBar({ value, className, tone = "ember", label }: { value
       className={cn("h-1.5 w-full overflow-hidden rounded-full", className)}
     >
       <rect width="100" height="4" rx="2" className="fill-stone-200" />
-      <rect width={pct} height="4" rx="2" className={cn(fill, "transition-[width] duration-500")} />
+      <rect width="100" height="4" rx="2" className={cn(fill, step, "origin-left transition-[scale] duration-700 ease-spring-soft [transform-box:fill-box]")} />
     </svg>
   );
 }
@@ -143,6 +151,6 @@ export function Avatar({ name, image, className }: { name: string; image?: strin
 
 export function SectionEyebrow({ children, className }: { children: ReactNode; className?: string }) {
   return (
-    <p className={cn("font-mono text-[11px] font-medium tracking-[0.18em] text-ember-700 uppercase", className)}>{children}</p>
+    <p className={cn("text-sm font-semibold text-ember-700", className)}>{children}</p>
   );
 }

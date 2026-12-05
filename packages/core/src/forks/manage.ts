@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { getDatabase, copyCurriculum } from "@myllabus/db";
 import type { Prisma } from "@myllabus/db";
 import { reviseForkLesson } from "@myllabus/ai";
+import { assertNoAbuseCooldown, guardField } from "../guard/screen.ts";
 import { admit, AccessError, courseId, readable } from "../courses/access.ts";
 import { buildSelect, buildView } from "../build/status.ts";
 import { z } from "zod";
@@ -199,6 +200,20 @@ export async function editCourse(
     parsed = command.safeParse(input);
   if (!parsed.success) throw new AccessError(422, "INVALID_EDIT");
   const edit = parsed.data;
+  // Titles are public on published forks, and a lesson title travels to the model on
+  // "regenerate", so explicit and injection text is refused before anything is written.
+  const newTitle =
+    edit.action === "update" || edit.action === "rename"
+      ? edit.title
+      : undefined;
+  if (newTitle) {
+    const who = { actor, ip };
+    await assertNoAbuseCooldown(who);
+    await guardField("title", newTitle, who, {
+      classifier: false,
+      submitted: true,
+    });
+  }
   if (owned.version !== edit.version)
     throw new AccessError(409, "STALE_VERSION");
   const regenerated: {

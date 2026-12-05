@@ -1,9 +1,10 @@
 "use client";
 
-import { BookOpen, Check, CircleCheck, FileText, Lock, MessageSquare, Search, Sparkles } from "lucide-react";
+import { BookOpen, Check, CircleCheck, FileText, Lock, MessageSquare, Pause, Play, Search, Sparkles } from "lucide-react";
 import { useEffect, useState } from "react";
 import { GitHubIcon, YouTubeIcon } from "../../components/icons.tsx";
 import { cn } from "../../lib/cn.ts";
+import { useReducedMotion } from "../../lib/reduced-motion.ts";
 
 const steps = [
   {
@@ -38,7 +39,11 @@ const DURATION = 6500;
 /** Auto-advancing workflow tabs with a timed progress bar per step. */
 export function WorkflowShowcase() {
   const [active, setActive] = useState(0);
-  const [paused, setPaused] = useState(false);
+  // Hovering or focusing inside the showcase holds it; the pause button holds it until pressed again.
+  const [hovered, setHovered] = useState(false);
+  const [held, setHeld] = useState(false);
+  const reduced = useReducedMotion();
+  const paused = hovered || held || reduced;
 
   useEffect(() => {
     if (paused) return;
@@ -56,10 +61,16 @@ export function WorkflowShowcase() {
     <div
       className="grid gap-8 lg:grid-cols-[0.9fr_1.1fr] lg:gap-14"
       onMouseEnter={() => {
-        setPaused(true);
+        setHovered(true);
       }}
       onMouseLeave={() => {
-        setPaused(false);
+        setHovered(false);
+      }}
+      onFocusCapture={() => {
+        setHovered(true);
+      }}
+      onBlurCapture={() => {
+        setHovered(false);
       }}
     >
       <div>
@@ -75,20 +86,20 @@ export function WorkflowShowcase() {
                     setActive(i);
                   }}
                   className={cn(
-                    "group relative w-full overflow-hidden rounded-2xl p-5 text-left transition-[background-color,box-shadow] duration-300",
+                    "press-spring group relative w-full overflow-hidden rounded-2xl p-5 text-left",
                     on ? "bg-white shadow-card" : "hover:bg-white/70",
                   )}
                 >
                   <div className="flex items-center gap-3">
-                    <span className={cn("grid size-7 place-items-center rounded-full font-mono text-xs font-semibold transition-colors", on ? "bg-ember-500 text-white" : "bg-stone-200 text-stone-600")}>
+                    <span className={cn("grid size-7 place-items-center rounded-full text-xs font-semibold tabular-nums transition-[background-color,color,scale] duration-500 ease-spring", on ? "scale-110 bg-ember-500 text-white" : "bg-stone-200 text-stone-700")}>
                       {i + 1}
                     </span>
                     <span className={cn("font-display text-[15px] font-semibold", on ? "text-stone-900" : "text-stone-600")}>{s.label}</span>
                   </div>
                   <div className={cn("grid transition-[grid-template-rows] duration-500", on ? "grid-rows-[1fr]" : "grid-rows-[0fr]")}>
                     <div className="overflow-hidden">
-                      <h3 className="mt-3 font-display text-lg font-semibold text-stone-900">{s.title}</h3>
-                      <p className="mt-1.5 text-[15px] leading-7 text-stone-600">{s.body}</p>
+                      <span className="mt-3 block font-display text-lg font-semibold text-stone-900">{s.title}</span>
+                      <span className="mt-1.5 block text-[15px] leading-7 text-stone-600">{s.body}</span>
                     </div>
                   </div>
                   {on ? (
@@ -110,6 +121,19 @@ export function WorkflowShowcase() {
             );
           })}
         </ol>
+        {reduced ? null : (
+          <button
+            type="button"
+            onClick={() => {
+              setHeld((h) => !h);
+            }}
+            aria-pressed={held}
+            className="press-spring mt-3 ml-5 inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-[13px] font-medium text-stone-700 ring-1 ring-stone-200 hover:bg-white hover:text-stone-900"
+          >
+            {held ? <Play className="size-3.5" aria-hidden="true" /> : <Pause className="size-3.5" aria-hidden="true" />}
+            {held ? "Play the steps" : "Pause the steps"}
+          </button>
+        )}
       </div>
       <div className="relative min-h-[420px] overflow-hidden rounded-3xl bg-ink-950 p-5 shadow-lift sm:p-8">
         <div aria-hidden="true" className="absolute inset-0 bg-[radial-gradient(80%_60%_at_80%_0%,rgb(249_102_26/0.42),transparent_70%)]" />
@@ -164,7 +188,7 @@ function IntakeVisual() {
   return (
     <div className="mx-auto max-w-md space-y-3 pt-4">
       <div className="animate-fade-up rounded-2xl bg-white p-4 shadow-lift">
-        <p className="font-mono text-[10px] tracking-[0.16em] text-stone-500 uppercase">Topic</p>
+        <p className="text-xs font-medium text-stone-400">Topic</p>
         <p className="mt-1 text-[15px] font-medium text-stone-900">
           <TypedLine text="PostgreSQL for backend developers" />
         </p>
@@ -174,7 +198,7 @@ function IntakeVisual() {
           <span className="grid size-4 place-items-center rounded border border-stone-300 bg-white" />
           Start from beginner
         </div>
-        <p className="mt-3 font-mono text-[10px] tracking-[0.16em] text-stone-500 uppercase">What have you learned so far?</p>
+        <p className="mt-3 text-xs font-medium text-stone-400">What have you learned so far?</p>
         <p className="mt-1 text-[14px] leading-6 text-stone-700">
           <TypedLine delay={1600} text="I write SELECT and JOIN queries daily but have never looked at a query plan." />
         </p>
@@ -189,16 +213,16 @@ function IntakeVisual() {
 }
 
 const sources = [
-  { icon: YouTubeIcon, tone: "text-red-500", title: "Reading EXPLAIN ANALYZE output", meta: "youtube.com · 18 min", delay: "" },
-  { icon: FileText, tone: "text-stone-500", title: "How Postgres chooses an index", meta: "postgresql.org · article", delay: "[animation-delay:500ms]" },
-  { icon: GitHubIcon, tone: "text-stone-800", title: "pg-index-advisor / README.md", meta: "github.com · MIT", delay: "[animation-delay:1s]" },
-  { icon: YouTubeIcon, tone: "text-red-500", title: "B-tree vs GIN vs BRIN", meta: "youtube.com · 24 min", delay: "[animation-delay:1.5s]" },
+  { icon: YouTubeIcon, tone: "text-red-500", title: "Reading EXPLAIN ANALYZE output", meta: "youtube.com, 18 min", delay: "" },
+  { icon: FileText, tone: "text-stone-500", title: "How Postgres chooses an index", meta: "postgresql.org, article", delay: "[animation-delay:500ms]" },
+  { icon: GitHubIcon, tone: "text-stone-800", title: "pg-index-advisor / README.md", meta: "github.com, MIT", delay: "[animation-delay:1s]" },
+  { icon: YouTubeIcon, tone: "text-red-500", title: "B-tree vs GIN vs BRIN", meta: "youtube.com, 24 min", delay: "[animation-delay:1.5s]" },
 ];
 
 function SourcesVisual() {
   return (
     <div className="mx-auto max-w-md pt-2">
-      <div className="mb-4 flex items-center gap-2 font-mono text-[11px] tracking-[0.14em] text-ember-200 uppercase">
+      <div className="mb-4 flex items-center gap-2 text-xs font-semibold text-ember-200">
         <Search className="size-3.5" /> Verifying sources
       </div>
       <ul className="space-y-2.5">
@@ -293,7 +317,7 @@ function StudyVisual() {
         </div>
         <div className="animate-fade-up rounded-2xl rounded-bl-md bg-white p-3 text-[13px] leading-5 text-stone-800 [animation-delay:1.2s]">
           The table is small enough that reading it in order beats jumping through the index.
-          <span className="mt-2 flex items-center gap-1.5 font-mono text-[10px] text-ember-700">
+          <span className="mt-2 flex items-center gap-1.5 text-xs font-medium text-ember-700">
             <MessageSquare className="size-3" /> From the transcript at 12:34
           </span>
         </div>

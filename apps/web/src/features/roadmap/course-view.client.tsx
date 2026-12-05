@@ -212,23 +212,23 @@ export function CourseView({ course }: { course: CourseDetail }) {
                 </Link>
               </p>
             ) : null}
-            <div className="mt-5 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-stone-500">
+            <div className="mt-5 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-stone-600">
               <span className="inline-flex items-center gap-1.5">
-                <Users className="size-4" /> {course.enrollmentCount} learners
+                <Users className="size-4" /> {course.enrollmentCount} {course.enrollmentCount === 1 ? "learner" : "learners"}
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <GitFork className="size-4" /> {course.forkCount} forks
+                <GitFork className="size-4" /> {course.forkCount} {course.forkCount === 1 ? "fork" : "forks"}
               </span>
             </div>
           </div>
-          <div className="flex shrink-0 items-center gap-4 rounded-2xl bg-stone-50 p-4 ring-1 ring-stone-200 lg:w-72">
+          <div className="flex shrink-0 items-center gap-4 lg:w-72 lg:border-l lg:border-stone-200 lg:pl-6">
             <ProgressRing value={stats.pct} size={64} stroke={6}>
               <span className="font-display text-sm font-semibold text-stone-900 tabular-nums">{Math.round(stats.pct)}%</span>
             </ProgressRing>
             <div className="text-sm">
               <p className="font-medium text-stone-900">Your progress</p>
               <p className="mt-0.5 text-stone-600">
-                {stats.done} done · {stats.known} known · {stats.available} open
+                {stats.done} done, {stats.known} known, {stats.available} open
               </p>
             </div>
           </div>
@@ -474,7 +474,7 @@ function SettingsDrawer({
           <legend className="text-sm font-medium text-stone-800">Visibility</legend>
           <div className="mt-2 space-y-2">
             {options.map((o) => (
-              <label key={o.value} className={cn("flex cursor-pointer items-start gap-3 rounded-xl p-3.5 ring-1 transition-colors", course.visibility === o.value ? "bg-ember-50 ring-ember-300" : "ring-stone-200 hover:bg-stone-50")}>
+              <label key={o.value} className={cn("press-spring flex cursor-pointer items-start gap-3 rounded-xl p-3.5 ring-1", course.visibility === o.value ? "bg-ember-50 ring-ember-300" : "ring-stone-200 hover:bg-stone-50")}>
                 <input
                   type="radio"
                   name="visibility"
@@ -506,9 +506,9 @@ function SettingsDrawer({
             aria-label="Published"
             disabled={busy !== null}
             onClick={() => void onUpdate({ status: course.status === "PUBLISHED" ? "DRAFT" : "PUBLISHED" }, course.status === "PUBLISHED" ? "Moved back to draft" : "Published")}
-            className={cn("relative h-7 w-12 shrink-0 rounded-full transition-colors disabled:opacity-50", course.status === "PUBLISHED" ? "bg-ember-500" : "bg-stone-300")}
+            className={cn("press-spring relative h-7 w-12 shrink-0 rounded-full disabled:opacity-50", course.status === "PUBLISHED" ? "bg-ember-500" : "bg-stone-300")}
           >
-            <span className={cn("absolute top-1 left-1 size-5 rounded-full bg-white shadow transition-transform", course.status === "PUBLISHED" && "translate-x-5")} />
+            <span className={cn("absolute top-1 left-1 size-5 rounded-full bg-white shadow transition-transform duration-500 ease-spring", course.status === "PUBLISHED" && "translate-x-5")} />
           </button>
         </div>
 
@@ -521,7 +521,7 @@ function SettingsDrawer({
               <span className="block text-sm font-semibold text-red-800">Delete this course</span>
               <span className="block text-[13px] text-stone-600">Removes your fork for everyone. This can&apos;t be undone.</span>
             </span>
-            <ChevronDown className={cn("size-4 text-stone-500 transition-transform", danger && "rotate-180")} />
+            <ChevronDown className={cn("size-4 text-stone-500 transition-transform duration-500 ease-spring", danger && "rotate-180")} />
           </button>
           {danger ? (
             <div className="mt-4 space-y-3">
@@ -576,7 +576,7 @@ function ExportDialog({ open, onClose, onMarkdown, onCalendar, remaining }: { op
                   onClick={() => {
                     setDays((all) => (on ? all.filter((x) => x !== i) : [...all, i].sort()));
                   }}
-                  className={cn("h-9 w-11 rounded-lg text-[13px] font-medium ring-1 transition-colors", on ? "bg-ink-900 text-white ring-ink-900" : "text-stone-600 ring-stone-200 hover:bg-stone-50")}
+                  className={cn("press-spring h-9 w-11 rounded-lg text-[13px] font-medium ring-1", on ? "bg-ink-900 text-white ring-ink-900" : "text-stone-600 ring-stone-200 hover:bg-stone-50")}
                 >
                   {d}
                 </button>

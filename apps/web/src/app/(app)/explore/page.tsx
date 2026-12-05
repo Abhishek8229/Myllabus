@@ -11,9 +11,9 @@ export default function Page() {
   return (
     <>
       <PageHero
-        eyebrow="Community library"
+        eyebrow="Course library"
         title="Explore courses"
-        description="Courses other learners built and forked, ranked by upvotes. Open any of them for free, or fork one and make it yours."
+        description="Official Myllabus courses come first, then courses other learners built and forked. Open any of them for free, or fork one and make it yours."
         actions={
           <LinkButton href="/new" variant="secondary">
             <Plus /> Build a course

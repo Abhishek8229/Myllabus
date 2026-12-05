@@ -3,7 +3,22 @@ import { courseTypeIds } from "./course-types.ts";
 import type { ApiFailure } from "./errors.ts";
 
 export type ApiResult<T> = { ok: true; data: T; status: number } | ApiFailure;
-const errorBody = z.object({ error: z.string() });
+
+/** Why the input guard refused a field. Mirrors `GuardNotice` in packages/core. */
+export const guardNoticeSchema = z.object({
+  field: z.enum(["topic", "search", "priorKnowledge", "steerDirection", "tutorMessage", "title"]),
+  verdict: z.enum(["TOO_BROAD", "UNSAFE_EXPLICIT", "INVALID_OR_INJECTION"]),
+  suggestions: z.array(z.string().max(80)).max(4),
+  selfHarm: z.boolean(),
+});
+export type GuardNotice = z.infer<typeof guardNoticeSchema>;
+const errorBody = z.object({ error: z.string(), guard: guardNoticeSchema.optional() });
+/** The failure fields of an error body, keeping a guard notice when the server sent one. */
+function failureOf(body: unknown) {
+  const parsed = errorBody.safeParse(body);
+  if (!parsed.success) return { error: "UNAVAILABLE" };
+  return { error: parsed.data.error, ...(parsed.data.guard ? { guard: parsed.data.guard } : {}) };
+}
 
 function retryAfterOf(response: Response) {
   const retry = Number(response.headers.get("retry-after"));
@@ -43,11 +58,10 @@ export async function request<T>(
   }
   const body: unknown = await response.json().catch(() => null);
   if (!response.ok) {
-    const parsed = errorBody.safeParse(body);
     return {
       ok: false,
       status: response.status,
-      error: parsed.success ? parsed.data.error : "UNAVAILABLE",
+      ...failureOf(body),
       ...(retryAfter ? { retryAfter } : {}),
     };
   }
@@ -69,14 +83,17 @@ export type IntakeInput = z.infer<typeof intakeInput>;
 
 const generateResponse = z.union([
   z.object({ ok: z.literal(true), requestId: z.uuid(), minRevealAt: z.string() }),
-  z.object({ ok: z.literal(false), error: z.string() }),
+  z.object({ ok: z.literal(false), error: z.string(), guard: guardNoticeSchema.optional() }),
 ]);
 
-/** POST /api/courses/generate. 202 on success, 422 with `{ ok: false, error }` for intake problems. */
+/**
+ * POST /api/courses/generate. 202 on success, 422 with `{ ok: false, error }` for intake problems,
+ * including `guard` when the input guard refused a field.
+ */
 export async function generateCourse(input: IntakeInput): Promise<ApiResult<{ requestId: string; minRevealAt: string }>> {
   const result = await request("/api/courses/generate", generateResponse, { method: "POST", json: input });
   if (!result.ok) return result;
-  if (!result.data.ok) return { ok: false, status: 422, error: result.data.error };
+  if (!result.data.ok) return { ok: false, status: 422, error: result.data.error, ...(result.data.guard ? { guard: result.data.guard } : {}) };
   return { ok: true, status: result.status, data: { requestId: result.data.requestId, minRevealAt: result.data.minRevealAt } };
 }
 
@@ -125,7 +142,7 @@ export function fetchCourse(id: string) {
   return request(`/api/courses/${encodeURIComponent(id)}`, courseSummary, { cache: "no-store" });
 }
 
-export const tutorReply = z.object({ answer: z.string(), citations: z.array(z.string()) });
+export const tutorReply = z.object({ answer: z.string(), citations: z.array(z.string()), onTopic: z.boolean().optional() });
 export type TutorReply = z.infer<typeof tutorReply>;
 
 /**
@@ -147,12 +164,11 @@ export async function askTutor(lessonId: string, message: string, signal?: Abort
   }
   if (!response.headers.get("content-type")?.includes("text/event-stream")) {
     const body: unknown = await response.json().catch(() => null);
-    const parsed = errorBody.safeParse(body);
     const retryAfter = retryAfterOf(response);
     return {
       ok: false,
       status: response.status,
-      error: parsed.success ? parsed.data.error : "UNAVAILABLE",
+      ...failureOf(body),
       ...(retryAfter ? { retryAfter } : {}),
     };
   }
@@ -195,22 +211,34 @@ export const courseCard = z.object({
   enrollmentCount: z.number(),
   sourceMix: z.array(z.enum(["video", "article", "paper", "qa", "wiki", "repo"])),
   kind: z.enum(["CANONICAL", "FORK"]),
+  /** An official Powered by Myllabus (Ultimate) course from the starter catalog. */
+  platform: z.boolean(),
+  track: z.enum(["DEEP_MASTERY", "ESSENTIALS", "CRASH_COURSE"]),
   forkedFrom: z.object({ id: z.string(), title: z.string(), owner: z.string().nullable() }).nullable(),
   viewerUpvoted: z.boolean(),
 });
 export type CourseCard = z.infer<typeof courseCard>;
-const courseList = z.object({ items: z.array(courseCard), nextCursor: z.string().nullable() });
+const courseList = z.object({
+  items: z.array(courseCard),
+  nextCursor: z.string().nullable(),
+  /** Courses matching the search and filters across all pages. */
+  total: z.number().int().nonnegative(),
+  guard: guardNoticeSchema.optional(),
+});
 
 export interface CourseListQuery {
   q?: string;
   sort: "trending" | "top" | "new";
+  by?: string;
+  category?: string;
+  track?: string;
   level?: string;
   source?: string;
   cursor?: string;
   limit?: number;
 }
 
-/** GET /api/courses (Stage 5): community library search and ranking. */
+/** GET /api/courses: library search, filters and ranking (platform courses first). */
 export function fetchCourseList(query: CourseListQuery) {
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(query)) {
@@ -218,6 +246,26 @@ export function fetchCourseList(query: CourseListQuery) {
     if (text) params.set(key, text);
   }
   return request(`/api/courses?${params.toString()}`, courseList);
+}
+
+export const inputCheckSchema = z.object({
+  field: z.enum(["topic", "search"]),
+  verdict: z.enum(["BOUNDED_COURSE", "TOO_BROAD", "UNSAFE_EXPLICIT", "INVALID_OR_INJECTION"]),
+  blocked: z.boolean(),
+  suggestions: z.array(z.string().max(80)).max(4),
+  selfHarm: z.boolean(),
+});
+export type InputCheck = z.infer<typeof inputCheckSchema>;
+
+/** POST /api/guard: screen a submitted topic or search before acting on it. */
+export function checkInput(field: "topic" | "search", text: string) {
+  return request("/api/guard", inputCheckSchema, { method: "POST", json: { field, text } });
+}
+
+/** The notice to show for a check, or null when the text is fine. */
+export function noticeFromCheck(check: InputCheck): GuardNotice | null {
+  if (check.verdict === "BOUNDED_COURSE") return null;
+  return { field: check.field, verdict: check.verdict, suggestions: check.suggestions, selfHarm: check.selfHarm };
 }
 
 /** POST / DELETE /api/courses/[id]/upvote (Stage 5). */

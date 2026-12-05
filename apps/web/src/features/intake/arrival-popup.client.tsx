@@ -4,10 +4,12 @@ import { ArrowRight, BadgeCheck, Clock, Coins, Library, ListTree, PartyPopper, Z
 import type { LucideIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
+import { z } from "zod";
 import { Button, LinkButton } from "../../components/ui/button.tsx";
 import { Dialog } from "../../components/ui/dialog.client.tsx";
 import { cn } from "../../lib/cn.ts";
 import { coursePath, formatMinutes, levelLabel } from "../../lib/course.ts";
+import { readLocal, scopeKey, writeLocal } from "../../lib/local-store.ts";
 
 /** A ready course for the searched topic, as `findCourseMatch` in packages/core returns it. */
 export interface MatchedCourse {
@@ -19,20 +21,45 @@ export interface MatchedCourse {
   estimatedMinutes: number;
 }
 
-/**
- * The popup that greets every arrival on /new: the matching course when the searched topic
- * already has one, otherwise a nudge to the free library. Closing it in any way (Dismiss, the
- * close button, Escape or the backdrop) puts the cursor in the topic box, ready to build.
- */
-export function ArrivalPopup({ topic, match, onDismiss }: { topic: string; match: MatchedCourse | null; onDismiss: () => void }) {
-  const [open, setOpen] = useState(true);
+const arrivalWindowMs = 24 * 60 * 60 * 1000;
+const arrivalTimestamps = z.array(z.int().nonnegative());
+
+/** Both arrival popups share one allowance for this learner on this browser. */
+export function ArrivalPopup({ userId, topic, match, onDismiss }: { userId: string; topic: string; match: MatchedCourse | null; onDismiss: () => void }) {
+  const [state, setState] = useState<"checking" | "open" | "closed" | "suppressed">("checking");
+  useEffect(() => {
+    let active = true;
+    const key = scopeKey(userId, "new-arrival-popups");
+    const check = () => {
+      if (!active) return;
+      const now = Date.now();
+      const recent = readLocal(key, arrivalTimestamps, []).filter((shownAt) => shownAt > now - arrivalWindowMs);
+      // If the display cannot be recorded, let the learner start typing immediately.
+      const allowed = recent.length < 3 && writeLocal(key, [...recent, now]);
+      setState(allowed ? "open" : "suppressed");
+    };
+    // Serialize the read and write across tabs where Web Locks are available. The deferred
+    // check also lets React clean up its first effect in Strict Mode before a slot is used.
+    const locks = navigator.locks as LockManager | null | undefined;
+    const decision = locks?.request(`myllabus:${key}`, check) ?? Promise.resolve().then(check);
+    void decision.catch(() => {
+      if (active) setState("suppressed");
+    });
+    return () => {
+      active = false;
+    };
+  }, [userId]);
+
   const close = () => {
-    setOpen(false);
+    setState("closed");
   };
   // Runs after the dialog's own effect has closed it, so focus lands outside the modal.
   useEffect(() => {
-    if (!open) onDismiss();
-  }, [open, onDismiss]);
+    if (state === "closed" || state === "suppressed") onDismiss();
+  }, [state, onDismiss]);
+
+  if (state === "checking" || state === "suppressed") return null;
+  const open = state === "open";
   return match ? <MatchFoundPopup open={open} onClose={close} topic={topic} match={match} /> : <FreeLibraryPopup open={open} onClose={close} topic={topic} />;
 }
 

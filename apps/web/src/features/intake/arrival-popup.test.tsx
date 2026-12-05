@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { ArrivalPopup } from "./arrival-popup.client.tsx";
+import { ArrivalPopup, FreeLibraryPopup, MatchFoundPopup } from "./arrival-popup.client.tsx";
 import type { MatchedCourse } from "./arrival-popup.client.tsx";
 
 const course: MatchedCourse = {
@@ -11,7 +11,8 @@ const course: MatchedCourse = {
   lessonCount: 12,
   estimatedMinutes: 150,
 };
-const render = (topic: string, match: MatchedCourse | null) => renderToStaticMarkup(<ArrivalPopup topic={topic} match={match} onDismiss={vi.fn()} />);
+const render = (topic: string, match: MatchedCourse | null) =>
+  renderToStaticMarkup(match ? <MatchFoundPopup open onClose={vi.fn()} topic={topic} match={match} /> : <FreeLibraryPopup open onClose={vi.fn()} topic={topic} />);
 const text = (html: string) => html.replace(/<[^>]+>/g, " ").replaceAll("&quot;", '"').replaceAll("&#x27;", "'").replace(/\s+/g, " ");
 /** The opening tag of the link or button whose own text starts with `label`. */
 function control(html: string, label: string) {
@@ -19,6 +20,12 @@ function control(html: string, label: string) {
   const start = Math.max(html.lastIndexOf("<a ", at), html.lastIndexOf("<button", at));
   return html.slice(start, html.indexOf(">", start) + 1);
 }
+
+it("waits for the browser allowance check before rendering either popup", () => {
+  for (const match of [course, null]) {
+    expect(renderToStaticMarkup(<ArrivalPopup userId="u1" topic="PostgreSQL" match={match} onDismiss={vi.fn()} />)).toBe("");
+  }
+});
 
 describe("match-found popup", () => {
   const html = render("PostgreSQL query tuning", course);

@@ -27,7 +27,7 @@ end
 if ARGV[2*#KEYS+2]=='gen' then redis.call('SET','gen:refund:'..ARGV[1],KEYS[1],'EX',86401) end
 return 0`;
 export async function admit(
-  action: "gen" | "read" | "fork" | "tutor" | "artifact" | "edit",
+  action: "gen" | "read" | "fork" | "tutor" | "artifact" | "edit" | "screen",
   actor: string | null,
   ip: string,
   member: string = randomUUID(),
@@ -43,6 +43,7 @@ export async function admit(
     tutor: [c.LIMIT_TUTOR_MESSAGES_PER_DAY, c.LIMIT_TUTOR_PER_IP_PER_DAY],
     artifact: [c.LIMIT_AI_ARTIFACTS_PER_DAY, c.LIMIT_ARTIFACTS_PER_IP_PER_DAY],
     edit: [c.LIMIT_EDITS_PER_DAY, c.LIMIT_EDITS_PER_IP_PER_DAY],
+    screen: [c.LIMIT_INPUT_CHECKS_PER_DAY, c.LIMIT_INPUT_CHECKS_PER_IP_PER_DAY],
   } as const;
   const [userMax, ipMax] = limits[action];
   const ipKey = action + ":ip:" + createHash("sha256").update(ip).digest("hex");
@@ -52,11 +53,19 @@ export async function admit(
     keys.push(action + ":user:" + actor);
     args.push(86400, userMax);
   }
-  if (action === "tutor" || (!actor && action === "read")) {
+  if (
+    action === "tutor" ||
+    action === "screen" ||
+    (!actor && action === "read")
+  ) {
     keys.push(action + ":minute:" + (actor ?? ipKey));
     args.push(
       60,
-      actor ? c.LIMIT_TUTOR_BURST_PER_MINUTE : c.LIMIT_ANON_REQUESTS_PER_MINUTE,
+      action === "screen"
+        ? c.LIMIT_INPUT_CHECKS_PER_MINUTE
+        : actor
+          ? c.LIMIT_TUTOR_BURST_PER_MINUTE
+          : c.LIMIT_ANON_REQUESTS_PER_MINUTE,
     );
   }
   const result = await getRedis().eval(

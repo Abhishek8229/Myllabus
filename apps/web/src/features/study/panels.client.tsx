@@ -19,12 +19,13 @@ import {
   saveNotesRemote,
   submitQuiz,
 } from "../../lib/api.ts";
-import type { LessonDetail, QuizResult, QuizView } from "../../lib/api.ts";
+import type { GuardNotice as GuardNoticeData, LessonDetail, QuizResult, QuizView } from "../../lib/api.ts";
 import { cn } from "../../lib/cn.ts";
 import type { CourseLesson } from "../../lib/course.ts";
 import { describeError } from "../../lib/errors.ts";
 import { Countdown, useApiFailure, useNow, useSession, useSignIn } from "../app/providers.client.tsx";
 import { EmptyState, StatusBanner } from "../app/states.tsx";
+import { GuardNotice } from "../guard/guard-notice.tsx";
 
 // ---------------------------------------------------------------- Summary
 
@@ -32,12 +33,12 @@ export function SummaryPanel({ lesson, detail }: { lesson: CourseLesson; detail:
   return (
     <div className="space-y-7">
       <section>
-        <h3 className="font-mono text-[10px] tracking-[0.16em] text-stone-500 uppercase">Lesson summary</h3>
+        <h3 className="text-[13px] font-semibold text-stone-700">Lesson summary</h3>
         <p className="mt-2 text-[15px] leading-7 text-stone-700">{lesson.summary || "This lesson has no summary yet. Start with the source on the left."}</p>
       </section>
       {lesson.objectives.length ? (
         <section>
-          <h3 className="font-mono text-[10px] tracking-[0.16em] text-stone-500 uppercase">By the end you&apos;ll be able to</h3>
+          <h3 className="text-[13px] font-semibold text-stone-700">By the end you&apos;ll be able to</h3>
           <ul className="mt-3 space-y-2.5">
             {lesson.objectives.map((o, i) => (
               <li key={o} className="flex gap-3 text-[15px] leading-6 text-stone-700">
@@ -49,7 +50,7 @@ export function SummaryPanel({ lesson, detail }: { lesson: CourseLesson; detail:
         </section>
       ) : null}
       <section>
-        <h3 className="flex items-center gap-2 font-mono text-[10px] tracking-[0.16em] text-stone-500 uppercase">
+        <h3 className="flex items-center gap-2 text-[13px] font-semibold text-stone-700">
           <Sparkles className="size-3.5" /> AI notes
         </h3>
         {detail === "loading" ? (
@@ -172,7 +173,7 @@ function SignedInNotes({ lessonId }: { lessonId: string }) {
               onClick={() => {
                 setMode(m);
               }}
-              className={cn("inline-flex h-7 items-center gap-1 rounded-md px-2.5 text-xs font-medium capitalize", mode === m ? "bg-white text-stone-900 shadow-card" : "text-stone-600")}
+              className={cn("press-spring inline-flex h-7 items-center gap-1 rounded-md px-2.5 text-xs font-medium capitalize", mode === m ? "bg-white text-stone-900 shadow-card" : "text-stone-600 hover:text-stone-900")}
             >
               {m === "write" ? <Pencil className="size-3" /> : <Eye className="size-3" />}
               {m}
@@ -323,7 +324,7 @@ export function QuizPanel({
         </span>
         <div className="flex gap-1" aria-hidden="true">
           {questions.map((x, i) => (
-            <span key={x.id} className={cn("h-1.5 w-6 rounded-full", i === index ? "bg-ember-500" : answers[x.id] ? "bg-ember-200" : "bg-stone-200")} />
+            <span key={x.id} className={cn("h-1.5 w-6 rounded-full transition-[background-color,scale] duration-500 ease-spring", i === index ? "scale-x-125 bg-ember-500" : answers[x.id] ? "bg-ember-200" : "bg-stone-200")} />
           ))}
         </div>
       </div>
@@ -333,7 +334,7 @@ export function QuizPanel({
           {q.choices.map((c, ci) => {
             const on = chosen === c.id;
             return (
-              <label key={c.id} className={cn("flex cursor-pointer items-start gap-3 rounded-xl p-3.5 ring-1 transition-[background-color,box-shadow]", on ? "bg-ember-50 ring-2 ring-ember-400" : "ring-stone-200 hover:bg-stone-50")}>
+              <label key={c.id} className={cn("press-spring flex cursor-pointer items-start gap-3 rounded-xl p-3.5 ring-1 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ember-700", on ? "bg-ember-50 ring-2 ring-ember-500" : "ring-stone-200 hover:bg-ember-50/50 hover:ring-ember-200")}>
                 <input
                   type="radio"
                   name={q.id}
@@ -344,7 +345,7 @@ export function QuizPanel({
                   }}
                   className="sr-only"
                 />
-                <span className={cn("grid size-6 shrink-0 place-items-center rounded-md font-mono text-xs font-semibold", on ? "bg-ember-500 text-white" : "bg-stone-100 text-stone-600")}>{String.fromCharCode(65 + ci)}</span>
+                <span className={cn("grid size-6 shrink-0 place-items-center rounded-md font-mono text-xs font-semibold transition-[scale,rotate,background-color,color] duration-500 ease-spring", on ? "scale-110 -rotate-6 bg-ember-500 text-white" : "bg-stone-100 text-stone-600")}>{String.fromCharCode(65 + ci)}</span>
                 <span className="text-[15px] leading-6 text-stone-800">{c.text}</span>
               </label>
             );
@@ -384,7 +385,7 @@ function QuizResults({ quiz, result, answers, onRetake }: { quiz: QuizView; resu
           <p className="font-display text-lg font-semibold">
             {result.correctCount} of {result.totalCount} correct
           </p>
-          <p className="text-sm text-stone-300">{result.bestScore !== null ? `Best score ${result.bestScore}%` : "First attempt"}{result.score >= 80 ? " · Lesson marked complete" : ""}</p>
+          <p className="text-sm text-stone-300">{result.bestScore !== null ? `Best score ${result.bestScore}%` : "First attempt"}{result.score >= 80 ? ". Lesson marked complete" : ""}</p>
         </div>
         <Button variant="ghost-dark" size="sm" className="ml-auto ring-1 ring-white/15" onClick={onRetake}>
           <RefreshCw /> Retake
@@ -399,7 +400,7 @@ function QuizResults({ quiz, result, answers, onRetake }: { quiz: QuizView; resu
           return (
             <li key={q.id} className="rounded-2xl p-4 ring-1 ring-stone-200">
               <p className="flex gap-2 text-sm font-semibold text-stone-900">
-                {r.correct ? <CircleCheck className="mt-0.5 size-4 shrink-0 text-success" /> : <CircleX className="mt-0.5 size-4 shrink-0 text-danger" />}
+                {r.correct ? <CircleCheck className="mt-0.5 size-4 shrink-0 animate-boing text-success" /> : <CircleX className="mt-0.5 size-4 shrink-0 text-danger" />}
                 {i + 1}. {q.prompt}
               </p>
               {!r.correct && mine ? (
@@ -456,7 +457,7 @@ export function PracticePanel({ detail }: { detail: LessonDetail | null | "loadi
               <span className="block truncate text-sm font-medium text-stone-900">{p.title}</span>
               <span className="text-xs text-stone-500 capitalize">
                 {p.provider.toLowerCase()}
-                {p.difficulty ? ` · ${p.difficulty}` : ""}
+                {p.difficulty ? `, ${p.difficulty}` : ""}
               </span>
             </span>
             <ExternalLink className="size-4 text-stone-400" />
@@ -485,6 +486,7 @@ export function TutorPanel({ lesson, metadataOnly, tutorDaily, tutorBurst }: { l
   const [draft, setDraft] = useState("");
   const [pending, setPending] = useState(false);
   const [cooldown, setCooldown] = useState<{ until: number; error: string } | null>(null);
+  const [guard, setGuard] = useState<GuardNoticeData | null>(null);
   const [sentToday, setSentToday] = useState(0);
   const counter = useRef(0);
   const scroller = useRef<HTMLDivElement>(null);
@@ -518,6 +520,7 @@ export function TutorPanel({ lesson, metadataOnly, tutorDaily, tutorBurst }: { l
     const userMsg: ChatMessage = { id: counter.current, role: "user", text: message };
     setMessages((m) => [...m.filter((x) => !x.failed), userMsg]);
     setDraft("");
+    setGuard(null);
     setPending(true);
     abort.current = new AbortController();
     const r = await askTutor(lesson.id, message, abort.current.signal);
@@ -530,6 +533,13 @@ export function TutorPanel({ lesson, metadataOnly, tutorDaily, tutorBurst }: { l
       return;
     }
     if (r.error === "ABORTED") return;
+    if (r.guard) {
+      // The input guard refused the message before it reached the tutor: nothing was charged.
+      setGuard(r.guard);
+      setDraft(message);
+      setMessages((m) => m.filter((x) => x.id !== userMsg.id));
+      return;
+    }
     if (r.status === 429 || r.error === "HIGH_DEMAND") {
       setCooldown({ until: r.retryAfter ? now + r.retryAfter * 1000 : 0, error: r.error });
       setDraft(message);
@@ -641,6 +651,8 @@ export function TutorPanel({ lesson, metadataOnly, tutorDaily, tutorBurst }: { l
         </StatusBanner>
       ) : null}
 
+      {guard ? <GuardNotice notice={guard} className="mt-3" /> : null}
+
       <form
         className="mt-3"
         onSubmit={(e) => {
@@ -651,7 +663,7 @@ export function TutorPanel({ lesson, metadataOnly, tutorDaily, tutorBurst }: { l
         <label htmlFor={inputId} className="sr-only">
           Ask the tutor
         </label>
-        <div className="flex items-end gap-2 rounded-2xl bg-white p-2 ring-1 ring-stone-300 focus-within:ring-2 focus-within:ring-ember-400">
+        <div className="flex items-end gap-2 rounded-2xl bg-white p-2 ring-1 ring-stone-500/80 transition-shadow duration-150 focus-within:ring-2 focus-within:ring-ember-700">
           <textarea
             id={inputId}
             value={draft}
@@ -659,6 +671,7 @@ export function TutorPanel({ lesson, metadataOnly, tutorDaily, tutorBurst }: { l
             rows={2}
             onChange={(e) => {
               setDraft(e.target.value);
+              setGuard(null);
             }}
             onKeyDown={(e) => {
               if (e.key === "Enter" && !e.shiftKey) {
@@ -667,14 +680,14 @@ export function TutorPanel({ lesson, metadataOnly, tutorDaily, tutorBurst }: { l
               }
             }}
             placeholder={viewer ? "Ask about this lesson…" : "Sign in to ask the tutor"}
-            className="max-h-40 min-h-10 flex-1 resize-none bg-transparent px-2 py-1.5 text-[14px] leading-6 text-stone-900 placeholder:text-stone-400 focus:outline-none"
+            className="max-h-40 min-h-10 flex-1 resize-none bg-transparent px-2 py-1.5 text-[14px] leading-6 text-stone-900 placeholder:text-stone-500 focus:outline-none"
           />
           <Button type="submit" size="icon-sm" aria-label="Send" disabled={pending || !draft.trim() || cooling}>
             {pending ? <Spinner /> : <Send />}
           </Button>
         </div>
         <div className="mt-1.5 flex justify-between px-1 text-[11px] text-stone-400">
-          <span>Enter to send · Shift + Enter for a new line</span>
+          <span>Enter to send, Shift + Enter for a new line</span>
           <CharCount value={draft.length} max={1500} className="text-[11px]" />
         </div>
       </form>

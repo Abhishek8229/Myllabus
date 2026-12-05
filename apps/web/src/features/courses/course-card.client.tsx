@@ -1,6 +1,6 @@
 "use client";
 
-import { Clock, FileText, GitFork, GraduationCap, Layers, Library, MessagesSquare, ThumbsUp, Users } from "lucide-react";
+import { Clock, FileText, GitFork, GraduationCap, Layers, Library, MessagesSquare, Sparkles, ThumbsUp, Users } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { GitHubIcon, YouTubeIcon } from "../../components/icons.tsx";
@@ -10,6 +10,7 @@ import { setUpvote } from "../../lib/api.ts";
 import { cn } from "../../lib/cn.ts";
 import { coursePath, formatMinutes, levelLabel } from "../../lib/course.ts";
 import type { SourceKind } from "../../lib/course.ts";
+import { trackLabels } from "../../lib/explore-filters.ts";
 import {
   useApiFailure,
   useSession,
@@ -98,9 +99,9 @@ export function UpvoteButton({
         void toggle();
       }}
       className={cn(
-        "inline-flex items-center gap-1.5 rounded-lg font-medium tabular-nums ring-1 ring-inset transition-colors",
-        size === "sm" ? "h-7 px-2 text-xs" : "h-9 px-3 text-sm",
-        state.on ? "bg-ember-50 text-ember-800 ring-ember-200" : "bg-white text-stone-600 ring-stone-200 hover:text-stone-900 hover:ring-stone-300",
+        "press-spring boing-on inline-flex items-center gap-1.5 rounded-lg font-medium tabular-nums ring-1 ring-inset",
+        size === "sm" ? "h-8 px-2.5 text-xs" : "h-9 px-3 text-sm",
+        state.on ? "bg-ember-50 text-ember-800 ring-ember-200" : "bg-white text-stone-600 ring-stone-200 hover:bg-ember-50 hover:text-ember-800 hover:ring-ember-200",
       )}
     >
       <ThumbsUp className={cn("size-3.5", state.on && "fill-ember-500 text-ember-600")} />
@@ -111,10 +112,24 @@ export function UpvoteButton({
 }
 
 export function CourseCard({ course }: { course: CourseCardData }) {
+  const platform = course.platform;
   return (
-    <article className="group relative flex h-full flex-col rounded-2xl bg-white p-5 shadow-card transition-[box-shadow,transform] duration-200 hover:-translate-y-0.5 hover:shadow-lift">
+    <article
+      data-platform={platform ? "true" : undefined}
+      className={cn(
+        "lift-spring group relative flex h-full flex-col rounded-2xl p-5 shadow-card hover:shadow-lift",
+        platform ? "bg-linear-to-br from-ember-50 via-white to-ember-50/40 ring-2 ring-ember-300" : "bg-white",
+      )}
+    >
+      {platform ? (
+        <p className="-mt-1 mb-3 flex items-center gap-1.5 text-[13px] font-semibold text-ember-800">
+          <Sparkles className="size-3.5 text-ember-500" aria-hidden="true" /> Powered by Myllabus
+          <span className="sr-only">: an official Ultimate course</span>
+        </p>
+      ) : null}
       <div className="flex items-center gap-2">
-        <Badge tone="ember">{levelLabel(course.level)}</Badge>
+        <Badge tone={platform ? "dark" : "ember"}>{levelLabel(course.level)}</Badge>
+        <Badge tone="neutral">{trackLabels[course.track]}</Badge>
         <span className="ml-auto flex items-center gap-1.5">
           {course.sourceMix.map((k) => (
             <span key={k} title={sourceKindLabels[k].many} className="inline-flex">

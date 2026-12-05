@@ -21,5 +21,13 @@ const schema = z.object({
   LIMIT_FORKS_PER_IP_PER_DAY: limit(100),
   LIMIT_READS_PER_DAY: limit(3000),
   LIMIT_READS_PER_IP_PER_DAY: limit(10000),
+  // Input guard: step-2 classifier calls (cache misses never exceed these), abuse cooldowns and
+  // quiz attempts.
+  LIMIT_INPUT_CHECKS_PER_DAY: limit(200),
+  LIMIT_INPUT_CHECKS_PER_IP_PER_DAY: limit(1000),
+  LIMIT_INPUT_CHECKS_PER_MINUTE: limit(20),
+  ABUSE_FLAGS_BEFORE_COOLDOWN: limit(5),
+  ABUSE_COOLDOWN_SECONDS: limit(86400),
+  LIMIT_QUIZ_ATTEMPTS_PER_LESSON_PER_HOUR: limit(10),
 });
 export const accessConfig = () => schema.parse(process.env);

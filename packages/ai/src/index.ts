@@ -1,30 +1,64 @@
-import { generate, boundedText } from "./gateway.ts";
+import { generate, generateWithLearner, boundedText } from "./gateway.ts";
 import type { Context } from "./gateway.ts";
 import { planSchema, normalizedSchema, rankingSchema } from "./schemas.ts";
 import { z } from "zod";
-import { prompt as revisePrompt } from "./prompts/course-plan.fork-revision.v1.ts";
+import { prompt as revisePrompt } from "./prompts/course-plan.fork-revision.v2.ts";
+/** The lesson title is owner-editable, so it travels as learner context, not as data. */
 export async function reviseForkLesson(
   title: string,
   excerpt: string,
   ctx: Context,
 ) {
-  const result = await generate(
+  const result = await generateWithLearner(
     "COURSE_PLAN",
     z.strictObject({
       summary: z.string().min(1).max(800),
       evidence: z.string().min(1).max(300),
     }),
     revisePrompt,
-    { title, excerpt: boundedText(excerpt, 2600) },
+    {
+      data: { excerpt: boundedText(excerpt, 2600) },
+      learner: [
+        {
+          tag: "learner_context",
+          name: "lesson_title",
+          text: title.slice(0, 200),
+        },
+      ],
+    },
     () => ({ summary: excerpt.slice(0, 300), evidence: excerpt.slice(0, 100) }),
     ctx,
-    "fork-revision.v1",
+    "fork-revision.v2",
   );
   if (!excerpt.includes(result.evidence))
     throw new Error("INVALID_LESSON_EVIDENCE");
   return result;
 }
-import { prompt as tutorPrompt } from "./prompts/tutor-reply.v1.ts";
+import { prompt as tutorPrompt } from "./prompts/tutor-reply.v2.ts";
+export const tutorReplySchema = z.strictObject({
+  onTopic: z.boolean(),
+  answer: z.string().trim().min(1).max(4000),
+  citations: z.array(z.uuid()).max(6),
+});
+const words = (text: string) =>
+  new Set(text.toLowerCase().match(/[\p{L}\p{N}]{4,}/gu) ?? []);
+/**
+ * Offline stand-in for the model's relevance judgment: a short request ("Explain", "Again") or a
+ * question sharing a word with the lesson's objectives or excerpts is on topic.
+ */
+export function fixtureOnTopic(message: string, lessonText: string) {
+  const asked = words(message);
+  const known = words(lessonText);
+  return (
+    message.trim().split(/\s+/).length <= 3 ||
+    [...asked].some((w) => known.has(w))
+  );
+}
+/**
+ * One tutor turn anchored to one lesson. The question travels in <learner_message>; objectives,
+ * excerpts and history are data. Citations must name supplied chunks, and an off-topic turn
+ * carries none.
+ */
 export async function tutorReply(
   message: string,
   objectives: string[],
@@ -36,40 +70,53 @@ export async function tutorReply(
     ...c,
     text: boundedText(c.text, 420),
   }));
-  const reply = await generate(
+  const reply = await generateWithLearner(
     "TUTOR_REPLY",
-    z.strictObject({
-      answer: z.string().min(1).max(4000),
-      citations: z.array(z.uuid()).max(6),
-    }),
+    tutorReplySchema,
     tutorPrompt,
     {
-      message,
-      objectives,
-      excerpts,
-      history: history.map((h) => ({
-        ...h,
-        content: boundedText(h.content, 150),
-      })),
+      data: {
+        objectives,
+        excerpts,
+        history: history.map((h) => ({
+          ...h,
+          content: boundedText(h.content, 150),
+        })),
+      },
+      learner: [{ tag: "learner_message", name: "question", text: message }],
     },
-    () => ({
-      answer: excerpts[0]?.text ?? "The lesson has no supporting excerpt.",
-      citations: excerpts.slice(0, 1).map((c) => c.id),
-    }),
+    () => {
+      const onTopic = fixtureOnTopic(
+        message,
+        [...objectives, ...excerpts.map((c) => c.text)].join(" "),
+      );
+      return {
+        onTopic,
+        answer: onTopic
+          ? (excerpts[0]?.text ?? "The lesson has no supporting excerpt.")
+          : "That question is outside this lesson.",
+        citations: onTopic ? excerpts.slice(0, 1).map((c) => c.id) : [],
+      };
+    },
     { userId: actor },
+    "tutor-reply.v2",
   );
   if (!reply.citations.every((id) => chunks.some((c) => c.id === id)))
+    throw new Error("INVALID_CITATION");
+  if (!reply.onTopic && reply.citations.length)
     throw new Error("INVALID_CITATION");
   return reply;
 }
 import { fixturePlan } from "./fixtures.ts";
 export { fixturePlan, fixtureQuiz } from "./fixtures.ts";
-import { prompt as intakePrompt } from "./prompts/intake-normalize.v1.ts";
+import { prompt as intakePrompt } from "./prompts/intake-normalize.v2.ts";
 import { prompt as planPrompt } from "./prompts/course-plan.v1.ts";
 import { prompt as rankPrompt } from "./prompts/source-rank.v4.ts";
 import type { Topic, CourseType } from "./syllabus.ts";
+import type { LearnerText } from "./gateway.ts";
 export * from "./gateway.ts";
 export * from "./schemas.ts";
+export * from "./input-guard.ts";
 /** `courseType` is present only for time-boxed course types (see `normalizationInput` in core). */
 export function normalizeIntake(
   data: {
@@ -81,11 +128,38 @@ export function normalizeIntake(
   },
   ctx: Context,
 ) {
-  return generate(
+  const learner: LearnerText[] = [
+    { tag: "learner_message", name: "topic", text: data.topic },
+    ...(data.steerDirection
+      ? [
+          {
+            tag: "learner_context" as const,
+            name: "steer_direction",
+            text: data.steerDirection,
+          },
+        ]
+      : []),
+    ...(data.priorKnowledge
+      ? [
+          {
+            tag: "learner_context" as const,
+            name: "prior_knowledge",
+            text: data.priorKnowledge,
+          },
+        ]
+      : []),
+  ];
+  return generateWithLearner(
     "INTAKE_NORMALIZE",
     normalizedSchema,
     intakePrompt,
-    data,
+    {
+      data: {
+        startFromBeginner: data.startFromBeginner,
+        ...(data.courseType ? { courseType: data.courseType } : {}),
+      },
+      learner,
+    },
     () => ({
       topic: data.topic.trim(),
       level: data.startFromBeginner ? "BEGINNER" : "INTERMEDIATE",
@@ -93,6 +167,7 @@ export function normalizeIntake(
       focus: data.steerDirection ?? "",
     }),
     ctx,
+    "intake-normalize.v2",
   );
 }
 export function planCourse(

@@ -25,3 +25,6 @@ next-env.d.ts
 .ref/
 
 .env.backup
+
+.hallmark/
+__pycache__/

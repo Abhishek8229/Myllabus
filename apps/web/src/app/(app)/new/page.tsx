@@ -1,4 +1,4 @@
-import { findCourseMatch } from "@myllabus/core";
+import { findCourseMatch, previewTopicNotice } from "@myllabus/core";
 import type { Metadata } from "next";
 import { PageBody, PageHero } from "../../../features/app/shell.tsx";
 import { requestIp, requireViewer } from "../../../features/auth/session.ts";
@@ -23,7 +23,10 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
   const raw = params["topic"];
   const topic = ((Array.isArray(raw) ? raw[0] : raw) ?? "").slice(0, 200);
   const viewer = await requireViewer(topic ? `/new?topic=${encodeURIComponent(topic)}` : "/new");
-  const match = await matchFor(viewer.id, topic);
+  // A carried-over topic gets the input rules on arrival (a page load never raises the abuse
+  // flag). Explicit or invalid topics skip the library match; the build still re-checks on submit.
+  const guard = topic.trim() ? previewTopicNotice(topic) : null;
+  const match = guard && guard.verdict !== "TOO_BROAD" ? null : await matchFor(viewer.id, topic);
   return (
     <>
       <PageHero
@@ -32,7 +35,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
         description="Tell us the topic and where you're starting. We'll find real lessons for it and lay them out as a skill tree."
       />
       <PageBody>
-        <IntakeForm key={topic} initialTopic={topic} match={match} />
+        <IntakeForm key={`${viewer.id}:${topic}`} userId={viewer.id} initialTopic={topic} match={match} initialGuard={guard} />
       </PageBody>
     </>
   );

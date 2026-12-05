@@ -312,12 +312,15 @@ it("enforces user and shared IP caps before admitting work", async () => {
   vi.stubEnv("LIMIT_COURSE_GENERATIONS_PER_DAY", "1");
   vi.stubEnv("LIMIT_GENERATIONS_PER_IP_PER_DAY", "1");
   expect(
-    (await generate(request("POST", owner, { topic: "math" }))).status,
+    (await generate(request("POST", owner, { topic: "Linear algebra" })))
+      .status,
   ).toBe(202);
   limited(
-    await generate(request("POST", owner, { topic: "art" }, "192.0.2.99")),
+    await generate(
+      request("POST", owner, { topic: "Color theory" }, "192.0.2.99"),
+    ),
   );
-  limited(await generate(request("POST", peer, { topic: "music" })));
+  limited(await generate(request("POST", peer, { topic: "Music theory" })));
   expect(await getDatabase().generationJob.count()).toBe(1);
   vi.stubEnv("LIMIT_READS_PER_IP_PER_DAY", "1");
   expect(
@@ -717,6 +720,6 @@ it("persists private notes, completion, streak and graded quizzes for the verifi
   });
   const requester = await me(request("GET", owner, undefined, ip));
   expect(await requester.json()).toMatchObject({
-    requests: [{ topic: "math", status: "WAITING" }],
+    requests: [{ topic: "Linear algebra", status: "WAITING" }],
   });
 });

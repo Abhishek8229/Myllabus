@@ -4,9 +4,16 @@ import type { Prisma } from "@myllabus/db";
 import { z } from "zod";
 import { RateLimited } from "@myllabus/queue";
 export { admit, RateLimited } from "@myllabus/queue";
+import type { GuardNotice } from "../guard/screen.ts";
 export type AccessResult<T> =
   | { ok: true; value: T }
-  | { ok: false; status: number; error: string; retryAfter?: number };
+  | {
+      ok: false;
+      status: number;
+      error: string;
+      retryAfter?: number;
+      guard?: GuardNotice;
+    };
 // Inside a transaction, a rejection must unwind all writes. Convert it at the use-case boundary.
 export function accessUseCase<Args extends unknown[], T>(
   operation: (...args: Args) => Promise<T>,
@@ -22,6 +29,16 @@ export function accessUseCase<Args extends unknown[], T>(
           error: "RATE_LIMITED",
           retryAfter: error.retryAfter,
         };
+      if (error instanceof GuardBlocked)
+        return {
+          ok: false,
+          status: error.status,
+          error: error.message,
+          ...(error.retryAfter !== undefined
+            ? { retryAfter: error.retryAfter }
+            : {}),
+          ...(error.notice ? { guard: error.notice } : {}),
+        };
       if (error instanceof AccessError)
         return { ok: false, status: error.status, error: error.message };
       throw error;
@@ -33,6 +50,21 @@ export class AccessError extends Error {
   constructor(status: number, code: string) {
     super(code);
     this.status = status;
+  }
+}
+/** A refused input: 422 with the guard notice, or 429 while an abuse cooldown runs. */
+export class GuardBlocked extends AccessError {
+  readonly notice: GuardNotice | null;
+  readonly retryAfter: number | undefined;
+  constructor(
+    status: number,
+    code: string,
+    notice: GuardNotice | null,
+    retryAfter?: number,
+  ) {
+    super(status, code);
+    this.notice = notice;
+    this.retryAfter = retryAfter;
   }
 }
 const courseKey = z.uuid().brand<"CourseId">();
