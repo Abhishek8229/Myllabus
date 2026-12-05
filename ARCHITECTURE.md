@@ -166,6 +166,16 @@ managed Postgres is fine; building on its proprietary API layer is not.
   Direction stays available.
 - The sidebar holds one card pointing to `/explore`: ready-made courses are free and use no
   generation quota.
+- Every arrival opens a popup first. With `?topic=`, the page runs `findCourseMatch` (the public
+  library search: a whole-phrase hit, else a title sharing two thirds of the topic's words; no
+  model call, no quota). A match shows the light-green "Congratulations" popup linking to that
+  course; otherwise the free-library popup links to `/explore`. Dismissing either focuses the
+  topic box.
+
+**Where sign-in lands.** An explicit `returnTo` wins (a course page, `/new?topic=…` from the
+landing-page search, or `/explore` from the landing page's Sign in, Start learning and
+signed-out CTAs). Without one, Google returns to `/welcome`, which sends learners with no
+enrollment, intake request or fork to `/explore` and everyone else to `/me`.
 
 **Course types.** Each type sets a whole-course study window (`studyWindows` in
 `packages/core/src/build/session.ts`): Crash Course 240 to 360 minutes, Essentials 600 to 720,

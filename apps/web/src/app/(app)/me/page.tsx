@@ -1,4 +1,4 @@
-import { Plus, Settings } from "lucide-react";
+import { Settings } from "lucide-react";
 import type { Metadata } from "next";
 import { LinkButton } from "../../../components/ui/button.tsx";
 import { Avatar } from "../../../components/ui/primitives.tsx";
@@ -21,14 +21,9 @@ export default async function Page() {
         title="My courses"
         description="Pick up where you left off, manage your forks and check on courses you've asked for."
         actions={
-          <>
-            <LinkButton href="/settings" variant="ghost-ember">
-              <Settings /> Settings
-            </LinkButton>
-            <LinkButton href="/new" variant="secondary">
-              <Plus /> New course
-            </LinkButton>
-          </>
+          <LinkButton href="/settings" variant="ghost-ember">
+            <Settings /> Settings
+          </LinkButton>
         }
       />
       <PageBody>

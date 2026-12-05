@@ -6,6 +6,7 @@ import { LinkButton } from "../../components/ui/button.tsx";
 import { SectionEyebrow } from "../../components/ui/primitives.tsx";
 import { SiteFooter } from "../../features/app/shell.tsx";
 import { HeroPromptBox } from "../../features/landing/prompt-box.client.tsx";
+import { LandingStartLink } from "../../features/landing/start-link.client.tsx";
 import { exampleTopics } from "../../lib/topics.ts";
 import { PricingCards } from "../../features/landing/pricing.client.tsx";
 import type { PlanLimits } from "../../features/landing/pricing.client.tsx";
@@ -177,9 +178,9 @@ export default function Home() {
                     </span>
                     <p className="font-display text-lg font-semibold text-stone-900">The guided tour lands here soon</p>
                     <p className="max-w-sm text-sm leading-6 text-stone-600">Until then, the fastest tour is building a course yourself. It takes about 15 seconds when the course already exists.</p>
-                    <LinkButton href="/new" variant="dark" size="sm">
+                    <LandingStartLink href="/new" variant="dark" size="sm">
                       <Plus /> Try it now
-                    </LinkButton>
+                    </LandingStartLink>
                   </div>
                 </div>
               </div>
@@ -322,9 +323,9 @@ export default function Home() {
             <h2 className="text-on-ember font-display text-[34px] leading-[1.1] font-bold tracking-tight text-white sm:text-[54px]">Start from what you already know</h2>
             <p className="mx-auto mt-5 max-w-xl text-[17px] leading-8 font-medium text-ink-950/85">Skip the lessons you&apos;d sleep through. Your first course is about 15 seconds away.</p>
             <div className="mt-9 flex flex-wrap justify-center gap-3">
-              <LinkButton href="/new" size="lg" variant="secondary" className="shadow-lift">
+              <LandingStartLink href="/new" size="lg" variant="secondary" className="shadow-lift">
                 Build my first course <ArrowRight />
-              </LinkButton>
+              </LandingStartLink>
               <LinkButton href="/explore" size="lg" variant="ghost-ember">
                 Browse courses
               </LinkButton>

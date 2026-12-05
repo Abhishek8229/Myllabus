@@ -92,6 +92,12 @@ export const editCourse = accessUseCase(courses.editCourse);
 export const readCourse = accessUseCase(courses.readCourse);
 export const prepareTutor = accessUseCase(authorizeTutor);
 export { listCourses, changeUpvote } from "./courses/library.ts";
+export {
+  findCourseMatch,
+  learnerHistory,
+  titleCoversTopic,
+} from "./courses/match.ts";
+export type { CourseMatch } from "./courses/match.ts";
 export { routeSources } from "./courses/source-routing.ts";
 export {
   lessonDetail,

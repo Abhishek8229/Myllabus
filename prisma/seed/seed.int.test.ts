@@ -5,7 +5,7 @@ import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { submitCourse } from "@myllabus/core";
+import { findCourseMatch, learnerHistory, submitCourse } from "@myllabus/core";
 import { closeDatabase, getDatabase } from "@myllabus/db";
 import { closeRedis } from "@myllabus/queue";
 import { GET as browse } from "../../apps/web/src/app/api/courses/route.ts";
@@ -217,5 +217,42 @@ describe("pnpm db:seed", () => {
       { resolution: "SEMANTIC_CACHE_HIT", courseId: rust.id },
     ]);
     expect(await db.generationJob.count()).toBe(0);
+  });
+
+  it("matches searched topics to the seeded catalog and tells brand-new learners from returning ones", async () => {
+    const db = getDatabase();
+    await db.user.create({
+      data: { id: "fresh-learner", name: "Fresh", email: "fresh@example.test" },
+    });
+    const [postgres, rust] = await Promise.all(
+      [
+        "seed-postgresql-query-performance",
+        "seed-rust-ownership-and-borrowing",
+      ].map((slug) =>
+        db.course.findUniqueOrThrow({ where: { slug }, select: { id: true } }),
+      ),
+    );
+    const match = async (topic: string) => {
+      const result = await findCourseMatch(
+        "fresh-learner",
+        "203.0.113.9",
+        topic,
+      );
+      if (!result.ok) throw new Error(result.error);
+      return result.value?.id ?? null;
+    };
+    expect(await match("PostgreSQL query performance")).toBe(postgres?.id);
+    expect(await match("PostgreSQL query tuning")).toBe(postgres?.id);
+    expect(await match("Rust ownership & borrowing")).toBe(rust?.id);
+    expect(await match("Rust for embedded systems")).toBeNull();
+    expect(await match("Watercolor landscapes")).toBeNull();
+    // Matching only reads: no request, enrollment or generation is created.
+    expect(await learnerHistory("fresh-learner")).toEqual({
+      enrolled: 0,
+      built: 0,
+    });
+    const returning = await learnerHistory("seed-learner");
+    expect(returning.enrolled).toBeGreaterThan(0);
+    expect(returning.built).toBeGreaterThan(0);
   });
 });

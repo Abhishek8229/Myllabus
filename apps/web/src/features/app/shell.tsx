@@ -5,7 +5,7 @@ import { GitHubIcon, Wordmark } from "../../components/icons.tsx";
 import { SectionEyebrow } from "../../components/ui/primitives.tsx";
 import { cn } from "../../lib/cn.ts";
 import { site } from "../../lib/site.ts";
-import { HeaderActions, HeaderNav } from "./shell.client.tsx";
+import { HeaderActions, HeaderLogo, HeaderNav } from "./shell.client.tsx";
 
 export function SiteHeader() {
   let daily = 3;
@@ -20,9 +20,7 @@ export function SiteHeader() {
         Skip to content
       </a>
       <div className="mx-auto flex h-16 max-w-7xl items-center gap-6 px-4 sm:px-6">
-        <Link href="/" aria-label="Myllabus home" className="shrink-0">
-          <Wordmark />
-        </Link>
+        <HeaderLogo />
         <HeaderNav />
         <div className="ml-auto">
           <HeaderActions dailyGenerations={daily} />

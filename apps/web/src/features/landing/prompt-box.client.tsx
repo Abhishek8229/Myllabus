@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useId, useState } from "react";
 import type { ReactNode } from "react";
 import { cn } from "../../lib/cn.ts";
+import { topicSearchPath } from "../../lib/post-auth.ts";
 import { exampleTopics } from "../../lib/topics.ts";
 import { useSession, useSignIn } from "../app/providers.client.tsx";
 
@@ -97,8 +98,8 @@ export function HeroPromptBox() {
   const inputId = useId();
 
   function go() {
-    const value = topic.trim() || typed.trim();
-    const target = value ? `/new?topic=${encodeURIComponent(value)}` : "/new";
+    // A topic search always lands on /new with the topic, so the course match runs first.
+    const target = topicSearchPath(topic.trim() || typed);
     if (viewer) router.push(target);
     else
       openSignIn({

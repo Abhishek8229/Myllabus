@@ -48,14 +48,19 @@ const querySchema = z.strictObject({
 });
 // One mapping for the filter and the card badges: Video, Articles & Guides, Papers, Q&A, Wiki,
 // Repos. The same CASE appears twice in the query below; keep them identical.
-export const listCourses = accessUseCase(
-  async (actor: string | null, ip: string, input: unknown) => {
-    const parsed = querySchema.safeParse(input);
-    if (!parsed.success) throw new AccessError(422, "INVALID_FILTER");
-    await admit("read", actor, ip);
-    const { q, sort, level, source, cursor, limit } = parsed.data;
-    const pattern = "%" + q.replace(/[\\%_]/g, "\\$&") + "%";
-    const rows = await getDatabase().$queryRaw<BrowseRow[]>`
+export const listCourses = accessUseCase(searchCourses);
+/** The public library search behind `listCourses`, for use cases that compose it. */
+export async function searchCourses(
+  actor: string | null,
+  ip: string,
+  input: unknown,
+) {
+  const parsed = querySchema.safeParse(input);
+  if (!parsed.success) throw new AccessError(422, "INVALID_FILTER");
+  await admit("read", actor, ip);
+  const { q, sort, level, source, cursor, limit } = parsed.data;
+  const pattern = "%" + q.replace(/[\\%_]/g, "\\$&") + "%";
+  const rows = await getDatabase().$queryRaw<BrowseRow[]>`
       WITH eligible AS (
         SELECT id,
           CASE ${sort}
@@ -110,13 +115,12 @@ export const listCourses = accessUseCase(
       ) curriculum
       ORDER BY page.score DESC, page.id DESC
     `;
-    const items = rows.slice(0, limit);
-    return {
-      items,
-      nextCursor: rows.length > limit ? (items.at(-1)?.id ?? null) : null,
-    };
-  },
-);
+  const items = rows.slice(0, limit);
+  return {
+    items,
+    nextCursor: rows.length > limit ? (items.at(-1)?.id ?? null) : null,
+  };
+}
 export const changeUpvote = accessUseCase(
   async (actor: string, raw: string, ip: string, upvoted: boolean) => {
     const id = courseId(raw);

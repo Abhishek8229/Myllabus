@@ -12,6 +12,7 @@ import { cn } from "../../lib/cn.ts";
 import type { ApiFailure } from "../../lib/errors.ts";
 import { describeError, formatWait } from "../../lib/errors.ts";
 import { limitHits, scopeKey, writeLocal, readLocal } from "../../lib/local-store.ts";
+import { landingAuthReturn, welcomePath } from "../../lib/post-auth.ts";
 import type { Viewer } from "../auth/session.ts";
 import { DashboardProvider } from "../learner/dashboard-state.client.tsx";
 import { GoogleSignInButton } from "../auth/components/google-sign-in.client.tsx";
@@ -77,7 +78,9 @@ export function AppProviders({ viewer, authAvailable, children }: SessionValue &
   const session = useMemo(() => ({ viewer, authAvailable }), [viewer, authAvailable]);
   const openSignIn = useCallback(
     (r?: SignInRequest) => {
-      setSignIn({ reason: r?.reason ?? "Sign in to save your progress and build courses.", returnTo: r?.returnTo ?? pathname });
+      // Sign-in from the landing page opens the free library; elsewhere it returns to the page.
+      const fallback = pathname === "/" ? landingAuthReturn : pathname;
+      setSignIn({ reason: r?.reason ?? "Sign in to save your progress and build courses.", returnTo: r?.returnTo ?? fallback });
     },
     [pathname],
   );
@@ -103,7 +106,7 @@ export function AppProviders({ viewer, authAvailable, children }: SessionValue &
               <h3 className="font-display text-xl font-semibold text-stone-900">Sign in to Myllabus</h3>
               <p className="mt-1.5 text-sm leading-6 text-stone-600">{signIn?.reason}</p>
               <div className="mt-6">
-                <GoogleSignInButton available={authAvailable} returnTo={signIn?.returnTo ?? "/"} />
+                <GoogleSignInButton available={authAvailable} returnTo={signIn?.returnTo ?? welcomePath} />
               </div>
               <p className="mt-5 text-center text-xs leading-5 text-stone-500">
                 New here? The same button creates your free account. By continuing you agree to the{" "}

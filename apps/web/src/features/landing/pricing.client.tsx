@@ -4,6 +4,7 @@ import { Check } from "lucide-react";
 import { useState } from "react";
 import { buttonClass } from "../../components/ui/button.tsx";
 import { cn } from "../../lib/cn.ts";
+import { landingAuthReturn } from "../../lib/post-auth.ts";
 import { site } from "../../lib/site.ts";
 import { useSession, useSignIn } from "../app/providers.client.tsx";
 import { RollingNumber } from "./prompt-box.client.tsx";
@@ -116,7 +117,7 @@ export function PricingCards({ limits }: { limits: PlanLimits }) {
               <button
                 type="button"
                 onClick={() => {
-                  openSignIn({ reason: "Create your free account with Google and build your first course.", returnTo: "/new" });
+                  openSignIn({ reason: "Create your free account with Google, then open any ready-made course for free.", returnTo: landingAuthReturn });
                 }}
                 className={buttonClass("dark", "md", "mt-6 w-full")}
               >

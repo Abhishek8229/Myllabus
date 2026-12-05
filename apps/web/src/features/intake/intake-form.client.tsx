@@ -3,7 +3,7 @@
 import { ArrowRight, Check, Compass, Hourglass, Library, Mountain, Sparkles, Target, Timer, TriangleExclamationPoint, Unplug, Zap } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useId, useState } from "react";
+import { useCallback, useId, useState } from "react";
 import { Button, LinkButton } from "../../components/ui/button.tsx";
 import { CharCount, Label, Spinner, Textarea } from "../../components/ui/primitives.tsx";
 import { generateCourse } from "../../lib/api.ts";
@@ -18,6 +18,8 @@ import { OrbitFrame, useTypedPlaceholder } from "../landing/prompt-box.client.ts
 import { exampleTopics } from "../../lib/topics.ts";
 import { useLimitHits } from "../learner/learner-state.ts";
 import { useDashboard } from "../learner/dashboard-state.client.tsx";
+import { ArrivalPopup } from "./arrival-popup.client.tsx";
+import type { MatchedCourse } from "./arrival-popup.client.tsx";
 
 type Failure = { status: number; error: string; retryAfter?: number | undefined } | null;
 
@@ -31,9 +33,10 @@ const courseTypeIcons: Record<CourseTypeId, LucideIcon> = {
  * Adaptive intake. The course type starts on Crash Course. "Start from beginner" is ticked by
  * default; unticking it reveals the required "What have you learned so far?" field. Steer
  * direction is optional in both modes. Submits to POST /api/courses/generate and moves to the
- * progress screen.
+ * progress screen. Every arrival first sees a popup: the matching course for a searched topic,
+ * or the free library.
  */
-export function IntakeForm({ initialTopic }: { initialTopic: string }) {
+export function IntakeForm({ initialTopic, match }: { initialTopic: string; match: MatchedCourse | null }) {
   const router = useRouter();
   const handle = useApiFailure();
   const now = useNow();
@@ -50,6 +53,10 @@ export function IntakeForm({ initialTopic }: { initialTopic: string }) {
   const [failure, setFailure] = useState<Failure>(null);
   const typed = useTypedPlaceholder(!focused && topic === "");
   const ids = { topic: useId(), steer: useId(), prior: useId(), beginner: useId(), courseType: useId() };
+
+  const focusTopic = useCallback(() => {
+    document.getElementById(ids.topic)?.focus();
+  }, [ids.topic]);
 
   const topicError = touched && !topic.trim() ? "Add a topic to learn." : null;
   const priorError = touched && !beginner && !prior.trim() ? "Tell us what you already know, or tick “Start from beginner”." : null;
@@ -82,6 +89,8 @@ export function IntakeForm({ initialTopic }: { initialTopic: string }) {
   }
 
   return (
+    <>
+    <ArrivalPopup topic={initialTopic.trim().slice(0, 200)} match={match} onDismiss={focusTopic} />
     <form onSubmit={(e) => void submit(e)} noValidate className="grid gap-6 lg:grid-cols-[1fr_340px]">
       <div className="space-y-6">
         <div className="rounded-3xl bg-white p-5 shadow-lift sm:p-7">
@@ -234,6 +243,7 @@ export function IntakeForm({ initialTopic }: { initialTopic: string }) {
         <FreeLibraryCard />
       </aside>
     </form>
+    </>
   );
 }
 

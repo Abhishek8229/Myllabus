@@ -11,6 +11,9 @@ const variants = {
   "ghost-ember": "text-ink-950 ring-1 ring-ink-950/25 hover:bg-white/25 hover:ring-ink-950/40",
   outline: "border border-stone-300 bg-white text-stone-800 hover:border-stone-400 hover:bg-stone-50",
   danger: "bg-danger text-white shadow-[0_0_0_1px_#b91c1c,inset_0_1px_0_rgb(255_255_255/0.2)] hover:bg-red-700",
+  // Gentle red and green for low-stakes choices (popups, nudges). Destructive confirms keep `danger`.
+  "success-soft": "bg-green-100 font-semibold text-green-800 ring-1 ring-green-300/70 ring-inset hover:bg-green-200/80 hover:text-green-900",
+  "danger-soft": "bg-red-50 text-red-700 ring-1 ring-red-200 ring-inset hover:bg-red-100 hover:text-red-800",
   soft: "bg-ember-50 text-ember-800 hover:bg-ember-100",
 } as const;
 

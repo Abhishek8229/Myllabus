@@ -12,6 +12,7 @@ import { cn } from "../../lib/cn.ts";
 export function Dialog({
   open,
   onClose,
+  eyebrow,
   title,
   description,
   children,
@@ -21,6 +22,8 @@ export function Dialog({
 }: {
   open: boolean;
   onClose: () => void;
+  /** Optional label above the title, such as an uppercase pill. */
+  eyebrow?: ReactNode;
   title: ReactNode;
   description?: ReactNode;
   children?: ReactNode;
@@ -62,6 +65,7 @@ export function Dialog({
       >
         <div className="flex items-start gap-3 px-6 pt-6">
           <div className="min-w-0 flex-1">
+            {eyebrow ? <div className="mb-3">{eyebrow}</div> : null}
             <h2 className="font-display text-lg font-semibold text-stone-900">{title}</h2>
             {description ? <p className="mt-1 text-sm leading-6 text-stone-600">{description}</p> : null}
           </div>

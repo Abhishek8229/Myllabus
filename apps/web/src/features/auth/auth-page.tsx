@@ -3,7 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Wordmark } from "../../components/icons.tsx";
 import { Card } from "../../components/ui/primitives.tsx";
-import { safeReturnTo } from "../../lib/course.ts";
+import { authCallbackPath } from "../../lib/post-auth.ts";
 import { authAvailable, getViewer } from "./session.ts";
 import { GoogleSignInButton } from "./components/google-sign-in.client.tsx";
 
@@ -21,7 +21,8 @@ const errorCopy: Record<string, string> = {
 
 export async function AuthPage({ mode, searchParams }: { mode: "login" | "signup"; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const params = await searchParams;
-  const returnTo = safeReturnTo(params["returnTo"], mode === "signup" ? "/new" : "/me");
+  // No requested page means the welcome route decides: /explore for brand-new learners, /me otherwise.
+  const returnTo = authCallbackPath(params["returnTo"]);
   if (await getViewer()) redirect(returnTo);
   const rawError = params["error"];
   const error = Array.isArray(rawError) ? rawError[0] : rawError;

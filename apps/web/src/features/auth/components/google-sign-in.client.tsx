@@ -5,16 +5,18 @@ import { useState } from "react";
 import { GoogleIcon } from "../../../components/icons.tsx";
 import { Spinner } from "../../../components/ui/primitives.tsx";
 import { cn } from "../../../lib/cn.ts";
+import { welcomePath } from "../../../lib/post-auth.ts";
 
 export const authClient = createAuthClient();
 
 /**
  * "Continue with Google". Calls POST /api/auth/sign-in/social with provider "google"; Better Auth
- * redirects to Google and back to `returnTo`. The first sign-in creates the account.
+ * redirects to Google and back to `returnTo`. The first sign-in creates the account. Without a
+ * `returnTo`, the welcome route picks /explore for brand-new learners and /me for returning ones.
  */
 export function GoogleSignInButton({
   available,
-  returnTo = "/",
+  returnTo = welcomePath,
   label = "Continue with Google",
   className,
 }: {
@@ -31,7 +33,7 @@ export function GoogleSignInButton({
       const result = await authClient.signIn.social({
         provider: "google",
         callbackURL: returnTo,
-        errorCallbackURL: `/login?returnTo=${encodeURIComponent(returnTo)}`,
+        errorCallbackURL: returnTo === welcomePath ? "/login" : `/login?returnTo=${encodeURIComponent(returnTo)}`,
       });
       if (result.error) setStatus("error");
     } catch {
