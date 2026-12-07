@@ -446,7 +446,7 @@ prompt version.
 | Operation (`LlmOperation`) | Model tier | Max input tokens | Max output tokens | When | Cached |
 | --- | --- | --- | --- | --- | --- |
 | `INTAKE_NORMALIZE` | FAST | 2,500 (includes the 1,342-byte `input-guard.v1` prompt and a fully escaped 200-character topic) | 300 | every intake; also the input-guard classifier (`input-guard.v1`) for undecided topics and submitted searches | by raw-input hash, 30 days; guard verdicts by normalized text, 30 days |
-| `COURSE_PLAN` | SMART | Legacy 4,000. Structured curriculum passes bound the full JSON input to 65,000 bytes and reserve that upper-bound token cost | 6,000 | design, module drafts, audits and up to two repairs per cache miss | approved snapshot in `course_builds.plan` |
+| `COURSE_PLAN` | SMART | Legacy 4,000. Structured curriculum passes bound the full JSON input to 65,000 bytes and reserve that upper-bound token cost | 6,000 | design, module drafts, one review per module per round, and targeted repairs (up to two for blocking issues, one for advisory) per cache miss | approved snapshot in `course_builds.plan` |
 | `SOURCE_RANK` | FAST | 12,000 | 1,500 | per topic (primary plus up to 2 alternates), and once more for a topic whose ranking named nothing | stored as the lesson's sources |
 | `LESSON_NOTES` | FAST | 16,000 | 1,500 | first time a lesson is opened | once, in `lessons` |
 | `LESSON_QUIZ` | FAST | 12,000 | 2,000 | paused; only with `QUIZ_GENERATION_ENABLED=true`, for lessons with verified full text | once, in `lessons` |

@@ -1,5 +1,10 @@
 import { z } from "zod";
-import { generate } from "./gateway.ts";
+import {
+  curriculumInputBytes,
+  curriculumInputLimitBytes,
+  dataBlock,
+  generate,
+} from "./gateway.ts";
 import type { Context } from "./gateway.ts";
 import { fixturePlan } from "./fixtures.ts";
 import { blueprintSchema, moduleDraftSchema, issueSchema } from "./syllabus.ts";
@@ -11,31 +16,31 @@ import type {
   Syllabus,
   Topic,
 } from "./syllabus.ts";
+import { auditPrompt } from "./prompts/course-plan.backward-audit.v4.ts";
 import {
-  auditPrompt,
-  designPrompt,
-  draftPrompt,
-} from "./prompts/course-plan.backward.v1.ts";
-import {
-  designPrompt as budgetedDesignPrompt,
-  draftPrompt as budgetedDraftPrompt,
-} from "./prompts/course-plan.backward.v2.ts";
+  deepDesignPrompt,
+  deepDraftPrompt,
+  timeBoxedDesignPrompt,
+  timeBoxedDraftPrompt,
+} from "./prompts/course-plan.backward.v7.ts";
 
 /**
- * Prompt and ledger version for a planning pass. A brief without a study budget (Deep Mastery and
- * every pre-tier brief) keeps the v1 prompts, so its planner input is unchanged.
+ * Prompt and ledger version for a planning pass. A time-boxed brief (Crash Course, Essentials)
+ * carries a soft study window and uses `backward-design.v3` and `backward-module.v7`. A brief
+ * without a study budget (Deep Mastery and every pre-tier brief) has no upper or lower limit and
+ * uses `backward-design.v4` and `backward-module.v8`, which ask for the depth the subject
+ * warrants without filler. Every draft prompt keeps module scoping and the integration stage.
  */
 export function planningPrompt(pass: "design" | "module", brief: Brief) {
   const budgeted = Boolean(brief.studyBudget);
   if (pass === "design")
     return budgeted
-      ? { system: budgetedDesignPrompt, version: "backward-design.v2" }
-      : { system: designPrompt, version: "backward-design.v1" };
+      ? { system: timeBoxedDesignPrompt, version: "backward-design.v3" }
+      : { system: deepDesignPrompt, version: "backward-design.v4" };
   return budgeted
-    ? { system: budgetedDraftPrompt, version: "backward-module.v2" }
-    : { system: draftPrompt, version: "backward-module.v1" };
+    ? { system: timeBoxedDraftPrompt, version: "backward-module.v7" }
+    : { system: deepDraftPrompt, version: "backward-module.v8" };
 }
-
 function fixtureDesign(subject: string): Blueprint {
   const plan = fixturePlan(subject);
   const lessons = plan.modules.flatMap((m) => m.lessons);
@@ -81,6 +86,67 @@ function passages(records: EvidenceRecord[]) {
     passage: e.passage,
   }));
 }
+/** Issues one repair pass acts on. The re-audit that follows reports anything left over. */
+export const maxRepairIssues = 60;
+/**
+ * The repair issues to send, in the caller's priority order: exact duplicates removed, at most
+ * `maxRepairIssues`, and only as many as keep the whole input inside
+ * `curriculumInputLimitBytes`. The critics return up to 12 issues per module and dimension, so
+ * a 40-topic course can produce hundreds (442, about 98 KB, in one Deep Mastery build); sending
+ * them all exceeded the bound and failed the build.
+ */
+export function fitRepairIssues(
+  system: string,
+  data: (issues: CurriculumIssue[]) => unknown,
+  issues: readonly CurriculumIssue[],
+) {
+  const seen = new Set<string>();
+  const kept: CurriculumIssue[] = [];
+  // The input grows by each issue's escaped JSON plus a comma, so the sum is exact.
+  let used = curriculumInputBytes(system, data([]));
+  for (const issue of issues) {
+    if (kept.length >= maxRepairIssues) break;
+    const key = JSON.stringify([issue.code, issue.target, issue.detail]);
+    if (seen.has(key)) continue;
+    const size = Buffer.byteLength(dataBlock(issue)) + (kept.length ? 1 : 0);
+    if (used + size > curriculumInputLimitBytes) continue;
+    seen.add(key);
+    kept.push(issue);
+    used += size;
+  }
+  return kept;
+}
+/**
+ * A salvage step for planner answers: prose that runs past its schema's length limit (a
+ * summary, a title, an objective) is cut at a word boundary instead of failing the pass.
+ * Request 01a24d1e lost a whole job attempt to a design summary over 800 characters. Only
+ * strings containing whitespace are cut, so an over-long identifier still fails validation
+ * rather than silently becoming a different identifier.
+ */
+export function clipOverlongProse(schema: z.ZodType) {
+  return (value: unknown) => {
+    const result = schema.safeParse(value);
+    if (result.success) return value;
+    const copy: unknown = structuredClone(value);
+    for (const issue of result.error.issues) {
+      if (issue.code !== "too_big" || issue.origin !== "string") continue;
+      const key = issue.path.at(-1);
+      let parent: unknown = copy;
+      for (const step of issue.path.slice(0, -1))
+        parent =
+          typeof parent === "object" && parent !== null
+            ? (parent as Record<PropertyKey, unknown>)[step]
+            : undefined;
+      if (key === undefined || typeof parent !== "object" || parent === null)
+        continue;
+      const holder = parent as Record<PropertyKey, unknown>;
+      const text = holder[key];
+      if (typeof text === "string" && /\s/.test(text.trim()))
+        holder[key] = clipLine(text, Number(issue.maximum));
+    }
+    return copy;
+  };
+}
 export function designCurriculum(
   brief: Brief,
   evidence: EvidenceRecord[],
@@ -88,15 +154,63 @@ export function designCurriculum(
   repair?: { previous: Blueprint; issues: CurriculumIssue[] },
 ) {
   const { system, version } = planningPrompt("design", brief);
+  const data = (issues: CurriculumIssue[]) => ({
+    brief,
+    evidence: passages(evidence),
+    repair: repair && { previous: repair.previous, issues },
+  });
   return generate(
     "COURSE_PLAN",
-    blueprintSchema,
+    { schema: blueprintSchema, salvage: clipOverlongProse(blueprintSchema) },
     system,
-    { brief, evidence: passages(evidence), repair },
+    data(repair ? fitRepairIssues(system, data, repair.issues) : []),
     () => fixtureDesign(brief.subject),
     ctx,
     version,
   );
+}
+export type ModuleDraft = z.infer<typeof moduleDraftSchema>;
+/**
+ * Keeps a module draft to its own module. A draft may also return topics for the design's other
+ * modules (request 01a24cdb: each of three drafts returned all three topics, so the syllabus
+ * held every key three times). Those are dropped, since each module's own call drafts them, as
+ * are topics whose key an earlier module or an earlier entry of this draft already uses. A
+ * topic labelled with a module ID the design does not have is a labelling slip inside this
+ * call and is relabelled. Citations of evidence the planner was not given are dropped, since
+ * planning evidence is optional and an invented reference would fail the audit. Only claims into
+ * a kept topic remain. A draft left without topics
+ * fails the strict schema, and the job retries it.
+ */
+export function scopeModuleDraft(
+  draft: ModuleDraft,
+  design: Pick<Blueprint, "modules">,
+  moduleId: string,
+  earlierTopics: readonly Pick<Topic, "key">[],
+  /** Evidence IDs the planner was given. Citations of anything else are dropped. */
+  evidenceIds?: ReadonlySet<string>,
+): ModuleDraft {
+  const otherModules = new Set(
+    design.modules.map((m) => m.id).filter((id) => id !== moduleId),
+  );
+  const taken = new Set(earlierTopics.map((t) => t.key));
+  const topics = draft.topics.flatMap((t) => {
+    if (otherModules.has(t.moduleId) || taken.has(t.key)) return [];
+    taken.add(t.key);
+    return [
+      {
+        ...t,
+        moduleId,
+        evidenceRefs: evidenceIds
+          ? t.evidenceRefs.filter((id) => evidenceIds.has(id))
+          : t.evidenceRefs,
+      },
+    ];
+  });
+  const kept = new Set(topics.map((t) => t.key));
+  return moduleDraftSchema.parse({
+    topics,
+    prerequisiteClaims: draft.prerequisiteClaims.filter((c) => kept.has(c.to)),
+  });
 }
 export function draftModule(
   brief: Brief,
@@ -108,18 +222,22 @@ export function draftModule(
   repair?: { issues: CurriculumIssue[]; topics: Topic[] },
 ) {
   const { system, version } = planningPrompt("module", brief);
+  const data = (issues: CurriculumIssue[]) => ({
+    brief,
+    design,
+    moduleId,
+    earlierTopics,
+    evidence: passages(evidence),
+    repair: repair && { issues, topics: repair.topics },
+  });
   return generate(
     "COURSE_PLAN",
-    moduleDraftSchema,
-    system,
     {
-      brief,
-      design,
-      moduleId,
-      earlierTopics,
-      evidence: passages(evidence),
-      repair,
+      schema: moduleDraftSchema,
+      salvage: clipOverlongProse(moduleDraftSchema),
     },
+    system,
+    data(repair ? fitRepairIssues(system, data, repair.issues) : []),
     () => {
       const index = design.modules.findIndex((m) => m.id === moduleId);
       const lessons = fixturePlan(brief.subject).modules[index]?.lessons ?? [];
@@ -165,8 +283,17 @@ export function draftModule(
     },
     ctx,
     version,
+    (draft) =>
+      scopeModuleDraft(
+        draft,
+        design,
+        moduleId,
+        earlierTopics,
+        new Set(evidence.map((e) => e.evidenceId)),
+      ),
   );
 }
+/** The checks the module reviewer covers in one pass (each used to be its own critic call). */
 export const auditDimensions = [
   "assessment alignment",
   "Bloom progression and cognitive load",
@@ -174,28 +301,95 @@ export const auditDimensions = [
   "edition support and plausible primary resources",
   "duplicate performances and spiral revisits",
 ] as const;
-export function critiqueModule(
-  s: Syllabus,
-  moduleId: string,
-  dimension: (typeof auditDimensions)[number],
-  ctx: Context,
-) {
+export type AuditDimension = (typeof auditDimensions)[number];
+/** Issues one review call may return. */
+export const maxAuditIssues = 12;
+const auditSchema = z.strictObject({
+  issues: z.array(issueSchema).max(maxAuditIssues),
+});
+const auditCodes: readonly string[] = issueSchema.shape.code.options;
+/** Collapsed whitespace, cut at a word boundary with an ellipsis to fit `max` characters. */
+export function clipLine(value: string, max = 300) {
+  const text = value.trim().replace(/\s+/g, " ");
+  if (text.length <= max) return text;
+  const cut = text.slice(0, max - 1);
+  const space = cut.lastIndexOf(" ");
+  return (space > max / 2 ? cut.slice(0, space) : cut).trimEnd() + "…";
+}
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+/**
+ * Reshapes a review answer that broke the issue schema. Review findings are advisory and are
+ * re-checked after every repair, so near misses are kept rather than failing the build: a bare
+ * issue array is wrapped, extra fields are dropped, a code is matched in any case or separator
+ * style, an over-long target or detail is clipped, findings repeating an earlier code and
+ * target are dropped, and only the first `maxAuditIssues` are kept. Items with a code outside
+ * the list, or without a target and a detail, are dropped. Anything else is returned unchanged
+ * for the strict schema to reject.
+ */
+export function salvageAudit() {
+  return (value: unknown) => {
+    const items = Array.isArray(value)
+      ? value
+      : isRecord(value)
+        ? value["issues"]
+        : undefined;
+    if (!Array.isArray(items)) return value;
+    const seen = new Set<string>();
+    const issues = items.flatMap((item) => {
+      if (!isRecord(item)) return [];
+      const { code, target, detail } = item;
+      if (typeof target !== "string" || typeof detail !== "string") return [];
+      if (!target.trim() || !detail.trim()) return [];
+      const named =
+        typeof code === "string"
+          ? code
+              .trim()
+              .toUpperCase()
+              .replace(/[\s-]+/g, "_")
+          : "";
+      const key = named + " " + target.trim();
+      if (!auditCodes.includes(named) || seen.has(key)) return [];
+      seen.add(key);
+      return [
+        { code: named, target: clipLine(target), detail: clipLine(detail) },
+      ];
+    });
+    return { issues: issues.slice(0, maxAuditIssues) };
+  };
+}
+/**
+ * One lenient review of one module covering every check in `auditDimensions`. Five critic calls
+ * per module, one per dimension, made a five-module course spend 25 calls per audit round and
+ * reported each defect up to five times (request 01a24d1e). The reviewer reports only defects
+ * that would make the course wrong or unlearnable, never wording, length or label preferences.
+ */
+export function critiqueModule(s: Syllabus, moduleId: string, ctx: Context) {
   const topics = s.topics.filter((t) => t.moduleId === moduleId);
   return generate(
     "COURSE_PLAN",
-    z.strictObject({ issues: z.array(issueSchema).max(12) }),
+    { schema: auditSchema, salvage: salvageAudit() },
     auditPrompt,
     {
-      dimension,
+      checks: auditDimensions,
       brief: s.intent,
       outcomes: s.courseOutcomes,
       assessments: s.assessmentSpecs,
       capabilities: s.capabilities,
       moduleId,
       topics,
-      otherPerformances: s.topics
+      otherTopics: s.topics
         .filter((t) => t.moduleId !== moduleId)
-        .map((t) => [t.key, ...t.objectives]),
+        .map((t) => ({
+          key: t.key,
+          moduleId: t.moduleId,
+          objectives: t.objectives,
+          teachesCapabilityIds: t.teachesCapabilityIds,
+          practicesCapabilityIds: t.practicesCapabilityIds,
+          requiresCapabilityIds: t.requiresCapabilityIds,
+          assessmentIds: t.assessmentIds,
+        })),
       claims: s.prerequisiteClaims.filter((c) =>
         topics.some((t) => t.key === c.to),
       ),
@@ -203,6 +397,6 @@ export function critiqueModule(
     },
     () => ({ issues: [] }),
     ctx,
-    "backward-audit.v1",
+    "backward-audit.v4",
   );
 }

@@ -1,11 +1,17 @@
 import { NoObjectGeneratedError } from "ai";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
+import {
+  clipLine,
+  clipOverlongProse,
+  maxAuditIssues,
+  salvageAudit,
+} from "./curriculum-planner.ts";
 import { jsonFromText, recoveredAnswer } from "./gateway.ts";
 import { issueSchema } from "./syllabus.ts";
 
 const auditSchema = z.strictObject({
-  issues: z.array(issueSchema).max(12),
+  issues: z.array(issueSchema).max(maxAuditIssues),
 });
 const rejected = (text: string) =>
   new NoObjectGeneratedError({
@@ -64,5 +70,100 @@ describe("recovering a rejected structured answer", () => {
   it("rethrows the SDK error when the answer has no JSON at all", () => {
     const answer = rejected("I could not complete the audit.");
     expect(() => recoveredAnswer(answer, auditSchema)).toThrow(answer);
+  });
+});
+
+describe("salvaging a review answer", () => {
+  const salvage = salvageAudit();
+  const recover = (value: unknown) =>
+    recoveredAnswer(rejected(JSON.stringify(value)), auditSchema, salvage);
+
+  it("clips an over-long detail at a word boundary instead of failing the build", () => {
+    const detail = "Topic load is high for a beginner crash course. ".repeat(8);
+    const [kept] = recover({ issues: [{ ...issue, detail }] }).issues;
+    expect(detail.length).toBeGreaterThan(300);
+    expect(kept?.detail.length).toBeLessThanOrEqual(300);
+    expect(kept?.detail.endsWith("…")).toBe(true);
+    expect(detail.startsWith(kept?.detail.slice(0, -1) ?? "")).toBe(true);
+  });
+
+  it("matches codes in any style, drops unknown codes, extra fields and repeated findings", () => {
+    expect(
+      recover({
+        issues: [
+          { ...issue, code: "BLOOM_PROGRESSION", severity: "high" },
+          { ...issue, code: "duplicate performance", severity: "low" },
+          { ...issue, code: "cognitive-load" },
+          // The same defect again, as five per-dimension critics used to report it.
+          { ...issue, detail: "Same load problem, worded differently." },
+        ],
+      }).issues,
+    ).toEqual([
+      { ...issue, code: "DUPLICATE_PERFORMANCE" },
+      { ...issue, code: "COGNITIVE_LOAD" },
+    ]);
+  });
+
+  it("keeps the first issues up to the cap, wraps a bare array and drops unusable items", () => {
+    const many = Array.from({ length: 20 }, (_, n) => ({
+      ...issue,
+      target: "topic-" + String(n),
+    }));
+    const kept = recover([
+      ...many.slice(0, 2),
+      { code: "COGNITIVE_LOAD" },
+      7,
+      ...many.slice(2),
+    ]);
+    expect(kept.issues).toHaveLength(maxAuditIssues);
+    expect(kept.issues.map((i) => i.target)).toEqual(
+      many.slice(0, maxAuditIssues).map((i) => i.target),
+    );
+  });
+
+  it("leaves an answer without an issue list for the strict schema to reject", () => {
+    expect(salvage({ result: "pass" })).toEqual({ result: "pass" });
+    expect(() => recover({ result: "pass" })).toThrow(z.ZodError);
+  });
+});
+
+describe("clipping a line", () => {
+  it("keeps short text and collapses whitespace", () => {
+    expect(clipLine("  a \n b  ")).toBe("a b");
+    expect(clipLine("x".repeat(400))).toHaveLength(300);
+  });
+});
+
+describe("over-long planner prose", () => {
+  const schema = z.strictObject({
+    id: z.string().regex(/^[a-z0-9-]{1,50}$/),
+    summary: z.string().min(1).max(800),
+    objectives: z.array(z.string().trim().min(1).max(200)),
+  });
+  const salvage = clipOverlongProse(schema);
+
+  it("cuts a design summary over its limit instead of failing the pass", () => {
+    // Request 01a24d1e lost a job attempt to a summary over 800 characters.
+    const summary = "Cache-aside reads populate Redis on a miss. ".repeat(25);
+    const fixed = schema.parse(
+      salvage({
+        id: "design",
+        summary,
+        objectives: ["Read a plan " + "x ".repeat(120)],
+      }),
+    );
+    expect(summary.length).toBeGreaterThan(800);
+    expect(fixed.summary.length).toBeLessThanOrEqual(800);
+    expect(fixed.objectives[0]?.length).toBeLessThanOrEqual(200);
+  });
+
+  it("leaves an over-long identifier for the schema to reject", () => {
+    const value = { id: "x".repeat(60), summary: "ok", objectives: [] };
+    expect(schema.safeParse(salvage(value)).success).toBe(false);
+    expect(salvage({ id: "ok", summary: "ok", objectives: [] })).toEqual({
+      id: "ok",
+      summary: "ok",
+      objectives: [],
+    });
   });
 });

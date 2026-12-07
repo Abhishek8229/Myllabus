@@ -1,7 +1,6 @@
 import { z } from "zod";
 import { UnrecoverableError } from "bullmq";
 import {
-  auditDimensions,
   blueprintSchema,
   moduleDraftSchema,
   issueSchema,
@@ -21,6 +20,8 @@ import {
   approveCurriculum,
   cachedEmbedding,
   CurriculumRejected,
+  modulesToRedraft,
+  repairScope,
   routeSources,
 } from "@myllabus/core";
 import { getDatabase, rankEvidence } from "@myllabus/db";
@@ -247,7 +248,20 @@ async function grounding(id: string, brief: Brief, transport?: Transport) {
   return { evidence, days };
 }
 
-export async function approvedSnapshot(id: string, transport?: Transport) {
+/** One planning milestone, reported for logs and progress. `pct` stays inside PLANNING (4 to 11). */
+export interface PlanningStep {
+  step: "evidence" | "design" | "module" | "audit" | "repair";
+  pct: number;
+  module?: number;
+  modules?: number;
+  round?: number;
+  issues?: number;
+}
+export async function approvedSnapshot(
+  id: string,
+  transport?: Transport,
+  report: (step: PlanningStep) => Promise<void> = () => Promise.resolve(),
+) {
   return cachedValue(
     "generation:" + id + ":curriculum-v2",
     syllabusSchema,
@@ -271,6 +285,7 @@ export async function approvedSnapshot(id: string, transport?: Transport) {
         },
       );
       const { evidence, days } = await grounding(id, brief, transport);
+      await report({ step: "evidence", pct: 5 });
       const ctx = { generationJobId: id };
       const stageKey =
         "generation:" +
@@ -280,6 +295,11 @@ export async function approvedSnapshot(id: string, transport?: Transport) {
       const design = await cachedValue(stageKey, blueprintSchema, 86400, () =>
         designCurriculum(brief, evidence, ctx),
       );
+      await report({
+        step: "design",
+        pct: 6,
+        modules: design.modules.length,
+      });
       const drafts: z.infer<typeof moduleDraftSchema>[] = [];
       const inventory = (topics: Syllabus["topics"]) =>
         topics.map(({ key, moduleId, teachesCapabilityIds }) => ({
@@ -287,7 +307,7 @@ export async function approvedSnapshot(id: string, transport?: Transport) {
           moduleId,
           teachesCapabilityIds,
         }));
-      for (const m of design.modules)
+      for (const m of design.modules) {
         drafts.push(
           await cachedValue(
             stageKey + ":module:" + m.id,
@@ -304,6 +324,15 @@ export async function approvedSnapshot(id: string, transport?: Transport) {
               ),
           ),
         );
+        await report({
+          step: "module",
+          pct: 6 + Math.floor((3 * drafts.length) / design.modules.length),
+          module: drafts.length,
+          modules: design.modules.length,
+        });
+      }
+      let auditRound = 0,
+        repairRound = 0;
       const initial: Syllabus = {
         ...design,
         schemaVersion: 2,
@@ -314,6 +343,7 @@ export async function approvedSnapshot(id: string, transport?: Transport) {
         entryCapabilityIds: brief.entryCapabilityIds,
         validUntil: new Date(
           Math.min(
+            Date.now() + days * 86400000,
             ...evidence.map((e) =>
               Math.min(
                 Date.parse(e.retrievedAt) + days * 86400000,
@@ -335,49 +365,45 @@ export async function approvedSnapshot(id: string, transport?: Transport) {
         return await approveCurriculum(
           initial,
           async (s) => {
-            const checks = s.modules.flatMap((m) =>
-              auditDimensions.map((dimension) => ({
-                moduleId: m.id,
-                dimension,
-              })),
-            );
+            // One lenient review per module, covering every check in a single call.
             const issues = [];
             const fingerprint = digest(JSON.stringify(s));
-            const width = Math.min(5, generationConfig().LLM_CONCURRENCY);
-            for (let i = 0; i < checks.length; i += width) {
+            const width = Math.max(1, generationConfig().LLM_CONCURRENCY);
+            for (let i = 0; i < s.modules.length; i += width) {
               const results = await Promise.all(
-                checks
+                s.modules
                   .slice(i, i + width)
-                  .map(({ moduleId, dimension }) =>
+                  .map((m) =>
                     cachedValue(
-                      stageKey +
-                        ":audit:" +
-                        fingerprint +
-                        ":" +
-                        moduleId +
-                        ":" +
-                        dimension,
+                      stageKey + ":review:" + fingerprint + ":" + m.id,
                       z.object({ issues: z.array(issueSchema) }),
                       86400,
-                      () => critiqueModule(s, moduleId, dimension, ctx),
+                      () => critiqueModule(s, m.id, ctx),
                     ),
                   ),
               );
               issues.push(...results.flatMap((r) => r.issues));
             }
+            auditRound += 1;
+            await report({
+              step: "audit",
+              pct: 9 + Math.min(auditRound, 2),
+              round: auditRound,
+              issues: issues.length,
+            });
             return issues;
           },
-          async (s, issues) => {
-            const targets = new Set(
-              issues.map(
-                (i) =>
-                  s.topics.find((t) => t.key === i.target)?.moduleId ??
-                  i.target,
-              ),
-            );
-            const global = [...targets].some(
-              (k) => !s.modules.some((m) => m.id === k),
-            );
+          async (s, issues, { structural, findings }) => {
+            repairRound += 1;
+            await report({
+              step: "repair",
+              pct: 9 + Math.min(auditRound, 2),
+              round: repairRound,
+              issues: issues.length,
+            });
+            // Repairs stay on the modules the issues point at. The design is revised only for
+            // a structural issue on an outcome, an assessment or the whole course.
+            const scope = repairScope(s, structural, findings);
             const previous = {
               title: s.title,
               summary: s.summary,
@@ -388,17 +414,26 @@ export async function approvedSnapshot(id: string, transport?: Transport) {
             };
             const revisionKey =
               stageKey + ":repair:" + digest(JSON.stringify([s, issues]));
-            const revised = global
+            const revised = scope.redesign
               ? await cachedValue(revisionKey, blueprintSchema, 86400, () =>
-                  designCurriculum(brief, evidence, ctx, { previous, issues }),
+                  designCurriculum(brief, evidence, ctx, {
+                    previous,
+                    issues: scope.designIssues,
+                  }),
                 )
               : previous;
+            const targeted = new Set(scope.modules.keys());
+            const redraft = new Set(
+              scope.redesign
+                ? modulesToRedraft(s, revised, targeted)
+                : [...targeted],
+            );
             const replacements = new Map<
               string,
               Awaited<ReturnType<typeof draftModule>>
             >();
             for (const m of revised.modules)
-              if (global || targets.has(m.id))
+              if (redraft.has(m.id))
                 replacements.set(
                   m.id,
                   await cachedValue(
@@ -423,7 +458,7 @@ export async function approvedSnapshot(id: string, transport?: Transport) {
                           ),
                         ]),
                         {
-                          issues,
+                          issues: scope.modules.get(m.id) ?? scope.designIssues,
                           topics: s.topics.filter((t) => t.moduleId === m.id),
                         },
                       ),
@@ -434,23 +469,40 @@ export async function approvedSnapshot(id: string, transport?: Transport) {
                 .filter((t) => replacements.has(t.moduleId))
                 .map((t) => t.key),
             );
+            const topics = revised.modules.flatMap(
+              (m) =>
+                replacements.get(m.id)?.topics ??
+                s.topics.filter((t) => t.moduleId === m.id),
+            );
+            const keys = new Set(topics.map((t) => t.key));
             return {
               ...s,
               ...revised,
-              topics: revised.modules.flatMap(
-                (m) =>
-                  replacements.get(m.id)?.topics ??
-                  s.topics.filter((t) => t.moduleId === m.id),
-              ),
+              topics,
               prerequisiteClaims: [
+                // Redrafted modules bring their own claims; claims into or out of a dropped
+                // topic go with it.
                 ...s.prerequisiteClaims.filter(
-                  (e) => !global && !replaced.has(e.to),
+                  (e) =>
+                    !replaced.has(e.to) && keys.has(e.from) && keys.has(e.to),
                 ),
                 ...[...replacements.values()].flatMap(
                   (d) => d.prerequisiteClaims,
                 ),
               ],
             };
+          },
+          (findings) => {
+            // No blocking issue is left: open quality issues and review findings are advisory
+            // and are logged with the approved syllabus.
+            logger.warn(
+              {
+                generationId: id,
+                findings: findings.length,
+                codes: [...new Set(findings.map((f) => f.code))],
+              },
+              "Curriculum approved with open findings",
+            );
           },
         );
       } catch (e) {

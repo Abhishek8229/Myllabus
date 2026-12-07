@@ -148,4 +148,5 @@ export {
   learnerLimits,
 } from "./progress/dashboard.ts";
 export * from "./build/curriculum.ts";
+export * from "./build/repair-scope.ts";
 export { compileGraph } from "./skill-tree/plan.ts";

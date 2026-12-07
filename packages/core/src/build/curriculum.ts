@@ -2,7 +2,11 @@ import type { Syllabus, Topic, CurriculumIssue } from "@myllabus/ai";
 import { syllabusSchema } from "@myllabus/ai";
 import { compileGraph } from "../skill-tree/plan.ts";
 import { fitStudyTime } from "./session.ts";
+import { dedupeIssues } from "./repair-scope.ts";
 const unique = <T>(items: T[]) => [...new Set(items)];
+/** Issue details travel in repair input and job records, both bounded to 300 characters. */
+const clipDetail = (text: string) =>
+  text.length <= 300 ? text : text.slice(0, 299) + "…";
 const ranks = { foundation: 0, practice: 1, integration: 2, transfer: 3 };
 const union = (a: string[], b: string[]) => unique([...a, ...b]);
 
@@ -173,14 +177,65 @@ export function classifyPrerequisite(
   return "independent";
 }
 
+/**
+ * Per topic, in course order, the capabilities a task placed there can assess: everything taught
+ * by this topic or an earlier one (or brought in as an entry capability), plus what this topic
+ * practices or requires.
+ */
+function assessable(s: Syllabus) {
+  const taught = new Set(s.entryCapabilityIds);
+  return s.topics.map((t) => {
+    for (const c of t.teachesCapabilityIds) taught.add(c);
+    return new Set([
+      ...taught,
+      ...t.practicesCapabilityIds,
+      ...t.requiresCapabilityIds,
+    ]);
+  });
+}
+/**
+ * Runs each assessment where the learner can take it. The planner tags topics with assessment
+ * IDs, but a task often names capabilities that are taught after the topics it was tagged on
+ * (request 01a24cf9: the index assessment was tagged on the selection topic, one topic before
+ * the cost topic it also assesses), and a design repair can add a capability to a task without
+ * redrafting its module. A task with no tagged topic that can assess all its capabilities is
+ * added to the first topic that can, and tags for tasks the design no longer has are removed.
+ * A capability no topic teaches still fails the audit.
+ */
+export function placeAssessments(input: Syllabus): Syllabus {
+  const s = structuredClone(input);
+  // A tag for a task the design no longer has points at nothing; a repaired design can drop a
+  // task while a module draft that was not redrafted still names it.
+  const tasks = new Set(s.assessmentSpecs.map((a) => a.id));
+  for (const t of s.topics)
+    t.assessmentIds = t.assessmentIds.filter((id) => tasks.has(id));
+  const covered = assessable(s);
+  for (const a of s.assessmentSpecs) {
+    const can = (i: number) =>
+      a.capabilityIds.every((c) => covered[i]?.has(c) ?? false);
+    if (s.topics.some((t, i) => t.assessmentIds.includes(a.id) && can(i)))
+      continue;
+    const first = s.topics.find((_, i) => can(i));
+    if (first && first.assessmentIds.length < 80)
+      first.assessmentIds.push(a.id);
+  }
+  return s;
+}
 export function auditCurriculum(s: Syllabus) {
   const issues: CurriculumIssue[] = [];
+  // Learning-path quality issues drive repairs but never reject a syllabus on their own: a
+  // missing activity label, a heavy topic or two topics with the same objectives still make a
+  // buildable course. Everything else is blocking.
+  const quality = new Set<CurriculumIssue>();
   const issue = (
     code: CurriculumIssue["code"],
     target: string,
     detail: string,
+    severity: "blocking" | "quality" = "blocking",
   ) => {
-    issues.push({ code, target, detail });
+    const found = { code, target, detail };
+    issues.push(found);
+    if (severity === "quality") quality.add(found);
   };
   const claims = [...s.prerequisiteClaims];
   const keys = s.topics.map((t) => t.key);
@@ -210,26 +265,21 @@ export function auditCurriculum(s: Syllabus) {
   for (const m of s.modules)
     if (m.outcomeIds.some((id) => !outcomes.has(id)))
       issue("ASSESSMENT_ALIGNMENT", m.id, "Unknown module outcome");
+  const covered = assessable(s);
   for (const a of s.assessmentSpecs) {
     if (
       !a.capabilityIds.every(known) ||
       !a.outcomeIds.every((o) => outcomes.has(o)) ||
       !s.topics.some(
-        (t) =>
+        (t, i) =>
           t.assessmentIds.includes(a.id) &&
-          a.capabilityIds.every((c) =>
-            [
-              ...t.practicesCapabilityIds,
-              ...t.requiresCapabilityIds,
-              ...t.teachesCapabilityIds,
-            ].includes(c),
-          ),
+          a.capabilityIds.every((c) => covered[i]?.has(c)),
       )
     )
       issue(
         "ASSESSMENT_ALIGNMENT",
         a.id,
-        "Task must assess its named capabilities in a topic",
+        "Task must run in a topic after every capability it names is taught",
       );
   }
   for (const o of s.courseOutcomes)
@@ -259,17 +309,56 @@ export function auditCurriculum(s: Syllabus) {
   const activities = new Set(
     s.topics.flatMap((t) => t.activities.map((a) => a.role)),
   );
-  if (
-    !activities.has("transfer") ||
-    !activities.has("practice") ||
-    (!activities.has("foundation") && !s.entryCapabilityIds.length) ||
-    (!activities.has("integration") && s.capabilities.length > 2)
-  )
+  const missing = [
+    !activities.has("foundation") && !s.entryCapabilityIds.length
+      ? "foundation"
+      : undefined,
+    !activities.has("practice") ? "practice" : undefined,
+    !activities.has("integration") && s.capabilities.length > 2
+      ? "integration"
+      : undefined,
+    !activities.has("transfer") ? "transfer" : undefined,
+  ].filter((role) => role !== undefined);
+  if (missing.length) {
+    // Name the stage and the module to fix. Request 01a24d1e reported only "preserve the path"
+    // against "course": no repair knew which stage was missing (integration), each one
+    // redesigned the whole course, and the build was rejected after three rounds.
+    const integrator =
+      s.topics.find(
+        (t) =>
+          unique([
+            ...t.requiresCapabilityIds,
+            ...t.practicesCapabilityIds,
+          ]).filter((c) => !t.teachesCapabilityIds.includes(c)).length >= 2,
+      ) ??
+      s.topics.find((t) => t.activities.some((a) => a.role === "transfer")) ??
+      s.topics.at(-1);
+    const combined = integrator
+      ? unique([
+          ...integrator.requiresCapabilityIds,
+          ...integrator.practicesCapabilityIds.filter(
+            (c) => !integrator.teachesCapabilityIds.includes(c),
+          ),
+          ...integrator.teachesCapabilityIds,
+        ]).slice(0, 4)
+      : [];
     issue(
       "ASSESSMENT_ALIGNMENT",
-      "course",
-      "Preserve the worked foundation, guided practice, integration and assessed transfer path within the available topics",
+      integrator?.moduleId ?? "course",
+      clipDetail(
+        "The course has no activity with role " +
+          missing.join(", ") +
+          ". Add one in topic " +
+          (integrator?.key ?? "the final topic") +
+          (missing.includes("integration") && combined.length
+            ? ": an integration activity that combines " +
+              combined.join(", ") +
+              " before its transfer task"
+            : ""),
+      ),
+      "quality",
     );
+  }
   const names = new Map<string, Topic>();
   for (const [index, t] of s.topics.entries()) {
     if (
@@ -328,6 +417,7 @@ export function auditCurriculum(s: Syllabus) {
         "COGNITIVE_LOAD",
         t.key,
         "Scaffold interacting ideas before independent performance",
+        "quality",
       );
     for (const k of t.revisits)
       if (!s.topics.slice(0, index).some((u) => u.key === k))
@@ -346,7 +436,12 @@ export function auditCurriculum(s: Syllabus) {
       other &&
       !(t.revisits.includes(other.key) && ranks[t.role] > ranks[other.role])
     )
-      issue("DUPLICATE_PERFORMANCE", t.key, "Duplicates " + other.key);
+      issue(
+        "DUPLICATE_PERFORMANCE",
+        t.key,
+        "Duplicates " + other.key,
+        "quality",
+      );
     names.set(name, t);
     const refs = s.evidenceRefs.filter((e) =>
       t.evidenceRefs.includes(e.evidenceId),
@@ -411,6 +506,8 @@ export function auditCurriculum(s: Syllabus) {
       );
   return {
     issues,
+    /** Issues that reject the syllabus once its repairs are spent. */
+    blocking: issues.filter((i) => !quality.has(i)),
     syllabus: {
       ...s,
       prerequisiteClaims: claims,
@@ -425,25 +522,59 @@ export class CurriculumRejected extends Error {
     this.issues = issues;
   }
 }
+/** What a repair round acts on: the deterministic audit's issues and the reviewer's findings. */
+export interface RepairInput {
+  structural: CurriculumIssue[];
+  findings: CurriculumIssue[];
+}
+/**
+ * Approves a syllabus. Blocking structural issues (broken references, cycles, unassessed
+ * outcomes, missing search intents, unsupported editions) get up to two targeted repairs and
+ * then reject the syllabus. Everything else is advisory: learning-path quality issues and the
+ * module reviewer's findings get at most one repair, and whatever is left is logged through
+ * `onFindings` and the syllabus is approved. Review findings that repeat a structural issue or
+ * each other (same code and target) are dropped before anything acts on them.
+ */
 export async function approveCurriculum(
   initial: Syllabus,
   audit: (s: Syllabus) => Promise<CurriculumIssue[]>,
-  repair: (s: Syllabus, issues: CurriculumIssue[]) => Promise<Syllabus>,
+  repair: (
+    s: Syllabus,
+    issues: CurriculumIssue[],
+    input: RepairInput,
+  ) => Promise<Syllabus>,
+  onFindings: (findings: CurriculumIssue[]) => Promise<void> | void = () =>
+    undefined,
 ) {
   let draft = initial;
   for (let round = 0; ; round++) {
-    const parsed = syllabusSchema.parse(draft);
+    const parsed = placeAssessments(syllabusSchema.parse(draft));
     const original = auditCurriculum(parsed);
-    // Merging two nodes of a cycle would erase the conflicting claims before the critic sees them.
+    // Merging two nodes of a cycle would erase the conflicting claims before the review sees them.
     const checked =
       parsed.topics.length <= parsed.maxTopics ||
       original.issues.some((issue) => issue.code === "EDGE_DIRECTION_CONFLICT")
         ? original
         : auditCurriculum(fitScope(parsed));
-    const issues = [...checked.issues, ...(await audit(checked.syllabus))];
-    if (!issues.length)
-      return fitStudyTime(syllabusSchema.parse(checked.syllabus));
-    if (round === 2) throw new CurriculumRejected(issues);
-    draft = await repair(checked.syllabus, issues);
+    const findings = dedupeIssues(
+      await audit(checked.syllabus),
+      checked.issues,
+    );
+    const issues = [...checked.issues, ...findings];
+    const approved = () => fitStudyTime(syllabusSchema.parse(checked.syllabus));
+    if (!issues.length) return approved();
+    const blocking = checked.blocking.length > 0;
+    if (round === 2 || (!blocking && round >= 1)) {
+      const open = issues.filter((i) => !checked.blocking.includes(i));
+      // Blocking issues first, so the rejection code names one of them.
+      if (blocking)
+        throw new CurriculumRejected([...checked.blocking, ...open]);
+      await onFindings(open);
+      return approved();
+    }
+    draft = await repair(checked.syllabus, issues, {
+      structural: checked.issues,
+      findings,
+    });
   }
 }

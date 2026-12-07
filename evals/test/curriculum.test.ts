@@ -36,7 +36,7 @@ it("preserves prerequisites, practice and the assessed transfer task while defer
   expect(s.syllabus.deferredScope).toEqual([broad.elective]);
   expect(s.syllabus.reducedHardEdges).toHaveLength(1);
 });
-it("makes at most two targeted repairs, reaudits after each and rejects an unresolved issue", async () => {
+it("gives an advisory review finding one repair, reaudits and then approves with it logged", async () => {
   const issue: CurriculumIssue = {
     code: "NO_PLAUSIBLE_PRIMARY",
     target: "t0",
@@ -44,13 +44,26 @@ it("makes at most two targeted repairs, reaudits after each and rejects an unres
   };
   const repair = vi.fn((s: typeof draft) => Promise.resolve(s));
   const audit = vi.fn(() => Promise.resolve([issue]));
-  await expect(approveCurriculum(draft, audit, repair)).rejects.toThrow(
-    "SYLLABUS_NO_PLAUSIBLE_PRIMARY",
-  );
-  expect(repair).toHaveBeenCalledTimes(2);
-  expect(audit).toHaveBeenCalledTimes(3);
+  const onFindings = vi.fn();
+  await expect(
+    approveCurriculum(draft, audit, repair, onFindings),
+  ).resolves.toMatchObject({ schemaVersion: 2 });
+  expect(repair).toHaveBeenCalledTimes(1);
+  expect(audit).toHaveBeenCalledTimes(2);
+  expect(onFindings).toHaveBeenCalledWith([issue]);
   audit.mockResolvedValueOnce([issue]).mockResolvedValueOnce([]);
   await expect(approveCurriculum(draft, audit, repair)).resolves.toMatchObject({
     schemaVersion: 2,
   });
+});
+it("rejects an unresolved structural issue after two repairs", async () => {
+  const broken = structuredClone(draft);
+  const first = broken.topics[0];
+  if (!first) throw new Error("Missing foundation");
+  first.requiresCapabilityIds = ["unknown-capability"];
+  const repair = vi.fn((s: typeof draft) => Promise.resolve(s));
+  await expect(
+    approveCurriculum(broken, () => Promise.resolve([]), repair),
+  ).rejects.toThrow("SYLLABUS_MISSING_CAPABILITY");
+  expect(repair).toHaveBeenCalledTimes(2);
 });

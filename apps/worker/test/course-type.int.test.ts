@@ -145,13 +145,13 @@ it("plans Deep Mastery with the unchanged engine and time-boxed types with the b
       })
     )
       .map((u) => u.promptVersion)
-      .filter((v) => v !== "backward-audit.v1");
+      .filter((v) => v !== "backward-audit.v4");
   expect(new Set(await versions(deep))).toEqual(
-    new Set(["backward-design.v1", "backward-module.v1"]),
+    new Set(["backward-design.v4", "backward-module.v8"]),
   );
   for (const id of [crash, essentials])
     expect(new Set(await versions(id))).toEqual(
-      new Set(["backward-design.v2", "backward-module.v2"]),
+      new Set(["backward-design.v3", "backward-module.v7"]),
     );
 
   // Deep Mastery publishes into the same 15-minute long-course session as before.

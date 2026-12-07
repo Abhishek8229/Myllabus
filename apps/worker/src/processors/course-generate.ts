@@ -935,7 +935,10 @@ export async function processCourse(
   let snapshot: Plan | Syllabus;
   if (!build) {
     await progress(job, id, "PLANNING", 4);
-    snapshot = await approvedSnapshot(id, transport);
+    snapshot = await approvedSnapshot(id, transport, async (step) => {
+      logger.info({ generationId: id, ...step }, "Planning step");
+      await progress(job, id, "PLANNING", step.pct);
+    });
     await progress(job, id, "VALIDATING_DAG", 12);
     const vector = await cachedEmbedding(
       topicText(record.topic, record.level, record.steerDirection),

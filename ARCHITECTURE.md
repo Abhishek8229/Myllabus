@@ -183,13 +183,21 @@ enrollment, intake request or fork to `/explore` and everyone else to `/me`.
 Deep Mastery uncapped. No type caps the topic count; `COURSE_MAX_TOPICS` (40) applies to all.
 
 - Crash Course and Essentials put `studyBudget` (type and window) in the planning brief. The
-  planner then uses the `backward-design.v2` and `backward-module.v2` prompts, which ask for
+  planner then uses the `backward-design.v3` and `backward-module.v7` prompts, which ask for
   lighter depth per topic (tighter objectives and activities, concise resources) instead of fewer
   topics. After approval, `fitStudyTime` scales the planned `estimatedMinutes` down to fit
   `maxMinutes` without dropping, merging or reordering topics. Lesson durations shown to learners
   still come from the verified sources' own lengths.
-- A Deep Mastery brief has no `studyBudget`, so it uses the v1 prompts and plans, builds in
+- A Deep Mastery brief has no `studyBudget`, so it uses `backward-design.v4` and `backward-module.v8`, and builds in
   15-minute sessions and resumes after 24 hours exactly as before course types existed.
+- Module drafts are scoped to their module. Every drafting prompt asks for only the named
+  module's topics, never a key from the earlier-topic inventory, and an activity with role
+  `integration` before the transfer task of a topic that builds on earlier capabilities.
+  Over-long prose in a design or draft (a summary, a title) is cut at a word boundary instead
+  of failing the pass. `scopeModuleDraft` enforces the scoping on every answer: it drops topics
+  labelled with another module of the design, keys already in use and citations of evidence the
+  planner was not given, and keeps only claims into a kept topic. A draft with no topic of its
+  own fails and is retried.
 - The type is part of the normalization input and the compatibility key, so a Crash Course, an
   Essentials course and a Deep Mastery course on one subject never share a cache entry, an
   in-flight job or a revision family. Deep Mastery omits the field from both, so it keeps the
@@ -369,14 +377,41 @@ flowchart TD
   search is recorded as a diagnostic and planning continues without it. Lesson sources are
   searched and verified per topic later either way, so no course content depends on it. A
   requested edition still needs a grounding passage (`SYLLABUS_UNSUPPORTED_VERSION`).
-- Structural checks and five bounded model audits examine alignment, cognitive demand, edge
-  direction, evidence and duplicate performances. The worker targets deficient modules for at
-  most two repairs. Persistent issues stay on the private generation job. Every model call uses
-  the budget ledger and Redis caps. Only provider-derived evidence records carry URLs.
-- Structured model calls preserve usage when recovering JSON wrapped in a code fence or
-  prose. Calls have a hard 90-second deadline (`MODEL_TIMEOUT`, retried), or 30 seconds for
-  an embedding batch. Concurrency leases last 30 seconds and renew every 10 seconds while
-  the call runs, so a stopped process frees its slot within 30 seconds.
+- Structural checks and one lenient model review per module (`backward-audit.v4`, which covers
+  alignment, cognitive demand, edge direction, sourcing and duplicate performances in a single
+  call) examine the plan. The reviewer reports only defects that would make the course wrong,
+  impossible to follow or impossible to source, never wording, length, labels or minute
+  estimates. It sees the other modules' topics with their capabilities, so it does not report
+  content taught elsewhere as missing. Findings are deduplicated by code and target, and those
+  repeating a structural issue are dropped. An assessment task passes alignment when it runs in
+  a topic after every capability it names is taught; before each audit, `placeAssessments` adds
+  a task to the first topic that can run it and removes tags for tasks the design dropped.
+- Repairs are targeted (`repairScope` in `packages/core/src/build/repair-scope.ts`). Issues go
+  to the modules they name (a module, a topic, or the topics carrying an assessment or
+  capability), and only those modules are redrafted. The course design is revised only for a
+  structural issue on an outcome, an assessment task or the whole course; then only targeted,
+  changed or invalidated modules are redrafted. A review finding that names nothing in the
+  course is not acted on. Blocking structural issues (broken or duplicate references, cycles and
+  edge direction, unassessed outcomes, missing search intents, unsupported editions) get up to
+  two repairs and then reject the syllabus (`SYLLABUS_<code>`). Advisory issues (a missing
+  activity stage, a heavy topic, duplicate objectives, review findings) get at most one repair;
+  whatever is left is logged and the syllabus is approved. Each repair pass sends at most 60
+  deduplicated issues that keep its whole input inside the 65,000-byte curriculum bound; an
+  input that still cannot fit fails the build at once as `SYLLABUS_CONTEXT_LIMIT`. A review
+  answer that misses the issue schema is reshaped rather than failing the build: codes are
+  matched in any style, unknown codes and repeats are dropped, over-long text is clipped and
+  only the first 12 issues are kept. For every structured call, an answer the AI SDK rejects is
+  still metered with its real token usage, and JSON wrapped in a code fence or prose is
+  unwrapped before the strict schema decides. A remaining violation is logged, and recorded in
+  the job  log, as schema paths only. Persistent issues stay on the
+  private generation job. Every model call uses the budget ledger and Redis caps, and has a hard
+  90-second deadline (`MODEL_TIMEOUT`, retried; 30 seconds for an embedding batch) that releases
+  its slot even if the provider SDK never settles. Concurrency leases (`LLM_CONCURRENCY`) last
+  30 seconds and are renewed every 10 seconds while the call runs, so a crashed or restarted
+  process frees its slot within 30 seconds. Planning
+  reports each step (evidence, design, each module, every audit and repair round) as a
+  structured log and as progress between 4% and 11%. Only provider-derived evidence records
+  carry URLs.
 - **The syllabus is saved first.** One transaction writes the canonical course (`PUBLISHED`,
   holding the cache key), every module and one `course_build_topics` row per planned lesson,
   enrolls the requesters and points their requests at the course. A deferred PostgreSQL insert
@@ -1739,6 +1774,7 @@ provider fixtures, and `providerStub().inject` replaces chosen calls with faults
 | --- | --- |
 | `generation-reveal.int.test.ts` | `min_reveal_at = created_at + THEATER_MIN_MS` set by the server; a ready course stays hidden from its requester's poll, SSE, library and dashboard until then; cache hits keep the floor and skip the quota; a floor under 15 s is refused; the same input regenerates a byte-identical course from empty caches; intake and polling return 400, 401, 403, 404, 415, 422 and 429 |
 | `generation-resilience.int.test.ts` | A 503 and a 10-second scrape timeout retry with backoff; a provider 429 waits without spending an attempt; a permanent 404 drops one source while the course still publishes with a connected graph; no verifiable sources fails openly over SSE and refunds the quota; a lost queue message is redelivered; a worker stopped mid-flow resumes it |
+| `curriculum-repair.int.test.ts` | A Deep Mastery review flooded with repeated findings (more than the 65,000-byte curriculum bound holds) makes one review call per module, never redesigns the course, redrafts each flagged module once with one copy of each defect, approves inside the bound, and reports every planning step with progress that only rises and stays below 12% |
 | `fork-isolation.int.test.ts` | A fork deep-copies the curriculum, edges and vectors with new ids and no learner state; an injected failure in the middle of the copy leaves nothing behind; concurrent forks and forks of forks keep lineage; a private fork returns 404 (401 signed out, 403 for edits) on every course and lesson endpoint; canonical courses are read-only; concurrent edits resolve to one 200 and one 409 |
 | `learning-progress.int.test.ts` | Quizzes are served without keys and graded on the server (60 fails, 80 passes, best score never drops); malformed, unavailable and tampered quizzes are rejected without writes; completion counts once under concurrent writes; skips, course completion and per-learner privacy; streaks advance, hold and reset on the learner's local day |
 | `personalization.int.test.ts` | Prior-knowledge statements skip matching lessons for every requester of a generated course and immediately on a cache hit; unrelated statements, beginners and `PRIOR_KNOWLEDGE_SKIP_MAX_DISTANCE` are respected; an undo or a completion is never overwritten; distinct transcript-less videos with one shared description stay separate, and a legacy merged row is repaired |
