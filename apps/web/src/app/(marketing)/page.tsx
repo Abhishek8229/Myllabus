@@ -1,4 +1,4 @@
-import { accessConfig } from "@myllabus/config";
+import { accessConfig, defaultDailyCourseGenerations } from "@myllabus/config";
 import { ArrowRight, BadgeCheck, ChevronDown, FileText, GitFork, Layers, Link2, ListChecks, Plus, Zap } from "lucide-react";
 import Link from "next/link";
 import { GitHubIcon, YouTubeIcon } from "../../components/icons.tsx";
@@ -28,7 +28,7 @@ function limits(): PlanLimits & { reads: number; edits: number } {
       edits: c.LIMIT_EDITS_PER_DAY,
     };
   } catch {
-    return { generations: 3, tutor: 30, tutorBurst: 5, forks: 20, artifacts: 40, reads: 3000, edits: 300 };
+    return { generations: defaultDailyCourseGenerations, tutor: 30, tutorBurst: 5, forks: 20, artifacts: 40, reads: 3000, edits: 300 };
   }
 }
 

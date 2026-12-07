@@ -17,6 +17,8 @@ import type {
   Topic,
 } from "./syllabus.ts";
 import { auditPrompt } from "./prompts/course-plan.backward-audit.v4.ts";
+import { reconcileDesign } from "./prompts/course-plan.backward-repair.v1.ts";
+import { reinforceEarlierCapabilities } from "./prompts/course-plan.backward-repair.v2.ts";
 import {
   deepDesignPrompt,
   deepDraftPrompt,
@@ -151,13 +153,18 @@ export function designCurriculum(
   brief: Brief,
   evidence: EvidenceRecord[],
   ctx: Context,
-  repair?: { previous: Blueprint; issues: CurriculumIssue[] },
+  repair?: {
+    previous: Blueprint;
+    issues: CurriculumIssue[];
+    taughtByModule: { moduleId: string; capabilityIds: string[] }[];
+  },
 ) {
-  const { system, version } = planningPrompt("design", brief);
+  const prompt = planningPrompt("design", brief);
+  const system = repair ? prompt.system + reconcileDesign : prompt.system;
   const data = (issues: CurriculumIssue[]) => ({
     brief,
     evidence: passages(evidence),
-    repair: repair && { previous: repair.previous, issues },
+    repair: repair && { ...repair, issues },
   });
   return generate(
     "COURSE_PLAN",
@@ -166,7 +173,7 @@ export function designCurriculum(
     data(repair ? fitRepairIssues(system, data, repair.issues) : []),
     () => fixtureDesign(brief.subject),
     ctx,
-    version,
+    repair ? prompt.version + "-repair.v1" : prompt.version,
   );
 }
 export type ModuleDraft = z.infer<typeof moduleDraftSchema>;
@@ -221,7 +228,10 @@ export function draftModule(
   earlierTopics: Pick<Topic, "key" | "moduleId" | "teachesCapabilityIds">[],
   repair?: { issues: CurriculumIssue[]; topics: Topic[] },
 ) {
-  const { system, version } = planningPrompt("module", brief);
+  const prompt = planningPrompt("module", brief);
+  const system = repair
+    ? prompt.system + reinforceEarlierCapabilities
+    : prompt.system;
   const data = (issues: CurriculumIssue[]) => ({
     brief,
     design,
@@ -282,7 +292,7 @@ export function draftModule(
       };
     },
     ctx,
-    version,
+    repair ? prompt.version + "-repair.v2" : prompt.version,
     (draft) =>
       scopeModuleDraft(
         draft,

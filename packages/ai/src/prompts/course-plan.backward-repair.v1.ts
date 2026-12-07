@@ -1,0 +1,5 @@
+export const reconcileDesign =
+  " The repair.taughtByModule inventory shows which capabilities the current topics introduce. Resolve each reported coverage gap. For an essential missing capability, keep the outcome and aligned task and assign the capability to a feasible module at or before its first use. Otherwise, revise or defer the affected outcome and task to match what the modules actually teach. Update performance, task and criteria prose along with capability IDs and module outcome IDs. Keep every retained outcome assessed, every assessment teachable and the unaffected design intact.";
+
+export const reconcileModule =
+  " In a repair, earlierTopics includes the other modules' current drafts, including later modules. Use design.modules for order. Introduce a missing capability only in its designated module if the revised design retains it. Include a concrete objective and activity for the capability and teach it before its first dependent topic. Place assessment tasks only when all their capabilities have been taught. Follow the revised design for dropped or narrowed outcomes and update prerequisites, practice, activities and retrieval together.";

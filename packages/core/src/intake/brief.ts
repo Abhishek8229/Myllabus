@@ -30,7 +30,12 @@ export const intakeSchema = z
     topic: z.string().trim().min(1).max(200),
     startFromBeginner: z.boolean().default(true),
     priorKnowledge: z.string().trim().min(1).max(2000).optional(),
-    steerDirection: z.string().trim().min(1).max(500).optional(),
+    steerDirection: z
+      .string()
+      .trim()
+      .max(500)
+      .transform((steer) => steer || undefined)
+      .optional(),
     courseType: courseTypeSchema.default(defaultCourseType),
   })
   .refine((i) => i.startFromBeginner === !i.priorKnowledge, {

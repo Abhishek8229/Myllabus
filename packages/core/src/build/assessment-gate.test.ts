@@ -133,8 +133,8 @@ describe("assessment alignment", () => {
     expect(alignment(draft).map((i) => i.target)).toEqual(["match"]);
     const placed = placeAssessments(draft);
     expect(placed.topics.map((t) => t.assessmentIds)).toEqual([
-      ["match"],
-      ["match"],
+      [],
+      [],
       ["match"],
       ["exit-task"],
     ]);
@@ -197,9 +197,215 @@ describe("approval after repairs", () => {
       (s) => Promise.resolve(s),
       onFindings,
     );
-    await expect(rejected).rejects.toThrow("SYLLABUS_ASSESSMENT_ALIGNMENT");
+    await expect(rejected).rejects.toThrow("SYLLABUS_MISSING_CAPABILITY");
     await expect(rejected).rejects.toBeInstanceOf(CurriculumRejected);
     expect(onFindings).not.toHaveBeenCalled();
+  });
+
+  it("defers an uncovered Deep Mastery outcome and its task after both repairs", async () => {
+    const draft = course([], ["c0", "c1", "c2", "c3", "c-pool"]);
+    const performance = "Size a connection pool under variable load";
+    draft.courseOutcomes.push({
+      id: "pool",
+      performance,
+      capabilityIds: ["c-pool"],
+    });
+    draft.modules[1]?.outcomeIds.push("pool");
+    draft.assessmentSpecs.push({
+      id: "pool-task",
+      task: performance,
+      criteria: ["Justify the concurrency limit"],
+      outcomeIds: ["pool"],
+      capabilityIds: ["c-pool"],
+    });
+    draft.topics[3]?.assessmentIds.push("pool-task");
+    expect(draft.intent.studyBudget).toBeUndefined();
+    expect(auditCurriculum(draft).blocking).toContainEqual({
+      code: "MISSING_CAPABILITY",
+      target: "c-pool",
+      detail:
+        "No topic introduces c-pool for the promised outcome or assessment",
+    });
+
+    const repair = vi.fn((s: Syllabus) => Promise.resolve(s));
+    const result = await approveCurriculum(
+      draft,
+      () => Promise.resolve([]),
+      repair,
+    );
+    expect(repair).toHaveBeenCalledTimes(2);
+    expect(result.deferredScope).toContain(performance);
+    expect(result.courseOutcomes).toEqual(draft.courseOutcomes.slice(0, 1));
+    expect(result.assessmentSpecs).toEqual(draft.assessmentSpecs.slice(0, 1));
+    expect(result.capabilities.map((c) => c.id)).not.toContain("c-pool");
+    expect(result.modules[1]?.outcomeIds).toEqual(["exit"]);
+    expect(result.topics[3]?.assessmentIds).toEqual(["exit-task"]);
+    expect(auditCurriculum(result).blocking).toEqual([]);
+
+    // Once a lesson depends on it, pruning the promise cannot repair the teaching gap.
+    draft.topics[3]?.requiresCapabilityIds.push("c-pool");
+    await expect(
+      approveCurriculum(draft, () => Promise.resolve([]), repair),
+    ).rejects.toThrow("SYLLABUS_MISSING_CAPABILITY");
+  });
+
+  it("defers an untaught assessment extension while keeping the outcome fully assessed", async () => {
+    const draft = course(
+      [{ id: "extension", capabilityIds: ["c3", "c-pool"], on: [3] }],
+      ["c0", "c1", "c2", "c3", "c-pool"],
+    );
+    // The extension asks for an extra capability beyond the exit performance.
+    const exit = draft.courseOutcomes[0];
+    if (!exit) throw new Error("Expected an exit outcome");
+    exit.capabilityIds = ["c3"];
+    const result = await approveCurriculum(
+      draft,
+      () => Promise.resolve([]),
+      (s) => Promise.resolve(s),
+    );
+    expect(result.courseOutcomes).toEqual([exit]);
+    expect(result.assessmentSpecs.map((a) => a.id)).toEqual(["exit-task"]);
+    expect(result.deferredScope).toEqual(["Task extension"]);
+    expect(auditCurriculum(result).blocking).toEqual([]);
+  });
+});
+
+describe("capability introductions", () => {
+  it("keeps the first introduction across modules and rewires claims to it", async () => {
+    const draft = course();
+    draft.topics[0]?.requiresCapabilityIds.push("c0");
+    draft.topics[2]?.teachesCapabilityIds.push("c0");
+    draft.topics[2]?.requiresCapabilityIds.push("c0");
+    draft.topics[3]?.requiresCapabilityIds.push("c0");
+    draft.prerequisiteClaims = [
+      {
+        from: "t2",
+        to: "t3",
+        kind: "required",
+        capabilityIds: ["c0", "c2"],
+        rationale: "Apply both skills in the final task",
+      },
+      {
+        from: "t2",
+        to: "t0",
+        kind: "required",
+        capabilityIds: ["c0"],
+        rationale: "Review the first skill",
+      },
+    ];
+
+    const repair = vi.fn((s: Syllabus) => Promise.resolve(s));
+    const approved = await approveCurriculum(
+      draft,
+      () => Promise.resolve([]),
+      repair,
+    );
+
+    expect(repair).not.toHaveBeenCalled();
+    expect(approved.topics[0]).toMatchObject({
+      teachesCapabilityIds: ["c0"],
+      requiresCapabilityIds: [],
+    });
+    expect(approved.topics[2]).toMatchObject({
+      teachesCapabilityIds: ["c2"],
+      practicesCapabilityIds: ["c2", "c0"],
+    });
+    expect(approved.prerequisiteClaims).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          from: "t0",
+          to: "t2",
+          capabilityIds: ["c0"],
+        }),
+        expect.objectContaining({
+          from: "t0",
+          to: "t3",
+          capabilityIds: ["c0"],
+        }),
+        expect.objectContaining({
+          from: "t2",
+          to: "t3",
+          capabilityIds: ["c2"],
+        }),
+      ]),
+    );
+    expect(approved.prerequisiteClaims.some((e) => e.to === "t0")).toBe(false);
+    expect(auditCurriculum(draft).issues).toEqual([]);
+    expect(auditCurriculum(approved).syllabus).toEqual(approved);
+    expect(draft.topics[2]?.teachesCapabilityIds).toEqual(["c2", "c0"]);
+  });
+
+  it("still flags a dependency whose first introduction is later in the course", () => {
+    const draft = course();
+    draft.topics[0]?.requiresCapabilityIds.push("c2");
+    draft.topics[1]?.requiresCapabilityIds.splice(0);
+    draft.topics[3]?.teachesCapabilityIds.push("c2");
+
+    expect(auditCurriculum(draft).blocking).toContainEqual({
+      code: "EDGE_DIRECTION_CONFLICT",
+      target: "t0",
+      detail: "Prerequisite must be taught before this topic: t2",
+    });
+  });
+});
+
+describe("prerequisite claims", () => {
+  it("approves a sound learning path after filtering spurious backward and self claims", async () => {
+    const draft = course();
+    draft.topics[3]?.requiresCapabilityIds.push("c0");
+    draft.prerequisiteClaims = [
+      {
+        from: "t0",
+        to: "t3",
+        kind: "required",
+        capabilityIds: ["c0", "c2"],
+        rationale: "Build on the foundation in the exit task",
+      },
+      {
+        from: "t1",
+        to: "t0",
+        kind: "required",
+        capabilityIds: ["c0"],
+        rationale: "Reversed claim from the module draft",
+      },
+      {
+        from: "t2",
+        to: "t2",
+        kind: "required",
+        capabilityIds: ["c1"],
+        rationale: "Self claim from the module draft",
+      },
+      {
+        from: "t1",
+        to: "t3",
+        kind: "recommended",
+        capabilityIds: ["c1"],
+        rationale: "Review this step before the exit task",
+      },
+    ];
+
+    const repair = vi.fn((s: Syllabus) => Promise.resolve(s));
+    const approved = await approveCurriculum(
+      draft,
+      () => Promise.resolve([]),
+      repair,
+    );
+
+    expect(repair).not.toHaveBeenCalled();
+    expect(approved.prerequisiteClaims).toContainEqual({
+      ...draft.prerequisiteClaims[0],
+      capabilityIds: ["c0"],
+    });
+    expect(approved.prerequisiteClaims).toContainEqual(
+      draft.prerequisiteClaims[3],
+    );
+    expect(approved.prerequisiteClaims).toHaveLength(5);
+    expect(approved.reducedHardEdges).toEqual([
+      { from: "t0", to: "t1" },
+      { from: "t1", to: "t2" },
+      { from: "t2", to: "t3" },
+    ]);
+    expect(auditCurriculum(approved).issues).toEqual([]);
   });
 });
 
@@ -282,7 +488,7 @@ describe("review findings", () => {
           return Promise.resolve(s);
         },
       ),
-    ).rejects.toThrow("SYLLABUS_ASSESSMENT_ALIGNMENT");
+    ).rejects.toThrow("SYLLABUS_MISSING_CAPABILITY");
     // A blocking issue keeps both repairs; each sees one copy of each finding.
     expect(inputs).toHaveLength(2);
     expect(inputs[0]?.findings).toEqual([other]);
@@ -317,6 +523,51 @@ describe("repair scope", () => {
     expect(
       [...scope.modules.values()].flat().map((i) => i.target),
     ).not.toContain("course");
+  });
+
+  it("routes a missing prerequisite to the outcome module before the consumer", () => {
+    const draft = course();
+    draft.topics[0]?.teachesCapabilityIds.splice(0);
+    draft.topics[0]?.practicesCapabilityIds.splice(0);
+    draft.topics[1]?.requiresCapabilityIds.splice(0);
+    draft.topics[2]?.requiresCapabilityIds.push("c0");
+    const { issues } = auditCurriculum(draft);
+    expect(issues).toEqual([
+      {
+        code: "MISSING_CAPABILITY",
+        target: "c0",
+        detail: "No topic introduces c0 before it is needed by t2",
+      },
+    ]);
+    expect([...repairScope(draft, issues, []).modules.keys()]).toEqual(["m1"]);
+    draft.courseOutcomes[0]?.capabilityIds.push("c0");
+    const scope = repairScope(draft, issues, []);
+    expect(scope.redesign).toBe(true);
+    expect(scope.modules.get("m0")?.[0]?.detail).toContain(
+      "Introduce it in module m0",
+    );
+    expect(scope.modules.has("m1")).toBe(false);
+  });
+
+  it("routes a cross-module prerequisite conflict to the first introducing module too", () => {
+    const draft = course();
+    draft.topics[2]?.teachesCapabilityIds.push("c0");
+    // The dependency on the transfer topic creates a real cycle. The integration topic also
+    // practices c0, so the repair includes the module where that skill was introduced.
+    draft.topics[2]?.requiresCapabilityIds.push("c3");
+    const { syllabus, blocking } = auditCurriculum(draft);
+    expect(blocking).toEqual([
+      {
+        code: "EDGE_DIRECTION_CONFLICT",
+        target: "t2",
+        detail: "Prerequisite cycle: t2, t3",
+      },
+    ]);
+
+    const scope = repairScope(syllabus, blocking, []);
+    expect(scope.redesign).toBe(false);
+    expect(scope.modules.get("m0")).toEqual(blocking);
+    expect(scope.modules.get("m1")).toEqual(blocking);
   });
 
   it("revises the design only for a structural issue on an outcome, a task or the course", () => {

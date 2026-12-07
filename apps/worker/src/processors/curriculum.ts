@@ -263,7 +263,7 @@ export async function approvedSnapshot(
   report: (step: PlanningStep) => Promise<void> = () => Promise.resolve(),
 ) {
   return cachedValue(
-    "generation:" + id + ":curriculum-v2",
+    "generation:" + id + ":curriculum-v2-introductions",
     syllabusSchema,
     86400,
     async () => {
@@ -402,7 +402,7 @@ export async function approvedSnapshot(
               issues: issues.length,
             });
             // Repairs stay on the modules the issues point at. The design is revised only for
-            // a structural issue on an outcome, an assessment or the whole course.
+            // a structural issue affecting the backward design.
             const scope = repairScope(s, structural, findings);
             const previous = {
               title: s.title,
@@ -413,12 +413,23 @@ export async function approvedSnapshot(
               courseOutcomes: s.courseOutcomes,
             };
             const revisionKey =
-              stageKey + ":repair:" + digest(JSON.stringify([s, issues]));
+              stageKey + ":repair-v2:" + digest(JSON.stringify([s, issues]));
+            const introduction = new Map<string, string>();
+            for (const topic of s.topics)
+              for (const capability of topic.teachesCapabilityIds)
+                if (!introduction.has(capability))
+                  introduction.set(capability, topic.moduleId);
             const revised = scope.redesign
               ? await cachedValue(revisionKey, blueprintSchema, 86400, () =>
                   designCurriculum(brief, evidence, ctx, {
                     previous,
                     issues: scope.designIssues,
+                    taughtByModule: s.modules.map((m) => ({
+                      moduleId: m.id,
+                      capabilityIds: s.capabilities
+                        .filter((c) => introduction.get(c.id) === m.id)
+                        .map((c) => c.id),
+                    })),
                   }),
                 )
               : previous;

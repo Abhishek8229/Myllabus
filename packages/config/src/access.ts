@@ -1,4 +1,7 @@
 import { z } from "zod";
+
+export const defaultDailyCourseGenerations = 2;
+
 const limit = (value: number) =>
   z.coerce.number().int().positive().max(1000000).default(value);
 const schema = z.object({
@@ -9,7 +12,7 @@ const schema = z.object({
     .default("x-forwarded-for"),
   TRUSTED_PROXY_COUNT: limit(1),
   LIMIT_ANON_REQUESTS_PER_MINUTE: limit(60),
-  LIMIT_COURSE_GENERATIONS_PER_DAY: limit(3),
+  LIMIT_COURSE_GENERATIONS_PER_DAY: limit(defaultDailyCourseGenerations),
   LIMIT_GENERATIONS_PER_IP_PER_DAY: limit(30),
   LIMIT_TUTOR_MESSAGES_PER_DAY: limit(30),
   LIMIT_TUTOR_BURST_PER_MINUTE: limit(5),

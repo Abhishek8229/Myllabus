@@ -4,9 +4,10 @@ import { ArrowRight, Check, Compass, Hourglass, Library, Mountain, Sparkles, Tar
 import type { LucideIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useId, useState } from "react";
+import type { SubmitEvent } from "react";
 import { Button, LinkButton } from "../../components/ui/button.tsx";
 import { CharCount, Label, Spinner, Textarea } from "../../components/ui/primitives.tsx";
-import { generateCourse } from "../../lib/api.ts";
+import { generateCourse, intakeInput } from "../../lib/api.ts";
 import type { IntakeInput } from "../../lib/api.ts";
 import { cn } from "../../lib/cn.ts";
 import { courseTypeOptions, defaultCourseType, intakeInputFrom } from "../../lib/course-types.ts";
@@ -25,6 +26,7 @@ import type { MatchedCourse } from "./arrival-popup.client.tsx";
 
 type Failure = { status: number; error: string; retryAfter?: number | undefined } | null;
 
+const courseTypeField = "courseType";
 const courseTypeIcons: Record<CourseTypeId, LucideIcon> = {
   CRASH_COURSE: Zap,
   ESSENTIALS: Target,
@@ -37,14 +39,25 @@ const courseTypeIcons: Record<CourseTypeId, LucideIcon> = {
  * direction is optional in both modes. Submits to POST /api/courses/generate and moves to the
  * progress screen. Eligible arrivals see a matching course or the free-library popup.
  */
-export function IntakeForm({ userId, initialTopic, match, initialGuard = null }: { userId: string; initialTopic: string; match: MatchedCourse | null; initialGuard?: Notice | null }) {
+export function IntakeForm({
+  userId,
+  initialTopic,
+  match,
+  initialGuard = null,
+  dailyGenerations,
+}: {
+  userId: string;
+  initialTopic: string;
+  match: MatchedCourse | null;
+  initialGuard?: Notice | null;
+  dailyGenerations: number;
+}) {
   const router = useRouter();
   const handle = useApiFailure();
   const now = useNow();
   const { refresh } = useDashboard();
-  const [hits, setHits] = useLimitHits();
+  const [hits, setHits] = useLimitHits(dailyGenerations);
   const [topic, setTopic] = useState(initialTopic.slice(0, 200));
-  const [courseType, setCourseType] = useState<CourseTypeId>(defaultCourseType);
   const [beginner, setBeginner] = useState(true);
   const [steer, setSteer] = useState("");
   const [prior, setPrior] = useState("");
@@ -58,7 +71,7 @@ export function IntakeForm({ userId, initialTopic, match, initialGuard = null }:
     setGuard((g) => (g?.field === field ? null : g));
   };
   const typed = useTypedPlaceholder(!focused && topic === "");
-  const ids = { topic: useId(), steer: useId(), prior: useId(), beginner: useId(), courseType: useId() };
+  const ids = { topic: useId(), steer: useId(), prior: useId(), beginner: useId() };
 
   const focusTopic = useCallback(() => {
     document.getElementById(ids.topic)?.focus();
@@ -69,13 +82,19 @@ export function IntakeForm({ userId, initialTopic, match, initialGuard = null }:
   const blockedUntil = hits["gen"] ? Date.parse(hits["gen"]) : 0;
   const blocked = blockedUntil > now;
 
-  async function submit(e: { preventDefault: () => void }) {
+  async function submit(e: SubmitEvent<HTMLFormElement>) {
     e.preventDefault();
     setTouched(true);
     setFailure(null);
     setGuard(null);
     if (!topic.trim() || (!beginner && !prior.trim())) return;
-    const input: IntakeInput = intakeInputFrom({ topic, beginner, prior, steer, courseType });
+    // Use the checked radio even when the browser restores it without a change event.
+    const courseType = intakeInput.shape.courseType.safeParse(new FormData(e.currentTarget).get(courseTypeField));
+    if (!courseType.success) {
+      setFailure({ status: 422, error: "INVALID_INTAKE" });
+      return;
+    }
+    const input: IntakeInput = intakeInputFrom({ topic, beginner, prior, steer, courseType: courseType.data });
     setPending(true);
     const result = await generateCourse(input);
     if (result.ok) {
@@ -110,7 +129,7 @@ export function IntakeForm({ userId, initialTopic, match, initialGuard = null }:
           <Label htmlFor={ids.topic} className="font-display text-lg font-semibold">
             What do you want to learn?
           </Label>
-          <CourseTypePicker name={ids.courseType} value={courseType} onChange={setCourseType} />
+          <CourseTypePicker />
           <div className={cn("relative mt-5 rounded-[18px] bg-stone-50 ring-1 transition-[background-color,box-shadow] duration-150", topicError ? "ring-danger" : "ring-stone-500/80", focused && "bg-white ring-2 ring-ember-700")}>
             {!focused && !topic ? <OrbitFrame radius={18} className="[&_rect:first-child]:stroke-transparent" /> : null}
             <input
@@ -278,45 +297,38 @@ export function IntakeForm({ userId, initialTopic, match, initialGuard = null }:
 }
 
 /** Three course types as a radio group: native inputs for keyboard and screen readers, cards for the eye. */
-function CourseTypePicker({ name, value, onChange }: { name: string; value: CourseTypeId; onChange: (value: CourseTypeId) => void }) {
+function CourseTypePicker() {
   return (
     <fieldset className="mt-4">
       <legend className="sr-only">Course type</legend>
       <div className="grid gap-3 sm:grid-cols-3">
         {courseTypeOptions.map((option) => {
-          const selected = option.id === value;
           const Icon = courseTypeIcons[option.id];
           return (
             <label
               key={option.id}
-              className={cn(
-                "press-spring relative flex cursor-pointer flex-col rounded-2xl p-4 ring-1 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ember-700",
-                selected ? "bg-ember-50 ring-2 ring-ember-500" : "bg-white ring-stone-200 hover:bg-ember-50/40 hover:ring-ember-200",
-              )}
+              className="group/course-type press-spring relative flex cursor-pointer flex-col rounded-2xl bg-white p-4 ring-1 ring-stone-200 not-has-checked:hover:bg-ember-50/40 not-has-checked:hover:ring-ember-200 has-checked:bg-ember-50 has-checked:ring-2 has-checked:ring-ember-500 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ember-700"
             >
               <input
                 type="radio"
-                name={name}
+                name={courseTypeField}
                 value={option.id}
-                checked={selected}
-                onChange={() => {
-                  onChange(option.id);
-                }}
+                defaultChecked={option.id === defaultCourseType}
                 className="sr-only"
               />
               <span className="flex items-center justify-between gap-2">
-                <span className={cn("grid size-9 place-items-center rounded-xl transition-[scale,rotate,background-color,color] duration-500 ease-spring", selected ? "scale-110 -rotate-6 bg-ember-500 text-white" : "bg-stone-100 text-stone-600")}>
+                <span className="grid size-9 place-items-center rounded-xl bg-stone-100 text-stone-600 transition-[scale,rotate,background-color,color] duration-500 ease-spring group-has-checked/course-type:scale-110 group-has-checked/course-type:-rotate-6 group-has-checked/course-type:bg-ember-500 group-has-checked/course-type:text-white">
                   <Icon className="size-[18px]" aria-hidden="true" />
                 </span>
                 <span
                   aria-hidden="true"
-                  className={cn("grid size-5 place-items-center rounded-full ring-1 transition-colors", selected ? "bg-ember-500 text-white ring-ember-600" : "bg-white ring-stone-300")}
+                  className="grid size-5 place-items-center rounded-full bg-white ring-1 ring-stone-300 transition-colors group-has-checked/course-type:bg-ember-500 group-has-checked/course-type:text-white group-has-checked/course-type:ring-ember-600"
                 >
-                  {selected ? <Check className="size-3 animate-pop" /> : null}
+                  <Check className="hidden size-3 animate-pop group-has-checked/course-type:block" />
                 </span>
               </span>
               <span className="mt-3 font-display text-[16px] font-semibold text-stone-900">{option.title}</span>
-              <span className={cn("mt-1.5 inline-flex w-fit rounded-full px-2 py-0.5 text-xs font-medium", selected ? "bg-ember-100 text-ember-800" : "bg-stone-100 text-stone-600")}>
+              <span className="mt-1.5 inline-flex w-fit rounded-full bg-stone-100 px-2 py-0.5 text-xs font-medium text-stone-600 group-has-checked/course-type:bg-ember-100 group-has-checked/course-type:text-ember-800">
                 {option.badge}
               </span>
               <span className="mt-2 text-[13px] leading-5 text-stone-600">{option.description}</span>

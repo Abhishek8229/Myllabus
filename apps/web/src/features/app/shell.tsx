@@ -1,4 +1,4 @@
-import { accessConfig } from "@myllabus/config";
+import { accessConfig, defaultDailyCourseGenerations } from "@myllabus/config";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { GitHubIcon, Wordmark } from "../../components/icons.tsx";
@@ -7,13 +7,15 @@ import { cn } from "../../lib/cn.ts";
 import { site } from "../../lib/site.ts";
 import { HeaderActions, HeaderLogo, HeaderNav } from "./shell.client.tsx";
 
-export function SiteHeader() {
-  let daily = 3;
+export function displayedDailyGenerationLimit() {
   try {
-    daily = accessConfig().LIMIT_COURSE_GENERATIONS_PER_DAY;
+    return accessConfig().LIMIT_COURSE_GENERATIONS_PER_DAY;
   } catch {
-    // Keep the documented default when configuration is invalid.
+    return defaultDailyCourseGenerations;
   }
+}
+
+export function SiteHeader() {
   return (
     <header className="sticky top-0 z-40 border-b border-white/[0.06] bg-ink-950">
       <a href="#main" className="sr-only rounded-md bg-white px-3 py-2 text-sm text-stone-900 focus:not-sr-only focus:absolute focus:top-2 focus:left-2">
@@ -23,7 +25,7 @@ export function SiteHeader() {
         <HeaderLogo />
         <HeaderNav />
         <div className="ml-auto">
-          <HeaderActions dailyGenerations={daily} />
+          <HeaderActions dailyGenerations={displayedDailyGenerationLimit()} />
         </div>
       </div>
     </header>

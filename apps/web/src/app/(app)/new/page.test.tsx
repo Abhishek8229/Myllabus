@@ -85,8 +85,52 @@ afterEach(() => {
   });
   container.remove();
   vi.restoreAllMocks();
+  vi.unstubAllEnvs();
   vi.unstubAllGlobals();
   vi.useRealTimers();
+});
+
+it("re-enables course submission when the daily generation cap changes", async () => {
+  vi.stubEnv("LIMIT_COURSE_GENERATIONS_PER_DAY", "2");
+  window.localStorage.setItem("myllabus:v1:u1:limits:2", JSON.stringify({
+    gen: new Date(hourMs).toISOString(),
+  }));
+  const buildButton = () => container.querySelector<HTMLButtonElement>('form button[type="submit"]');
+
+  await visit({ topic: "SQL joins" });
+  expect(buildButton()?.disabled).toBe(true);
+
+  vi.stubEnv("LIMIT_COURSE_GENERATIONS_PER_DAY", "10");
+  await visit({ topic: "SQL joins" });
+  expect(buildButton()?.disabled).toBe(false);
+});
+
+it.each(["clicked", "restored"] as const)("submits the %s Deep Mastery radio with the beginner and steer defaults", async (selection) => {
+  const topic = "System Design and Distributed Systems";
+  await visit({ topic });
+  const fetch = vi.fn(() => Promise.resolve(Response.json(
+    { ok: true, requestId: "0190a000-0000-7000-8000-000000000001", minRevealAt: "2026-12-07T18:02:00Z" },
+    { status: 202 },
+  )));
+  vi.stubGlobal("fetch", fetch);
+  const form = container.querySelector("form");
+  const deepMastery = form?.querySelector<HTMLInputElement>('input[value="DEEP_MASTERY"]');
+  if (!form || !deepMastery) throw new Error("Missing course form or Deep Mastery radio");
+  expect(form.querySelector<HTMLInputElement>('input[type="checkbox"]')?.checked).toBe(true);
+  expect(form.querySelector<HTMLTextAreaElement>('textarea[placeholder^="A goal or angle"]')?.value).toBe("");
+
+  await act(() => {
+    if (selection === "clicked") deepMastery.click();
+    else deepMastery.checked = true; // The browser can restore a radio without a change event.
+    expect(deepMastery.checked).toBe(true);
+    form.requestSubmit();
+    return Promise.resolve();
+  });
+
+  expect(fetch).toHaveBeenCalledWith("/api/courses/generate", expect.objectContaining({
+    method: "POST",
+    body: JSON.stringify({ topic, startFromBeginner: true, courseType: "DEEP_MASTERY" }),
+  }));
 });
 
 describe("/new arrival", () => {

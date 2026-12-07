@@ -43,13 +43,71 @@ export function modulesOf(s: Syllabus, target: string): string[] {
   return [];
 }
 
+/** Prerequisite conflicts may need a coordinated change in the introducing and dependent modules. */
+function modulesForIssue(s: Syllabus, issue: CurriculumIssue) {
+  const modules = new Set(modulesOf(s, issue.target));
+  if (
+    issue.code === "MISSING_CAPABILITY" ||
+    issue.code === "EDGE_DIRECTION_CONFLICT"
+  ) {
+    const topic = s.topics.find((t) => t.key === issue.target);
+    if (topic) {
+      const capabilities = new Set([
+        ...topic.requiresCapabilityIds,
+        ...topic.practicesCapabilityIds.filter(
+          (id) => !topic.teachesCapabilityIds.includes(id),
+        ),
+        ...s.prerequisiteClaims
+          .filter(
+            (claim) => claim.to === topic.key && claim.kind === "required",
+          )
+          .flatMap((claim) => claim.capabilityIds),
+      ]);
+      for (const introducer of s.topics)
+        for (const id of introducer.teachesCapabilityIds)
+          if (capabilities.delete(id)) modules.add(introducer.moduleId);
+    }
+  }
+  return modules;
+}
+
 /** True when a structural issue concerns the design itself: its outcomes or assessment tasks. */
 function designLevel(s: Syllabus, issue: CurriculumIssue) {
   return (
     s.courseOutcomes.some((o) => o.id === issue.target) ||
     s.assessmentSpecs.some((a) => a.id === issue.target) ||
+    (issue.code === "MISSING_CAPABILITY" &&
+      [...s.courseOutcomes, ...s.assessmentSpecs].some((item) =>
+        item.capabilityIds.includes(issue.target),
+      )) ||
     modulesOf(s, issue.target).length === 0
   );
+}
+
+/** Aim missing introductions at an outcome's module early enough to serve its first consumer. */
+function introductionModule(s: Syllabus, capability: string) {
+  const outcomes = new Set([
+    ...s.courseOutcomes
+      .filter((o) => o.capabilityIds.includes(capability))
+      .map((o) => o.id),
+    ...s.assessmentSpecs
+      .filter((a) => a.capabilityIds.includes(capability))
+      .flatMap((a) => a.outcomeIds),
+  ]);
+  const firstConsumer = s.topics.find(
+    (t) =>
+      t.requiresCapabilityIds.includes(capability) ||
+      t.practicesCapabilityIds.includes(capability),
+  );
+  const consumerIndex = s.modules.findIndex(
+    (m) => m.id === firstConsumer?.moduleId,
+  );
+  const owner = s.modules.find(
+    (m, i) =>
+      (consumerIndex < 0 || i <= consumerIndex) &&
+      m.outcomeIds.some((id) => outcomes.has(id)),
+  );
+  return owner?.id ?? firstConsumer?.moduleId;
 }
 
 export interface RepairScope {
@@ -63,19 +121,41 @@ export interface RepairScope {
 
 /**
  * Plans one repair round. Structural issues and review findings both go to the modules they
- * point at. Only a structural issue on an outcome, an assessment task or the whole course
- * revises the design. A review finding that names no module is advisory and is not acted on.
+ * point at. A structural issue on an outcome, an assessment task, one of their capabilities
+ * or the whole course revises the design. A review finding that names no module is advisory.
  */
 export function repairScope(
   s: Syllabus,
   structural: readonly CurriculumIssue[],
   findings: readonly CurriculumIssue[],
 ): RepairScope {
-  const designIssues = structural.filter((i) => designLevel(s, i));
+  const designIssues: CurriculumIssue[] = [];
   const modules = new Map<string, CurriculumIssue[]>();
-  for (const issue of [...structural, ...findings])
-    for (const id of modulesOf(s, issue.target))
-      modules.set(id, [...(modules.get(id) ?? []), issue]);
+  const add = (id: string, issue: CurriculumIssue) =>
+    modules.set(id, [...(modules.get(id) ?? []), issue]);
+  for (const issue of structural) {
+    const owner =
+      issue.code === "MISSING_CAPABILITY" &&
+      s.capabilities.some((c) => c.id === issue.target) &&
+      !s.topics.some((t) => t.teachesCapabilityIds.includes(issue.target))
+        ? introductionModule(s, issue.target)
+        : undefined;
+    const assigned = owner
+      ? {
+          ...issue,
+          detail:
+            issue.detail +
+            ". Introduce it in module " +
+            owner +
+            " if retained.",
+        }
+      : issue;
+    if (designLevel(s, issue)) designIssues.push(assigned);
+    for (const id of owner ? [owner] : modulesForIssue(s, issue))
+      add(id, assigned);
+  }
+  for (const issue of findings)
+    for (const id of modulesForIssue(s, issue)) add(id, issue);
   // Course-wide structural issues follow each module's own issues, for context.
   for (const [id, issues] of modules)
     modules.set(id, [

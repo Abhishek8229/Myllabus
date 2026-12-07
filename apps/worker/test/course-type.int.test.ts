@@ -3,11 +3,18 @@ import { briefSchema, fixtureEmbedding, fixturePlan } from "@myllabus/ai";
 import { submitCourse } from "@myllabus/core";
 import { getDatabase, closeDatabase } from "@myllabus/db";
 import { closeQueues, closeRedis } from "@myllabus/queue";
+import { intakeInputFrom } from "../../web/src/lib/course-types.ts";
 import { approvedSnapshot } from "../src/processors/curriculum.ts";
 import { persistSyllabus } from "../src/processors/assembly.ts";
-import { configureFixtureGeneration } from "./support/harness.ts";
+import {
+  configureAuth,
+  configureFixtureGeneration,
+  signIn,
+  submitIntake,
+} from "./support/harness.ts";
 
 beforeAll(async () => {
+  configureAuth();
   configureFixtureGeneration();
   vi.stubEnv("LIMIT_COURSE_GENERATIONS_PER_DAY", "20");
   await getDatabase().user.createMany({
@@ -43,6 +50,52 @@ const ids: Record<"crash" | "essentials" | "deep", string | null> = {
 };
 const minutes = (topics: { estimatedMinutes: number }[]) =>
   topics.map((t) => t.estimatedMinutes);
+
+it("persists an uncapped Deep Mastery request from the beginner form with blank steer", async () => {
+  const cookie = await signIn("deep-mastery-beginner");
+  const draft = {
+    topic: "System Design and Distributed Systems",
+    beginner: true,
+    prior: "",
+    steer: "",
+  };
+  const deep = intakeInputFrom({ ...draft, courseType: "DEEP_MASTERY" });
+  const crash = await submitIntake(
+    cookie,
+    intakeInputFrom({ ...draft, courseType: "CRASH_COURSE" }),
+  );
+  const omittedSteer = await submitIntake(cookie, deep);
+  const blankSteer = await submitIntake(cookie, { ...deep, steerDirection: "" });
+  const requests = getDatabase().courseRequest;
+  const readRequest = (id: string) =>
+    requests.findUniqueOrThrow({ where: { id }, include: { generationJob: true } });
+  const [crashRequest, masteryRequest, blankRequest] = await Promise.all([
+    readRequest(crash.requestId),
+    readRequest(omittedSteer.requestId),
+    readRequest(blankSteer.requestId),
+  ]);
+
+  expect(masteryRequest).toMatchObject({
+    startFromBeginner: true,
+    priorKnowledge: null,
+    steerDirection: null,
+  });
+  const job = masteryRequest.generationJob;
+  if (!job) throw new Error("Expected a Deep Mastery generation job");
+  expect(job).toMatchObject({ level: "BEGINNER", steerDirection: null });
+  expect(briefSchema.parse(job.planningBrief).studyBudget).toBeUndefined();
+  expect(briefSchema.parse(crashRequest.generationJob?.planningBrief).studyBudget).toEqual({
+    courseType: "CRASH_COURSE",
+    minMinutes: 60,
+    maxMinutes: 180,
+  });
+  expect(job.id).not.toBe(crashRequest.generationJobId);
+  expect(blankRequest).toMatchObject({
+    generationJobId: job.id,
+    resolution: "JOINED_IN_FLIGHT",
+    steerDirection: null,
+  });
+});
 
 it("keeps each course type in its own cache entry while defaulting to Crash Course", async () => {
   const db = getDatabase();

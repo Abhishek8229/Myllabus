@@ -1,6 +1,6 @@
 import { findCourseMatch, previewTopicNotice } from "@myllabus/core";
 import type { Metadata } from "next";
-import { PageBody, PageHero } from "../../../features/app/shell.tsx";
+import { displayedDailyGenerationLimit, PageBody, PageHero } from "../../../features/app/shell.tsx";
 import { requestIp, requireViewer } from "../../../features/auth/session.ts";
 import type { MatchedCourse } from "../../../features/intake/arrival-popup.client.tsx";
 import { IntakeForm } from "../../../features/intake/intake-form.client.tsx";
@@ -35,7 +35,14 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
         description="Tell us the topic and where you're starting. We'll find real lessons for it and lay them out as a skill tree."
       />
       <PageBody>
-        <IntakeForm key={`${viewer.id}:${topic}`} userId={viewer.id} initialTopic={topic} match={match} initialGuard={guard} />
+        <IntakeForm
+          key={`${viewer.id}:${topic}`}
+          userId={viewer.id}
+          initialTopic={topic}
+          match={match}
+          initialGuard={guard}
+          dailyGenerations={displayedDailyGenerationLimit()}
+        />
       </PageBody>
     </>
   );

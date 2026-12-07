@@ -305,8 +305,10 @@ undo. No chat model is involved.
 `POST /api/courses/generate` with `Content-Type: application/json` and a body such as
 `{"topic":"PostgreSQL","startFromBeginner":true,"courseType":"ESSENTIALS"}`. `courseType` is
 `CRASH_COURSE` (the default), `ESSENTIALS` or `DEEP_MASTERY`. When `startFromBeginner` is false, supply
-`priorKnowledge`. Both forms accept `steerDirection`. A 202 response contains `requestId`
-and `minRevealAt`. The session owner can poll `GET /api/requests/{id}` or subscribe to
+`priorKnowledge`. `/new` submits the checked course type in both cases. A blank `steerDirection`
+is equivalent to omitting it. The worker uses the study budget from the persisted planning brief.
+A 202 response contains `requestId` and `minRevealAt`. The session owner can poll
+`GET /api/requests/{id}` or subscribe to
 `GET /api/requests/{id}/events`. The server withholds the slug until the reveal timestamp.
 
 **Running the slice locally.** Run `pnpm compose:up`, `pnpm db:migrate:deploy`, `pnpm db:seed`, then
@@ -377,8 +379,11 @@ flowchart TD
 - The SMART planner specifies outcomes, assessment criteria and capabilities before drafting each
   module. Dependency-closed scope fitting defers optional leaves and can co-teach adjacent
   prerequisites, retaining the activities and assessed transfer performance. The compiler uses
-  Kahn ordering and identifies cyclic strongly connected components. Only required capability
-  claims enter the transitive reduction. The snapshot retains recommended and redundant claims.
+  Kahn ordering and identifies cyclic strongly connected components. Before fitting scope or
+  compiling the graph, discard claims with missing endpoints or self-links. For a required claim,
+  keep only the capabilities its source teaches and its target needs. The audit also derives
+  dependencies from topic requirements and practice, and flags cycles and backwards dependencies
+  in that graph. The snapshot retains recommendations and supported redundant claims.
 - Planning evidence is optional. The grounding searches (publisher documentation, OpenAlex,
   Wikipedia) supply passages for the planner when they find any; an empty, failing or capped
   search is recorded as a diagnostic and planning continues without it. Lesson sources are
@@ -392,15 +397,29 @@ flowchart TD
   content taught elsewhere as missing. Findings are deduplicated by code and target, and those
   repeating a structural issue are dropped. An assessment task passes alignment when it runs in
   a topic after every capability it names is taught; before each audit, `placeAssessments` adds
-  a task to the first topic that can run it and removes tags for tasks the design dropped.
+  a task to the first topic that can run it and removes stale or premature tags. Entry
+  capabilities count as available from the start. A prerequisite or practice reference
+  does not count as teaching. The audit names each missing capability in a promised exit
+  performance, an assessment or a lesson dependency. When several topics teach a capability,
+  the first topic in course order keeps the introduction and the later topics record practice.
+  Prerequisite claims for that capability follow the introducing topic. Claims that would point
+  from the introducing topic to itself are dropped.
 - Repairs are targeted (`repairScope` in `packages/core/src/build/repair-scope.ts`). Issues go
   to the modules they name (a module, a topic, or the topics carrying an assessment or
   capability), and only those modules are redrafted. The course design is revised only for a
-  structural issue on an outcome, an assessment task or the whole course; then only targeted,
-  changed or invalidated modules are redrafted. A review finding that names nothing in the
+  structural issue on an outcome, an assessment task, one of their capabilities or the whole
+  course. The design repair receives the capabilities each module actually teaches and can
+  revise the affected performances and tasks. A missing introduction goes to an outcome's
+  module at or before its first consumer when possible. A prerequisite conflict involving several
+  modules is routed to the dependent module and the modules that introduce the capabilities it
+  depends on. Only targeted, changed or invalidated
+  modules are redrafted. A review finding that names nothing in the
   course is not acted on. Blocking structural issues (broken or duplicate references, cycles and
   edge direction, unassessed outcomes, missing search intents, unsupported editions) get up to
-  two repairs and then reject the syllabus (`SYLLABUS_<code>`). Advisory issues (a missing
+  two repairs. A final pass can defer a whole unsupported outcome or assessment when the
+  missing capability is unused by lessons, every module retains an outcome and the remaining
+  syllabus passes the structural audit. Remaining blocking issues reject the syllabus
+  (`SYLLABUS_<code>`). Advisory issues (a missing
   activity stage, a heavy topic, duplicate objectives, review findings) get at most one repair;
   whatever is left is logged and the syllabus is approved. Each repair pass sends at most 60
   deduplicated issues that keep its whole input inside the 65,000-byte curriculum bound; an

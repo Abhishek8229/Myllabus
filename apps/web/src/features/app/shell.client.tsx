@@ -244,7 +244,7 @@ export function quotaSummary(limits: Limits | null, dailyGenerations: number, bl
 
 function QuotaChip({ dailyGenerations }: { dailyGenerations: number }) {
   const [limits, setLimits] = useState<Limits | null>(null);
-  const [hits] = useLimitHits();
+  const [hits] = useLimitHits(dailyGenerations);
   const [now, setNow] = useState(() => Date.now());
   const box = useRef<HTMLDivElement>(null);
   const [open, setOpen] = usePopover(box);
