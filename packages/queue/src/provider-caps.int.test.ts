@@ -8,6 +8,7 @@ import { acquireFirecrawl, releaseFirecrawl } from "./limits.ts";
 import {
   acquireProvider,
   backoffProvider,
+  leaseTtlMs,
   ProviderCapExceeded,
   providerRemaining,
   providerStates,
@@ -127,6 +128,30 @@ describe("shared provider caps", () => {
     await acquireProvider("youtube", { units: 1 });
     expect(await providerRemaining("youtube", "units")).toBe(49);
     expect(await providerRemaining("youtube", "searches")).toBe(0);
+  });
+
+  it("holds LLM slots on short leases so a dead process frees its slot within 30 seconds", async () => {
+    env("LLM_CONCURRENCY", "1");
+    env("PROVIDER_WAIT_MS", "0");
+    const release = await acquireProvider("llm");
+    const ttl = await getRedis().pttl("cap:llm:leases");
+    expect(ttl).toBeGreaterThan(0);
+    expect(ttl).toBeLessThanOrEqual(leaseTtlMs + 1000);
+    // The slot is taken while the call runs, and free again once it is released.
+    await expect(acquireProvider("llm")).rejects.toMatchObject({
+      scope: "concurrency",
+    });
+    await release();
+    const again = await acquireProvider("llm");
+    await again();
+    // A lease whose holder stopped renewing it expires on its own.
+    await getRedis().zadd(
+      "cap:llm:leases",
+      Date.now() - leaseTtlMs - 1000,
+      "crashed-process",
+    );
+    const next = await acquireProvider("llm");
+    await next();
   });
 
   it("adds OpenAlex spend reported after the response and stops at the daily budget", async () => {

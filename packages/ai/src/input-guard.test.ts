@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { buildPrompt, dataBlock, escapeLearnerText } from "./gateway.ts";
+import {
+  buildPrompt,
+  dataBlock,
+  escapeLearnerText,
+  inputLimitBytes,
+} from "./gateway.ts";
 import { fixtureOnTopic, tutorReplySchema } from "./index.ts";
 import { inputClassificationSchema } from "./input-guard.ts";
+import { prompt as guardPrompt } from "./prompts/input-guard.v1.ts";
 
 describe("learner text delimiters", () => {
   it("isolates learner text in its own tag and escapes anything that could close it", () => {
@@ -60,6 +66,26 @@ describe("learner text delimiters", () => {
         500,
       ),
     ).toThrow("INVALID_LEARNER_FIELD");
+  });
+
+  it("gives the classifier the whole topic, even at the 200-character limit fully escaped", () => {
+    const budget =
+      inputLimitBytes("INTAKE_NORMALIZE") - Buffer.byteLength(guardPrompt) - 32;
+    for (const topic of [
+      "Advanced Data Structures and Algorithms",
+      "&".repeat(200),
+    ]) {
+      const prompt = buildPrompt(
+        { surface: "course builder" },
+        [{ tag: "learner_message", name: "topic", text: topic }],
+        budget,
+      );
+      expect(prompt).toContain(
+        '<learner_message name="topic">' +
+          escapeLearnerText(topic) +
+          "</learner_message>",
+      );
+    }
   });
 });
 

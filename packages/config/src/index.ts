@@ -70,6 +70,11 @@ export function getGoogleAuthConfig() {
     secret: z.string().min(32).parse(config.secret),
   };
 }
-export { generationConfig, type GenerationConfig } from "./generation.ts";
+export {
+  generationConfig,
+  llmCallTimeoutMs,
+  type GenerationConfig,
+} from "./generation.ts";
 export * from "./provider-caps.ts";
+export * from "./build-failure.ts";
 export { fallbackConfig, type FallbackConfig } from "./fallback.ts";

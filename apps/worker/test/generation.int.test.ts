@@ -297,6 +297,71 @@ it("uses the live OpenAI-compatible adapter with metered structured output and 1
     vi.stubEnv("GENERATION_MODE", "fixture");
   }
 });
+
+it("keeps Wiro's 300 intake output tokens available for the normalized JSON", async () => {
+  const model = "deepseek/v4-1-flash-economy";
+  vi.stubEnv("GENERATION_MODE", "live");
+  vi.stubEnv("LLM_PROVIDER", "openai-compatible");
+  vi.stubEnv("OPENAI_COMPATIBLE_BASE_URL", "https://llm.wiro.ai/v1");
+  vi.stubEnv("OPENAI_COMPATIBLE_API_KEY", "test-key");
+  vi.stubEnv("LLM_MODEL_FAST", model);
+  vi.stubEnv(
+    "MODEL_PRICES_JSON",
+    JSON.stringify({
+      ["openai-compatible/" + model]: { input: 0.24, output: 0.96 },
+    }),
+  );
+  const result = {
+    allowed: true,
+    topic: "PostgreSQL indexing",
+    focus: "",
+    level: "BEGINNER",
+  };
+  const requestSchema = z.object({
+    max_tokens: z.literal(300),
+    reasoning: z.object({ enabled: z.literal(false) }),
+    response_format: z.object({ type: z.literal("json_schema") }),
+  });
+  mock.use(
+    http.post(
+      "https://llm.wiro.ai/v1/chat/completions",
+      async ({ request }) => {
+        const structured = requestSchema.safeParse(
+          await request.json(),
+        ).success;
+        return HttpResponse.json({
+          id: "test",
+          object: "chat.completion",
+          created: 1,
+          model,
+          choices: [
+            {
+              index: 0,
+              message: {
+                role: "assistant",
+                content: structured ? JSON.stringify(result) : null,
+              },
+              finish_reason: structured ? "stop" : "length",
+            },
+          ],
+          usage: {
+            prompt_tokens: 344,
+            completion_tokens: structured ? 40 : 300,
+          },
+        });
+      },
+    ),
+  );
+  try {
+    await expect(
+      normalizeIntake({ topic: result.topic, startFromBeginner: true }, {}),
+    ).resolves.toEqual(result);
+  } finally {
+    mock.resetHandlers();
+    vi.stubEnv("GENERATION_MODE", "fixture");
+  }
+});
+
 it("fails uncovered plans atomically and refunds the generation quota", async () => {
   const db = getDatabase();
   await db.user.create({

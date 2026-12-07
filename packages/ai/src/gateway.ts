@@ -1,7 +1,11 @@
 import { createHash } from "node:crypto";
-import { generateText, Output, embedMany } from "ai";
+import { generateText, NoObjectGeneratedError, Output, embedMany } from "ai";
 import { z } from "zod";
-import { generationConfig } from "@myllabus/config";
+import {
+  generationConfig,
+  llmCallTimeoutMs,
+  withDependency,
+} from "@myllabus/config";
 import type { CapUsage } from "@myllabus/config";
 import { reserveUsage, settleUsage } from "@myllabus/db/ledger";
 import {
@@ -10,9 +14,22 @@ import {
   reportProviderError,
   reportProviderSuccess,
 } from "@myllabus/queue";
-import { languageModel, embeddingModel } from "./providers.ts";
-import { modelError, ModelRequestError } from "./provider-error.ts";
-export { ModelRequestError } from "./provider-error.ts";
+import {
+  languageModel,
+  embeddingModel,
+  structuredOutputProviderOptions,
+} from "./providers.ts";
+import {
+  modelError,
+  ModelOutputTruncated,
+  ModelRequestError,
+  providerNote,
+} from "./provider-error.ts";
+export {
+  ModelOutputTruncated,
+  ModelRequestError,
+  ModelTimeoutError,
+} from "./provider-error.ts";
 import { tokenPrice } from "./pricing.ts";
 export { BudgetExceeded, settleAbandonedUsage } from "@myllabus/db/ledger";
 export { ProviderCapExceeded } from "@myllabus/queue";
@@ -34,38 +51,129 @@ async function capped<T>(
 ) {
   const release = await acquireProvider(provider, usage);
   try {
-    const result = await run();
+    const result = await withDependency(provider, () =>
+      run().catch((error: unknown) => {
+        throw modelError(error);
+      }),
+    );
     await reportProviderSuccess(provider).catch(() => undefined);
     return result;
   } catch (error) {
-    const failure = modelError(error);
-    if (failure instanceof ModelRequestError) {
-      if (failure.status === 429)
-        await backoffProvider(provider, failure.retryMs).catch(() => undefined);
-      else if (failure.status >= 500 || [401, 403].includes(failure.status))
-        await reportProviderError(provider, failure.status).catch(
-          () => undefined,
-        );
-    } else if (error instanceof Error && error.name === "TimeoutError")
-      await reportProviderError(provider, 504).catch(() => undefined);
+    const note = providerNote(modelError(error));
+    if (note?.kind === "backoff")
+      await backoffProvider(provider, note.retryMs).catch(() => undefined);
+    else if (note?.kind === "error")
+      await reportProviderError(provider, note.status).catch(() => undefined);
     throw error;
   } finally {
     await release();
   }
 }
+// Input limits are bytes and include the system prompt. INTAKE_NORMALIZE must fit the
+// input-guard.v1 prompt (1,342 bytes) plus a 200-character topic even when every character is
+// escaped, or the classifier sees an empty topic.
 const limits = {
-  INTAKE_NORMALIZE: [1000, 300, 0.2],
+  INTAKE_NORMALIZE: [2500, 300, 0.2],
   COURSE_PLAN: [4000, 6000, 0.2],
   SOURCE_RANK: [12000, 1500, 0.2],
   LESSON_QUIZ: [12000, 2000, 0.3],
   TUTOR_REPLY: [6000, 600, 0.4],
 } as const;
+/** Whole-input bound for structured curriculum passes (AGENTS.md section 10). */
+export const curriculumInputLimitBytes = 65000;
+/** Per-call bounds: a model call or an embedding batch is aborted after this long. */
+export { llmCallTimeoutMs } from "@myllabus/config";
+export const embeddingCallTimeoutMs = 30000;
+/**
+ * Runs a provider call with a hard deadline. The call gets an abort signal, and the returned
+ * promise rejects with a TimeoutError at the deadline even if the SDK never settles. Two Wiro
+ * calls in request 01a24d1e ignored their abort signal and held their LLM slots until the lease
+ * expired; with this race the gateway releases the slot on time.
+ */
+export function withDeadline<T>(
+  ms: number,
+  run: (signal: AbortSignal) => Promise<T>,
+): Promise<T> {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      const error = Object.assign(new Error("MODEL_TIMEOUT"), {
+        name: "TimeoutError",
+      });
+      controller.abort(error);
+      reject(error);
+    }, ms);
+  });
+  return Promise.race([run(controller.signal), deadline]).finally(() => {
+    clearTimeout(timer);
+  });
+}
+/** A curriculum pass whose input cannot fit the bound. Retrying the same input never helps. */
+export class CurriculumContextLimit extends Error {
+  readonly bytes: number;
+  constructor(bytes: number) {
+    super("CURRICULUM_CONTEXT_LIMIT");
+    this.bytes = bytes;
+  }
+}
+/** Bytes a structured curriculum pass counts against `curriculumInputLimitBytes`. */
+export function curriculumInputBytes(system: string, data: unknown) {
+  return Buffer.byteLength(dataBlock(data)) + Buffer.byteLength(system) + 32;
+}
+/** The whole-prompt byte budget for an operation, system prompt included. */
+export function inputLimitBytes(operation: keyof typeof limits) {
+  return limits[operation][0];
+}
 export function boundedText(text: string, maxBytes: number) {
   const bytes = Buffer.from(text);
   if (bytes.length <= maxBytes) return text;
   let end = maxBytes;
   while (end > 0 && ((bytes[end] ?? 0) & 0xc0) === 0x80) end--;
   return bytes.subarray(0, end).toString("utf8");
+}
+/**
+ * A structured-output schema plus a repair step for near-miss answers. The model is sent the
+ * strict schema unchanged. When its answer is valid JSON that fails the schema, `salvage`
+ * reshapes the parsed value and the strict schema validates the result.
+ */
+export interface LenientSchema<T> {
+  schema: z.ZodType<T>;
+  salvage: (value: unknown) => unknown;
+}
+export type OutputSchema<T> = z.ZodType<T> | LenientSchema<T>;
+/**
+ * The JSON value in a model answer: the whole text, else a fenced code block, else the span
+ * from the first `{` to the last `}`. Undefined when none of them parses.
+ */
+export function jsonFromText(text: string): unknown {
+  const fenced = /```(?:json)?\s*([\s\S]*?)```/i.exec(text)?.[1];
+  const braces = text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1);
+  for (const candidate of [text, fenced, braces]) {
+    if (!candidate?.trim()) continue;
+    try {
+      const value: unknown = JSON.parse(candidate);
+      return value;
+    } catch {
+      // Try the next candidate.
+    }
+  }
+  return undefined;
+}
+/**
+ * The answer of a call the AI SDK rejected as off-schema or unparseable (finish reason other
+ * than "length"; truncations never reach this). Wrapped JSON is unwrapped, `salvage` runs when
+ * given, and the strict schema decides. A remaining violation throws a ZodError, whose issue
+ * paths the worker logs; text with no JSON at all rethrows the SDK error.
+ */
+export function recoveredAnswer<T>(
+  error: NoObjectGeneratedError,
+  schema: z.ZodType<T>,
+  salvage?: (value: unknown) => unknown,
+) {
+  const value = error.text === undefined ? undefined : jsonFromText(error.text);
+  if (value === undefined) throw error;
+  return schema.parse(salvage ? salvage(value) : value);
 }
 export function rejectLinks(value: unknown) {
   if (
@@ -77,7 +185,7 @@ export function rejectLinks(value: unknown) {
 }
 export function generate<T>(
   operation: keyof typeof limits,
-  schema: z.ZodType<T>,
+  schema: OutputSchema<T>,
   system: string,
   data: unknown,
   fixture: () => unknown,
@@ -86,7 +194,7 @@ export function generate<T>(
 ): Promise<T>;
 export function generate<T, R>(
   operation: keyof typeof limits,
-  schema: z.ZodType<T>,
+  schema: OutputSchema<T>,
   system: string,
   data: unknown,
   fixture: () => unknown,
@@ -96,7 +204,7 @@ export function generate<T, R>(
 ): Promise<R>;
 export async function generate<T, R>(
   operation: keyof typeof limits,
-  schema: z.ZodType<T>,
+  schema: OutputSchema<T>,
   system: string,
   data: unknown,
   fixture: () => unknown,
@@ -191,9 +299,27 @@ export function generateWithLearner<T>(
   );
 }
 
+/**
+ * The structured answer of a finished call. The AI SDK throws `NoOutputGeneratedError` from
+ * `output` when the model wrote no answer text. At finish reason "length" that means the output
+ * cap was spent before the answer began (Wiro counts reasoning against it), so it is reported
+ * as a truncation rather than as an unknown failure.
+ */
+export function structuredAnswer(result: {
+  readonly output: unknown;
+  readonly finishReason: string;
+}) {
+  try {
+    return result.output;
+  } catch (error) {
+    if (result.finishReason === "length") throw new ModelOutputTruncated();
+    throw error;
+  }
+}
+
 async function run<T, R>(
   operation: keyof typeof limits,
-  schema: z.ZodType<T>,
+  schema: OutputSchema<T>,
   system: string,
   data: unknown,
   learner: readonly LearnerText[],
@@ -203,12 +329,14 @@ async function run<T, R>(
   finalize?: (output: T) => R,
 ) {
   const c = generationConfig();
+  const { schema: strict, salvage } =
+    schema instanceof z.ZodType ? { schema, salvage: undefined } : schema;
   const [inputLimit, maxOut, temperature] = limits[operation];
   // Curriculum passes carry structured records. Never cut a capability or evidence ID mid-JSON.
-  const input = dataBlock(data);
   const structured = promptVersion.startsWith("backward-");
-  const bytes = Buffer.byteLength(input) + Buffer.byteLength(system) + 32;
-  if (structured && bytes > 65000) throw new Error("CURRICULUM_CONTEXT_LIMIT");
+  const bytes = curriculumInputBytes(system, data);
+  if (structured && bytes > curriculumInputLimitBytes)
+    throw new CurriculumContextLimit(bytes);
   const maxIn = structured ? bytes : inputLimit;
   const model =
     c.GENERATION_MODE === "fixture"
@@ -217,7 +345,9 @@ async function run<T, R>(
         ? c.LLM_MODEL_SMART
         : c.LLM_MODEL_FAST;
   const provider = c.GENERATION_MODE === "fixture" ? "fixture" : c.LLM_PROVIDER;
-  const price = tokenPrice(c, provider, model);
+  const price = await withDependency("llm", () =>
+    tokenPrice(c, provider, model),
+  );
   const prompt = buildPrompt(
     data,
     learner,
@@ -237,27 +367,42 @@ async function run<T, R>(
     let output: unknown;
     if (c.GENERATION_MODE === "fixture") output = fixture();
     else {
-      const result = await capped("llm", {}, () => {
+      const providerOptions = structuredOutputProviderOptions(c, model);
+      // An off-schema or wrapped answer still arrives with its text and usage, so it is
+      // recovered and metered here instead of failing the job attempt.
+      const call = await capped("llm", {}, () => {
         dispatched = true;
-        return generateText({
-          model: languageModel(c, model),
-          instructions: system,
-          prompt,
-          temperature,
-          maxOutputTokens: maxOut,
-          maxRetries: 0,
-          abortSignal: AbortSignal.timeout(60000),
-          output: Output.object({ schema }),
-        });
+        return withDeadline(llmCallTimeoutMs, (abortSignal) =>
+          generateText({
+            model: languageModel(c, model),
+            instructions: system,
+            prompt,
+            temperature,
+            maxOutputTokens: maxOut,
+            ...(providerOptions ? { providerOptions } : {}),
+            maxRetries: 0,
+            abortSignal,
+            output: Output.object({ schema: strict }),
+          }),
+        );
+      }).catch((error: unknown) => {
+        if (NoObjectGeneratedError.isInstance(error)) return error;
+        throw error;
       });
-      inputTokens = result.usage.inputTokens ?? maxIn;
-      outputTokens = result.usage.outputTokens ?? maxOut;
+      inputTokens = call.usage?.inputTokens ?? maxIn;
+      outputTokens = call.usage?.outputTokens ?? maxOut;
       cost = Math.ceil(inputTokens * price.input + outputTokens * price.output);
-      output = result.output;
+      output = await withDependency("llm", () =>
+        NoObjectGeneratedError.isInstance(call)
+          ? recoveredAnswer(call, strict, salvage)
+          : structuredAnswer(call),
+      );
     }
-    const parsed = schema.parse(output);
-    rejectLinks(parsed);
-    const result = finalize ? finalize(parsed) : parsed;
+    const result = await withDependency("llm", () => {
+      const parsed = strict.parse(output);
+      rejectLinks(parsed);
+      return finalize ? finalize(parsed) : parsed;
+    });
     succeeded = true;
     return result;
   } catch (error) {
@@ -302,7 +447,9 @@ export async function embedTexts(texts: string[], ctx: Context) {
   const provider =
     c.GENERATION_MODE === "fixture" ? "fixture" : c.EMBEDDING_PROVIDER;
   const model = vectorModelName();
-  const price = tokenPrice(c, provider, c.EMBEDDING_MODEL);
+  const price = await withDependency("embeddings", () =>
+    tokenPrice(c, provider, c.EMBEDDING_MODEL),
+  );
   const tokenLimit = values.reduce(
     (sum, value) => sum + Buffer.byteLength(value),
     0,
@@ -325,14 +472,16 @@ export async function embedTexts(texts: string[], ctx: Context) {
       const estimate = Math.ceil(tokenLimit / 4);
       const response = await capped("embeddings", { tokens: estimate }, () => {
         dispatched = true;
-        return embedMany({
-          model: embeddingModel(c),
-          values,
-          maxParallelCalls: 1,
-          maxRetries: 0,
-          abortSignal: AbortSignal.timeout(30000),
-          dimensions: 1024,
-        });
+        return withDeadline(embeddingCallTimeoutMs, (abortSignal) =>
+          embedMany({
+            model: embeddingModel(c),
+            values,
+            maxParallelCalls: 1,
+            maxRetries: 0,
+            abortSignal,
+            dimensions: 1024,
+          }),
+        );
       });
       tokens = Number.isFinite(response.usage.tokens)
         ? response.usage.tokens
@@ -340,10 +489,12 @@ export async function embedTexts(texts: string[], ctx: Context) {
       cost = Math.ceil(tokens * price.input);
       vectors = response.embeddings;
     }
-    const parsed = z
-      .array(z.array(z.number()).length(1024))
-      .length(values.length)
-      .parse(vectors);
+    const parsed = await withDependency("embeddings", () =>
+      z
+        .array(z.array(z.number()).length(1024))
+        .length(values.length)
+        .parse(vectors),
+    );
     ok = true;
     return parsed;
   } catch (error) {

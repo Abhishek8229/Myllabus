@@ -348,6 +348,10 @@ flowchart TD
   intended use, contract and budget. An explicit as-of date partitions historical requests.
   Expiry creates a new canonical revision under its own cache key. Existing enrollments retain
   their course IDs. Curated seed courses retain their default English intake path for 90 days.
+  When the gateway calls Wiro's DeepSeek V4.1 Flash models, every request disables reasoning.
+  Wiro counts reasoning against `max_tokens`, and the output caps in section 10 of AGENTS.md
+  are sized for the structured answer alone: with reasoning on, a 6,000-token planning pass
+  could end without an answer. A call that stops at its cap fails as `MODEL_OUTPUT_TRUNCATED`.
 - The worker searches publisher documentation or standards where applicable, followed by scholarly
   reviews and a reference fallback. It verifies up to three candidates per lookup through the
   existing metered adapters and caches. PostgreSQL combines lexical and vector ranks with reciprocal
@@ -364,6 +368,10 @@ flowchart TD
   direction, evidence and duplicate performances. The worker targets deficient modules for at
   most two repairs. Persistent issues stay on the private generation job. Every model call uses
   the budget ledger and Redis caps. Only provider-derived evidence records carry URLs.
+- Structured model calls preserve usage when recovering JSON wrapped in a code fence or
+  prose. Calls have a hard 90-second deadline (`MODEL_TIMEOUT`, retried), or 30 seconds for
+  an embedding batch. Concurrency leases last 30 seconds and renew every 10 seconds while
+  the call runs, so a stopped process frees its slot within 30 seconds.
 - **The syllabus is saved first.** One transaction writes the canonical course (`PUBLISHED`,
   holding the cache key), every module and one `course_build_topics` row per planned lesson,
   enrolls the requesters and points their requests at the course. A deferred PostgreSQL insert

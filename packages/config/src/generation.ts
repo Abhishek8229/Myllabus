@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+export const llmCallTimeoutMs = 90000;
+
 const provider = z.enum([
   "openai",
   "anthropic",

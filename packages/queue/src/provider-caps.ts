@@ -41,7 +41,16 @@ export class ProviderCapExceeded extends Error {
   }
 }
 
-const leaseTtlMs = 120000;
+/**
+ * Concurrency leases (LLM_CONCURRENCY and the like) are short and renewed while their call runs,
+ * so a crashed or restarted process frees its slot within `leaseTtlMs`. A fixed lease as long
+ * as the call timeout held both LLM slots for three minutes after two calls stalled (request
+ * 01a24d1e), and every other build waited behind them.
+ */
+export const leaseTtlMs = 30000;
+const leaseHeartbeatMs = 10000;
+const heartbeatScript =
+  "local t=redis.call('TIME') local now=tonumber(t[1])*1000+math.floor(tonumber(t[2])/1000) if redis.call('ZSCORE',KEYS[1],ARGV[1]) then redis.call('ZADD',KEYS[1],now,ARGV[1]) redis.call('PEXPIRE',KEYS[1],ARGV[2]) end return 0";
 const spans: Record<"minute" | "hour", number> = {
   minute: 60000,
   hour: 3600000,
@@ -176,6 +185,7 @@ export async function acquireProvider(
   options: { waitMs?: number } = {},
 ) {
   const c = generationConfig();
+  const leaseMs = leaseTtlMs;
   const cap = providerCap(provider, c);
   const deadline = Date.now() + (options.waitMs ?? c.PROVIDER_WAIT_MS);
   const member = randomUUID();
@@ -208,9 +218,24 @@ export async function acquireProvider(
     );
     if (ok === 1) {
       let released = false;
+      // Renew the lease while the call runs; a missed beat only shortens the lease.
+      const heartbeat = cap.concurrency
+        ? setInterval(() => {
+            getRedis()
+              .eval(
+                heartbeatScript,
+                1,
+                leaseKey(provider),
+                member,
+                leaseMs + 1000,
+              )
+              .catch(() => undefined);
+          }, leaseHeartbeatMs).unref()
+        : undefined;
       return async () => {
         if (released || !cap.concurrency) return;
         released = true;
+        clearInterval(heartbeat);
         await getRedis().zrem(leaseKey(provider), member);
       };
     }
