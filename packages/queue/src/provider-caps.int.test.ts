@@ -105,6 +105,15 @@ describe("shared provider caps", () => {
     const reset = Date.parse(state?.resetAt ?? "");
     expect(reset - Date.now()).toBeGreaterThan(0);
     expect(reset - Date.now()).toBeLessThanOrEqual(86400000);
+    // The reset is the next UTC midnight, not the daily counter's TTL (an hour later).
+    const midnight = new Date();
+    midnight.setUTCHours(24, 0, 0, 0);
+    expect(Math.abs(reset - midnight.getTime())).toBeLessThan(5000);
+    if (!(error instanceof ProviderCapExceeded))
+      throw new Error("Expected a cap");
+    expect(
+      Math.abs(error.retryMs - (midnight.getTime() - Date.now())),
+    ).toBeLessThan(5000);
     // A success elsewhere never clears an exhausted daily cap.
     await reportProviderSuccess("stackexchange");
     expect((await stateOf("stackexchange"))?.state).toBe("exhausted");

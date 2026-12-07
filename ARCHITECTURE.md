@@ -902,9 +902,12 @@ return {0, math.ceil((cost - tokens) / rate)}  -- retry-after ms
 script that checks and charges every window of a provider together: rolling minute and hour
 windows are sorted sets of weighted entries (tokens for embeddings), daily windows are counters
 keyed by the provider's calendar day, and concurrency is a lease set. Usage known only after a
-response, such as OpenAlex's `X-RateLimit-Credits-Used`, is added with `recordProviderUsage`. A
+response, such as OpenAlex's `X-RateLimit-Credits-Used` (credits of $0.0001, so a 10-credit
+search adds 1,000 micro-USD), is added with `recordProviderUsage`. A
 short window is waited out in-process for up to `PROVIDER_WAIT_MS`; a spent daily cap throws at
-once and writes `cap:<provider>:state` until the reset, which is what the fallback banner reads.
+once and writes `cap:<provider>:state` until the provider's next midnight (UTC or Pacific),
+which is what the fallback banner reads. Daily counters keep an extra hour of TTL for late
+readers, but that hour is never reported as part of the reset.
 Provider 429s set a backoff key that every web and worker process honors. Fixture mode skips the
 model caps so offline evals need no Redis.
 

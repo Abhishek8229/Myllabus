@@ -243,8 +243,11 @@ export async function acquireProvider(
     const scope =
       index === 0 ? "backoff" : window ? window.scope : "concurrency";
     if (scope === "utc-day" || scope === "pacific-day") {
-      await markProviderExhausted(provider, scope, wait, window?.id);
-      throw new ProviderCapExceeded(provider, scope, wait);
+      // The daily counter outlives its day by an hour (see windowArgs), so its TTL is not the
+      // reset. The provider resets at midnight in the window's zone.
+      const resetMs = msUntilMidnight(zoneOf(scope), new Date());
+      await markProviderExhausted(provider, scope, resetMs, window?.id);
+      throw new ProviderCapExceeded(provider, scope, resetMs);
     }
     if (Date.now() + wait > deadline)
       throw new ProviderCapExceeded(provider, scope, wait);

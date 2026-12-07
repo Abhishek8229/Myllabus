@@ -226,22 +226,23 @@ describe("shared provider caps", () => {
     );
   });
 
-  it("records OpenAlex spend from the cost header and marks the budget spent when none is left", async () => {
+  it("records OpenAlex spend from the credit header and marks the budget spent when none is left", async () => {
     const record = vi
       .fn<ProviderGuard["record"]>()
       .mockResolvedValue(undefined);
     const exhaust = vi
       .fn<ProviderGuard["exhaust"]>()
       .mockResolvedValue(undefined);
+    // The headers count credits of $0.0001: a search costs 10, a free key has 10,000 a day.
+    let headers = {
+      "x-ratelimit-credits-used": "10",
+      "x-ratelimit-limit": "10000",
+      "x-ratelimit-remaining": "9990",
+      "x-ratelimit-reset": "120",
+    };
     const transport: typeof request = async (input, options, raw, observe) => {
       if (new URL(input).hostname === "api.openalex.org")
-        observe?.(
-          new Headers({
-            "x-ratelimit-credits-used": "0.001",
-            "x-ratelimit-remaining": "0",
-            "x-ratelimit-reset": "120",
-          }),
-        );
+        observe?.(new Headers(headers));
       return fixtureTransport(input, options, raw);
     };
     const sources = new Sources(
@@ -253,7 +254,14 @@ describe("shared provider caps", () => {
       "OPENALEX_SEARCH",
       "JavaScript source coverage module 2",
     );
+    // 10 credits is $0.001. Request 01a24d0d read them as $10 and exhausted the $0.85 cap.
     expect(record).toHaveBeenCalledWith("openalex", "microUsd", 1000);
+    expect(exhaust).not.toHaveBeenCalled();
+    headers = { ...headers, "x-ratelimit-remaining": "0" };
+    await sources.search(
+      "OPENALEX_SEARCH",
+      "JavaScript source coverage module 3",
+    );
     expect(exhaust).toHaveBeenCalledWith("openalex", 120000);
   });
 });

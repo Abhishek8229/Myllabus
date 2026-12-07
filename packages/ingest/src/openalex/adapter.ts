@@ -33,11 +33,18 @@ function candidateFor(item: z.infer<typeof work>) {
     : [];
 }
 
-/** Search cost when the response carries no cost header ($0.001 per search). */
-const searchCostMicroUsd = 1000;
+/**
+ * OpenAlex bills in credits of $0.0001 (100 micro-USD); a search costs 10 credits ($0.001).
+ * The `X-RateLimit-Credits-Used` header gives this request's cost in credits, and
+ * `X-RateLimit-Limit` and `X-RateLimit-Remaining` count the daily budget in credits too
+ * (10,000 on a free key's $1 a day). https://help.openalex.org/access/example-costs/
+ */
+const openAlexCreditMicroUsd = 100;
+/** Search cost when the response carries no cost header (10 credits, $0.001). */
+const searchCostMicroUsd = 10 * openAlexCreditMicroUsd;
 async function get(ctx: SourceContext, url: URL, search: boolean) {
   const key = ctx.config.OPENALEX_API_KEY;
-  let used: number | undefined,
+  let credits: number | undefined,
     remaining: number | undefined,
     reset: number | undefined;
   const result = await referenceRequest(ctx, "openalex", url, {
@@ -50,20 +57,22 @@ async function get(ctx: SourceContext, url: URL, search: boolean) {
           usage: { searches: 1 },
         }
       : {}),
-    // Every response reports its USD cost and what is left of the daily budget.
+    // Every response reports its cost and what is left of the daily budget, both in credits.
     observe: (headers) => {
       const number = (name: string) => {
         const value = Number(headers.get(name) ?? NaN);
         return Number.isFinite(value) ? value : undefined;
       };
-      used = number("x-ratelimit-credits-used");
+      credits = number("x-ratelimit-credits-used");
       remaining = number("x-ratelimit-remaining");
       reset = number("x-ratelimit-reset");
     },
   });
+  // Reading credits as dollars charged one 10-credit search as $10 against the $0.85 cap, so
+  // the first search of the day marked OpenAlex exhausted (request 01a24d0d).
   const cost =
-    used !== undefined
-      ? Math.round(used * 1e6)
+    credits !== undefined
+      ? Math.round(credits * openAlexCreditMicroUsd)
       : search
         ? searchCostMicroUsd
         : 0;

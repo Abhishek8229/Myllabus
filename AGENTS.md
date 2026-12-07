@@ -504,7 +504,7 @@ require sign-in. Browsing public courses does not.
 | Firecrawl | 16 per minute (8 per key across 2 keys) and 3 concurrent overall; per key `FIRECRAWL_PER_KEY_CONCURRENCY` (2); `FIRECRAWL_DAILY_CREDITS` (2,500) per UTC day | set `FIRECRAWL_PER_KEY_MONTHLY_CREDITS` to the plan allowance (up to 50,000 per key); a 402 exhausts the key until the next UTC month |
 | Jina Reader | `JINA_RPM` (20 without a key) | fallback only; alert when it serves more than 10% of web fetches in an hour |
 | GitHub REST | `GITHUB_RPM` (24), `GITHUB_HOURLY_REQUESTS` (4,000), `GITHUB_DAILY_REQUESTS` (50,000) | honor `x-ratelimit-reset` |
-| OpenAlex | `OPENALEX_RPM` (50), `OPENALEX_DAILY_SEARCHES` (850), `OPENALEX_DAILY_BUDGET_USD` ($0.85) per UTC day | spend is read from the `X-RateLimit-Credits-Used` response header; `X-RateLimit-Remaining` at 0 marks the provider exhausted. Optional `OPENALEX_API_KEY` |
+| OpenAlex | `OPENALEX_RPM` (50), `OPENALEX_DAILY_SEARCHES` (850), `OPENALEX_DAILY_BUDGET_USD` ($0.85) per UTC day | spend is read from the `X-RateLimit-Credits-Used` response header (credits of $0.0001); `X-RateLimit-Remaining` at 0 marks the provider exhausted. Optional `OPENALEX_API_KEY` |
 | Stack Exchange | `STACKEXCHANGE_RPM` (60), `STACKEXCHANGE_DAILY_REQUESTS` (8,500) | honor `backoff`; `quota_remaining = 0` marks it exhausted. Optional `STACKEXCHANGE_KEY` |
 | Wikipedia, DEV, arXiv | `WIKIPEDIA_RPM` (120, 2 concurrent), `DEV_RPM` (30), `ARXIV_RPM` (18, 1 concurrent) | arXiv also keeps 3 seconds between requests across workers |
 
