@@ -364,6 +364,11 @@ flowchart TD
   prerequisites, retaining the activities and assessed transfer performance. The compiler uses
   Kahn ordering and identifies cyclic strongly connected components. Only required capability
   claims enter the transitive reduction. The snapshot retains recommended and redundant claims.
+- Planning evidence is optional. The grounding searches (publisher documentation, OpenAlex,
+  Wikipedia) supply passages for the planner when they find any; an empty, failing or capped
+  search is recorded as a diagnostic and planning continues without it. Lesson sources are
+  searched and verified per topic later either way, so no course content depends on it. A
+  requested edition still needs a grounding passage (`SYLLABUS_UNSUPPORTED_VERSION`).
 - Structural checks and five bounded model audits examine alignment, cognitive demand, edge
   direction, evidence and duplicate performances. The worker targets deficient modules for at
   most two repairs. Persistent issues stay on the private generation job. Every model call uses

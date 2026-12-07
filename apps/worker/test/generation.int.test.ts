@@ -26,6 +26,7 @@ import {
   embedText,
 } from "@myllabus/ai";
 import { startGenerationWorkers } from "../src/processors/workers.ts";
+import { resetProviderWindows } from "./support/harness.ts";
 
 // This harness runs both apps. Only the OAuth session lookup and external HTTP are substituted.
 vi.mock("@myllabus/core/auth", () => ({
@@ -370,6 +371,11 @@ it("fails uncovered plans atomically and refunds the generation quota", async ()
   mock.use(
     http.all(/^https:\/\//, () => new HttpResponse(null, { status: 404 })),
   );
+  // Fixture plans reuse lesson titles, so earlier tests' cached searches would still find
+  // verified sources. Planning evidence is optional, so only the topic build can fail here.
+  await db.searchCache.deleteMany({});
+  // Earlier tests in this file fill the Firecrawl minute window; start with fresh windows.
+  await resetProviderWindows();
   const result = await submitCourse("empty", {
     topic: "unrelated martian pottery",
     startFromBeginner: false,

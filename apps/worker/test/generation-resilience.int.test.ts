@@ -20,6 +20,8 @@ import { closeRedis, getRedis, queueFor, queueNames } from "@myllabus/queue";
 import type { QueueName } from "@myllabus/queue";
 import { GET as poll } from "../../web/src/app/api/requests/[id]/route.ts";
 import { GET as events } from "../../web/src/app/api/requests/[id]/events/route.ts";
+import { GET as fallback } from "../../web/src/app/api/requests/[id]/fallback/route.ts";
+import { fallbackSchema, progressSchema } from "../../web/src/lib/api.ts";
 import { POST as generate } from "../../web/src/app/api/courses/generate/route.ts";
 import { startGenerationWorkers } from "../src/processors/workers.ts";
 import {
@@ -333,6 +335,9 @@ describe("worker retry, timeout and failure paths", () => {
   it("fails a course with no verifiable sources openly, streams the failure and refunds the quota", async () => {
     vi.stubEnv("LIMIT_COURSE_GENERATIONS_PER_DAY", "1");
     const db = getDatabase();
+    // Fixture courses share topic titles, so earlier tests' cached searches would still find
+    // verified sources. Planning evidence is optional, so only the topic build can fail here.
+    await db.searchCache.deleteMany({});
     const courses = await db.course.count();
     stub.inject(
       "all providers 404",
@@ -348,7 +353,7 @@ describe("worker retry, timeout and failure paths", () => {
       const job = await settledJob(requestId);
       expect(job).toMatchObject({
         status: "FAILED",
-        errorCode: "SYLLABUS_NO_EVIDENCE",
+        errorCode: "NO_VERIFIED_SOURCES",
       });
       await vi.waitFor(async () => {
         expect(
@@ -363,12 +368,16 @@ describe("worker retry, timeout and failure paths", () => {
         call("GET", "/api/requests/" + requestId, { cookie: cookie("gamma") }),
         route(requestId),
       );
-      expect(
-        await read(
-          status,
-          z.object({ status: z.string(), error: z.string().nullable() }),
-        ),
-      ).toMatchObject({ status: "FAILED", error: "SYLLABUS_NO_EVIDENCE" });
+      const progress = await read(status, progressSchema);
+      expect(progress).toMatchObject({
+        status: "FAILED",
+        error: "NO_VERIFIED_SOURCES",
+      });
+      expect(progress.diagnostics).toContainEqual({
+        service: "wikipedia",
+        label: "Wikipedia",
+        code: "HTTP 404",
+      });
       const stream = await events(
         call("GET", "/api/requests/" + requestId + "/events", {
           cookie: cookie("gamma"),
@@ -376,11 +385,24 @@ describe("worker retry, timeout and failure paths", () => {
         route(requestId),
       );
       const frames = eventReader(stream);
-      expect(await frames.next()).toMatchObject({
+      expect(await frames.next()).toEqual({
         event: "failed",
-        data: { status: "FAILED", error: "SYLLABUS_NO_EVIDENCE" },
+        data: progress,
       });
       expect(await frames.closed()).toBe(true);
+      const fallbackUrl = "/api/requests/" + requestId + "/fallback";
+      expect(
+        await read(
+          await fallback(
+            call("GET", fallbackUrl, { cookie: cookie("gamma") }),
+            route(requestId),
+          ),
+          fallbackSchema,
+        ),
+      ).toMatchObject({
+        active: true,
+        diagnostics: progress.diagnostics,
+      });
       expect(await db.course.count()).toBe(courses);
       // The refund makes the single daily generation available again.
       expect(await getRedis().zcard("gen:user:gamma")).toBe(0);

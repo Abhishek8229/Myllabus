@@ -11,6 +11,7 @@ import {
   designCurriculum,
   draftModule,
   evidenceSchema,
+  ProviderCapExceeded,
   syllabusSchema,
   vectorModelName,
 } from "@myllabus/ai";
@@ -33,6 +34,8 @@ import {
 } from "@myllabus/ingest";
 import type { SearchProvider } from "@myllabus/ingest";
 import { cachedValue } from "@myllabus/queue";
+import { logger } from "../logger.ts";
+import { dependencyDiagnostic, rememberDependencyFailure } from "./failure.ts";
 import { discover, ingest, loadSource } from "./sources.ts";
 import type { Transport } from "./sources.ts";
 
@@ -51,6 +54,16 @@ const publishers: [RegExp, string][] = [
   [/\bRFC\b/i, "rfc-editor.org"],
   [/\bWCAG\b/i, "w3.org"],
 ];
+/** A failure that only removes one grounding lookup: unavailable, refused, busy or capped. */
+function optionalLookupFailure(e: unknown) {
+  return (
+    e instanceof ReferenceUnavailable ||
+    e instanceof ProviderError ||
+    e instanceof ProviderBusy ||
+    e instanceof ProviderExhausted ||
+    e instanceof ProviderCapExceeded
+  );
+}
 async function grounding(id: string, brief: Brief, transport?: Transport) {
   const host = publishers.find(([regex]) =>
     regex.test(brief.subject + " " + brief.scope),
@@ -187,13 +200,8 @@ async function grounding(id: string, brief: Brief, transport?: Transport) {
             }),
           );
         } catch (e) {
-          if (!(
-            e instanceof ReferenceUnavailable ||
-            e instanceof ProviderError ||
-            e instanceof ProviderBusy ||
-            e instanceof ProviderExhausted
-          ))
-            throw e;
+          if (!optionalLookupFailure(e)) throw e;
+          await rememberDependencyFailure(id, dependencyDiagnostic(e));
         }
       }
       if (
@@ -203,21 +211,26 @@ async function grounding(id: string, brief: Brief, transport?: Transport) {
       )
         break;
     } catch (e) {
-      if (!(
-        e instanceof ReferenceUnavailable ||
-        e instanceof ProviderError ||
-        e instanceof ProviderBusy ||
-        e instanceof ProviderExhausted
-      ))
-        throw e;
+      if (!optionalLookupFailure(e)) throw e;
+      // A spent or failing search provider leaves this lookup out; planning continues.
+      await rememberDependencyFailure(id, dependencyDiagnostic(e));
     }
   }
-  if (!records.length) throw new UnrecoverableError("SYLLABUS_NO_EVIDENCE");
+  const days = standard || technical || brief.requestedEdition ? 7 : 30;
+  // A requested edition must be grounded in a passage, so it stays strict.
   if (
     brief.requestedEdition &&
     !records.some((e) => e.edition === brief.requestedEdition)
   )
     throw new UnrecoverableError("SYLLABUS_UNSUPPORTED_VERSION");
+  // Planning evidence is optional. Lesson sources are searched and verified for every topic
+  // later, so a plan without grounding passages is still built only from verified sources.
+  // Requests 01a24d0d and earlier failed as SYLLABUS_NO_EVIDENCE when three searches came back
+  // empty or capped.
+  if (!records.length) {
+    logger.warn({ generationId: id }, "Planning without grounding evidence");
+    return { evidence: [], days };
+  }
   const ranked = await rankEvidence(
     records
       .filter(
@@ -231,11 +244,7 @@ async function grounding(id: string, brief: Brief, transport?: Transport) {
   const evidence = ranked.flatMap((r) =>
     records.filter((e) => e.canonicalSourceId === r.id),
   );
-  if (!evidence.length) throw new UnrecoverableError("SYLLABUS_NO_EVIDENCE");
-  return {
-    evidence,
-    days: standard || technical || brief.requestedEdition ? 7 : 30,
-  };
+  return { evidence, days };
 }
 
 export async function approvedSnapshot(id: string, transport?: Transport) {
