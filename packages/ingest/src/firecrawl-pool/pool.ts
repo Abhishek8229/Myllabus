@@ -5,6 +5,7 @@ import type {
   GenerationConfig,
 } from "@myllabus/config";
 import { digest, ProviderBusy, ProviderError, request } from "../document.ts";
+import { withDependency } from "@myllabus/config";
 export interface ProviderGuard {
   referenceBackoff?(host: string, retryMs?: number): Promise<boolean>;
   reserveArxiv?(): Promise<(() => Promise<void>) | null>;
@@ -98,16 +99,18 @@ export class FirecrawlPool {
           credits * c.FIRECRAWL_COST_MICRO_USD,
           async () => {
             try {
-              return await this.http(
-                c.FIRECRAWL_API_URL.replace(/\/$/, "") + "/v2/" + operation,
-                {
-                  method: "POST",
-                  headers: {
-                    Authorization: "Bearer " + token,
-                    "Content-Type": "application/json",
+              return await withDependency("firecrawl", () =>
+                this.http(
+                  c.FIRECRAWL_API_URL.replace(/\/$/, "") + "/v2/" + operation,
+                  {
+                    method: "POST",
+                    headers: {
+                      Authorization: "Bearer " + token,
+                      "Content-Type": "application/json",
+                    },
+                    body: JSON.stringify(body),
                   },
-                  body: JSON.stringify(body),
-                },
+                ),
               );
             } catch (error) {
               status = error instanceof ProviderError ? error.httpStatus : 503;
@@ -140,7 +143,7 @@ export class FirecrawlPool {
     if (c.JINA_API_KEY) headers["Authorization"] = "Bearer " + c.JINA_API_KEY;
     const data = await this.guard.capped("jina", {}, () =>
       this.guard.paid("jina", c.JINA_COST_MICRO_USD, () =>
-        this.http(url, { headers }),
+        withDependency("jina", () => this.http(url, { headers })),
       ),
     );
     return { provider: "JINA_READER" as const, data };

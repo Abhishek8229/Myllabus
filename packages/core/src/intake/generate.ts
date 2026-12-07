@@ -1,6 +1,10 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import { generationConfig } from "@myllabus/config";
+import {
+  dependencyLabel,
+  generationConfig,
+  readBuildDiagnostics,
+} from "@myllabus/config";
 import {
   briefSchema,
   normalizeIntake,
@@ -295,6 +299,7 @@ export const requestProgressFields = {
       stage: true,
       progressPct: true,
       errorCode: true,
+      errorMessage: true,
     },
   },
 } as const;
@@ -307,9 +312,12 @@ export function requestSnapshot(r: {
     stage: string | null;
     progressPct: number;
     errorCode: string | null;
+    errorMessage?: string | null;
   } | null;
 }) {
   const ready = r.course && Date.now() >= r.minRevealAt.getTime();
+  const failures = readBuildDiagnostics(r.generationJob?.errorMessage);
+  const config = failures.length ? generationConfig() : undefined;
   return {
     minRevealAt: r.minRevealAt.toISOString(),
     status:
@@ -321,6 +329,14 @@ export function requestSnapshot(r: {
     stage: r.generationJob?.stage ?? null,
     pct: r.generationJob?.progressPct ?? (r.course ? 100 : 0),
     error: r.generationJob?.errorCode ?? null,
+    ...(config
+      ? {
+          diagnostics: failures.map((failure) => ({
+            ...failure,
+            label: dependencyLabel(failure.service, config),
+          })),
+        }
+      : {}),
     ...(ready && r.course
       ? { slug: r.course.slug, courseId: r.course.id }
       : {}),

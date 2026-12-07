@@ -389,6 +389,10 @@ flowchart TD
   Any enrolled learner can then press "Resume Course Build": the job returns to `QUEUED` under
   BullMQ ID `course-generate-<id>-s<session>`, with a fresh 15-minute window and job budget.
   Later sessions read the plan from `course_builds.plan` and never re-plan.
+- **Failed builds show which dependency stopped them.** The worker keeps a bounded set of service
+  IDs and HTTP or application error codes for each build in Redis. Terminal failures and error
+  pauses save the diagnostics with the generation job. The authenticated request tracker and
+  fallback panel show those details and prefill a builder support email with the request ID.
 - **YouTube is batched per module.** The first topic of a module runs that module's searches:
   one `search.list` with `maxResults=50` (100 units) and one `videos.list` for all 50 IDs
   (1 unit). The bulk check keeps public, embeddable, processed videos of 3 to 60 minutes with at

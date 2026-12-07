@@ -5,6 +5,7 @@ import {
   cappedProviders,
   generationConfig,
   providerCap,
+  withDependency,
 } from "@myllabus/config";
 import type {
   CapMeasure,
@@ -205,15 +206,17 @@ export async function acquireProvider(
     ];
     const args = windows.flatMap((w) => windowArgs(w, cost(w), now));
     const [ok, wait, index] = reply.parse(
-      await getRedis().eval(
-        acquireScript,
-        keys.length,
-        ...keys,
-        member,
-        windows.length,
-        ...args,
-        cap.concurrency ?? 0,
-        leaseTtlMs,
+      await withDependency("redis", () =>
+        getRedis().eval(
+          acquireScript,
+          keys.length,
+          ...keys,
+          member,
+          windows.length,
+          ...args,
+          cap.concurrency ?? 0,
+          leaseMs,
+        ),
       ),
     );
     if (ok === 1) {
@@ -236,7 +239,9 @@ export async function acquireProvider(
         if (released || !cap.concurrency) return;
         released = true;
         clearInterval(heartbeat);
-        await getRedis().zrem(leaseKey(provider), member);
+        await withDependency("redis", () =>
+          getRedis().zrem(leaseKey(provider), member),
+        );
       };
     }
     const window = index > 0 ? windows[index - 1] : undefined;
@@ -387,7 +392,9 @@ export async function reportProviderSuccess(provider: CappedProvider) {
 
 /** The recorded state of every capped provider; providers without a note are healthy. */
 export async function providerStates() {
-  const raw = await getRedis().mget(...cappedProviders.map(stateKey));
+  const raw = await withDependency("redis", () =>
+    getRedis().mget(...cappedProviders.map(stateKey)),
+  );
   return cappedProviders.map((provider, i) => {
     const text = raw[i];
     let state: ProviderState | null = null;

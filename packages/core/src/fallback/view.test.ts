@@ -118,4 +118,26 @@ describe("fallback banner locking", () => {
       }).active,
     ).toBe(false);
   });
+
+  it("reports a failed build with no quota spent as a failure, never as exhausted", () => {
+    // The stalled Deep Mastery build: every cap had room, the request failed with GENERATION_FAILED.
+    const view = fallbackView({
+      request: { status: "FAILED", error: "GENERATION_FAILED" },
+      build: null,
+      services: healthy,
+    });
+    expect(view).toMatchObject({
+      active: true,
+      reason: "failed",
+      error: "GENERATION_FAILED",
+      problems: [],
+      blockedProvider: null,
+    });
+    const erroring = fallbackView({
+      request: waiting,
+      build: null,
+      services: replace("llm", { state: "error", status: 504 }),
+    });
+    expect(erroring).toMatchObject({ active: true, reason: "error" });
+  });
 });

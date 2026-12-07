@@ -42,8 +42,9 @@ const codes: Record<string, StatusCopy> = {
   INVALID_FILTER: { title: "That filter isn't available", body: "Clear the filters and pick one of the listed options." },
   INSUFFICIENT_SOURCE_COVERAGE: { title: "Not enough verified sources", body: "Too few lessons found a real source. A broader topic usually works." },
   SOURCE_VERIFICATION_RETRIES_EXHAUSTED: { title: "Sources kept failing to load", body: "The source providers didn't answer after several tries. This is usually temporary." },
-  GENERATION_FAILED: { title: "The build stopped", body: "A service we depend on kept failing while your course was being built." },
-  JOB_FAILED: { title: "The build stopped", body: "A service we depend on kept failing while your course was being built." },
+  GENERATION_FAILED: { title: "The build stopped", body: "Try again or share this request with the builder." },
+  SYLLABUS_CONTEXT_LIMIT: { title: "The syllabus got too large to review", body: "Planning produced more than one review pass can hold. Try a narrower topic or a shorter course type." },
+  JOB_FAILED: { title: "The build stopped", body: "The worker could not finish this request. Try again or contact the builder." },
   RESUME_LOCKED: { title: "Resume isn't open yet", body: "A paused build can resume 24 hours after it stopped. The countdown shows when." },
   BUILD_NOT_PAUSED: { title: "This build isn't paused", body: "It's either still building or already finished. Reload to see its state." },
   NOT_ENROLLED: { title: "Join the course first", body: "Only learners enrolled in this course can resume its build." },
@@ -77,6 +78,9 @@ const statusFallback: Record<number, string> = {
 };
 
 export function describeError(error: string | null | undefined, status?: number): StatusCopy {
+  // Planning codes (SYLLABUS_NO_EVIDENCE, SYLLABUS_<audit issue>, ...) are not service outages.
+  if (error && !codes[error] && error.startsWith("SYLLABUS_"))
+    return { title: "We couldn't finish planning this course", body: "The syllabus didn't pass its quality checks. Try again, or narrow the topic." };
   const code = error && codes[error] ? error : status !== undefined ? statusFallback[status] : undefined;
   return (code ? codes[code] : undefined) ?? { title: "Something went wrong", body: "Try again in a moment." };
 }

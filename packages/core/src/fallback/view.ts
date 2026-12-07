@@ -11,6 +11,7 @@ export interface ServiceStatus {
   state: ServiceState;
   /** HTTP status of the last failure, when known. */
   status?: number;
+  code?: string;
   /** Which cap window is spent, for example "searches" or "credits". */
   window?: string;
   scope?: string;

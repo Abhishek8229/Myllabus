@@ -12,8 +12,8 @@ import type { Candidate, Document, SourceContext } from "./document.ts";
 
 export class ReferenceUnavailable extends Error {
   readonly status: number;
-  constructor(status: number) {
-    super("Reference provider unavailable");
+  constructor(status: number, options?: ErrorOptions) {
+    super("Reference provider unavailable", options);
     this.status = status;
   }
 }
@@ -56,7 +56,7 @@ export async function referenceRequest(
       const status = error instanceof ProviderError ? error.status : 502;
       if (status === 429 && error instanceof ProviderError)
         await ctx.guard.referenceBackoff?.(url.hostname, error.retryMs);
-      throw new ReferenceUnavailable(status);
+      throw new ReferenceUnavailable(status, { cause: error });
     }
   };
   return call.metering

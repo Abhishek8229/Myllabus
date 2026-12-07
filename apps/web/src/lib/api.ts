@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { buildDiagnosticSchema } from "@myllabus/config";
 import { courseTypeIds } from "./course-types.ts";
 import type { ApiFailure } from "./errors.ts";
 
@@ -97,12 +98,16 @@ export async function generateCourse(input: IntakeInput): Promise<ApiResult<{ re
   return { ok: true, status: result.status, data: { requestId: result.data.requestId, minRevealAt: result.data.minRevealAt } };
 }
 
+const failureDetailSchema = buildDiagnosticSchema.extend({ label: z.string() });
+export type FailureDetail = Pick<z.infer<typeof failureDetailSchema>, "label" | "code">;
+
 export const progressSchema = z.object({
   minRevealAt: z.string(),
   status: z.enum(["WAITING", "READY", "FAILED"]),
   stage: z.string().nullable(),
   pct: z.number(),
   error: z.string().nullable(),
+  diagnostics: z.array(failureDetailSchema).optional(),
   slug: z.string().optional(),
   courseId: z.string().optional(),
 });
@@ -488,6 +493,7 @@ const serviceSchema = z.object({
   essential: z.boolean(),
   state: z.enum(["ok", "throttled", "error", "exhausted", "down"]),
   status: z.number().optional(),
+  code: z.string().optional(),
   window: z.string().optional(),
   scope: z.string().optional(),
   resetAt: z.string().optional(),
@@ -507,6 +513,7 @@ export const fallbackSchema = z.object({
   active: z.boolean(),
   reason: z.enum(["healthy", "failed", "exhausted", "error"]),
   error: z.string().nullable(),
+  diagnostics: z.array(failureDetailSchema).optional(),
   problems: z.array(serviceSchema),
   services: z.array(serviceSchema),
   essentialDown: z.boolean(),

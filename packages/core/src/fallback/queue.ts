@@ -65,14 +65,17 @@ type OwnRequest = Awaited<ReturnType<typeof ownRequest>>;
 function viewOf(row: OwnRequest, services: readonly ServiceStatus[]) {
   const snapshot = requestSnapshot(row);
   const build = row.generationJob?.build ?? null;
-  return fallbackView({
-    request: {
-      status: snapshot.status as "WAITING" | "READY" | "FAILED",
-      error: snapshot.error,
-    },
-    build,
-    services,
-  });
+  return {
+    ...fallbackView({
+      request: {
+        status: snapshot.status as "WAITING" | "READY" | "FAILED",
+        error: snapshot.error,
+      },
+      build,
+      services,
+    }),
+    ...(snapshot.diagnostics ? { diagnostics: snapshot.diagnostics } : {}),
+  };
 }
 
 /** 1-based place in line: promo entries first, then join order. Null when not waiting. */

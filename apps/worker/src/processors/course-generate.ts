@@ -18,8 +18,8 @@ import {
 } from "@myllabus/ai";
 import { approvedSnapshot } from "./curriculum.ts";
 import type { Plan, Syllabus } from "@myllabus/ai";
-import { generationConfig } from "@myllabus/config";
-import type { CappedProvider } from "@myllabus/config";
+import { generationConfig, withDependency } from "@myllabus/config";
+import type { BuildDiagnostic, CappedProvider } from "@myllabus/config";
 import {
   cachedEmbedding,
   topicText,
@@ -57,7 +57,14 @@ import type { QueueName } from "@myllabus/queue";
 import type { Transport, VerifiedSource } from "./sources.ts";
 import { discover, ingest, loadSource } from "./sources.ts";
 import {
+  dependencyDiagnostic,
+  readDependencyFailures,
+  rememberDependencyFailure,
+} from "./failure.ts";
+import { logger } from "../logger.ts";
+import {
   failBuild,
+  diagnosticFields,
   finishBuild,
   pauseBuild,
   persistSyllabus,
@@ -101,20 +108,24 @@ async function children(
   if (!(await redis.exists(key))) {
     for (const task of tasks) {
       const data = stagePayload.parse({ generationId, itemId: task.item });
-      await queueFor(task.queue).add(phase, data, {
-        jobId: generationId + "-" + phase + "-" + task.item,
-        parent: {
-          id: z.string().parse(parent.id),
-          queue: parent.queueQualifiedName,
-        },
-        ignoreDependencyOnFailure: true,
-      });
+      await withDependency("queue", () =>
+        queueFor(task.queue).add(phase, data, {
+          jobId: generationId + "-" + phase + "-" + task.item,
+          parent: {
+            id: z.string().parse(parent.id),
+            queue: parent.queueQualifiedName,
+          },
+          ignoreDependencyOnFailure: true,
+        }),
+      );
     }
     await redis.set(key, "1", "EX", ttl);
   }
-  if (await parent.moveToWaitingChildren(token))
+  if (await withDependency("queue", () => parent.moveToWaitingChildren(token)))
     throw new WaitingChildrenError();
-  const values = await parent.getChildrenValues<unknown>();
+  const values = await withDependency("queue", () =>
+    parent.getChildrenValues<unknown>(),
+  );
   return tasks.map((t) => {
     const value =
       values[
@@ -136,8 +147,11 @@ async function progress(job: Work, id: string, stage: Stage, pct: number) {
     data: { stage, progressPct: pct },
   });
   if (changed.count) {
-    await job.updateProgress({ stage, pct });
-    await getRedis().publish("progress:" + id, JSON.stringify({ stage, pct }));
+    logger.info({ generationId: id, stage, pct }, "Build progress");
+    await withDependency("queue", () => job.updateProgress({ stage, pct }));
+    await withDependency("redis", () =>
+      getRedis().publish("progress:" + id, JSON.stringify({ stage, pct })),
+    );
   }
 }
 export async function processChild(job: Work, transport?: Transport) {
@@ -391,13 +405,16 @@ async function lockedSources(courseId: string) {
 
 /** Thrown inside a topic to stop the session cleanly before the next topic starts. */
 class PauseSession extends Error {
+  readonly diagnostic?: BuildDiagnostic;
   readonly reason: "PROVIDER_EXHAUSTED" | "BUDGET_EXHAUSTED";
   readonly provider: string | null;
   constructor(
     reason: "PROVIDER_EXHAUSTED" | "BUDGET_EXHAUSTED",
     provider: string | null,
+    diagnostic?: BuildDiagnostic,
   ) {
     super("PAUSE_SESSION");
+    if (diagnostic !== undefined) this.diagnostic = diagnostic;
     this.reason = reason;
     this.provider = provider;
   }
@@ -585,7 +602,12 @@ async function buildTopic(
       const sourceId = lookup.get(digest(o.candidate.url));
       if (!sourceId || locked.ids.has(sourceId)) continue;
       if (verified.some((v) => v.source.id === sourceId)) continue;
-      const source = await loadSource(sourceId).catch(() => null);
+      const source = await loadSource(sourceId).catch(
+        async (error: unknown) => {
+          await rememberDependencyFailure(ctx.id, dependencyDiagnostic(error));
+          return null;
+        },
+      );
       if (!source || locked.urls.has(safeUrl(source.normalizedUrl))) continue;
       verified.push({
         source,
@@ -768,15 +790,28 @@ async function runTopic(
   } catch (error) {
     if (error instanceof WaitingChildrenError) throw error;
     if (error instanceof ProviderCapExceeded && error.daily)
-      throw new PauseSession("PROVIDER_EXHAUSTED", error.provider);
+      throw new PauseSession(
+        "PROVIDER_EXHAUSTED",
+        error.provider,
+        dependencyDiagnostic(error),
+      );
     if (error instanceof BudgetExceeded) {
       if (error.scope === "daily") {
         await noteLlmBudgetExhausted();
-        throw new PauseSession("PROVIDER_EXHAUSTED", "llm");
+        throw new PauseSession(
+          "PROVIDER_EXHAUSTED",
+          "llm",
+          dependencyDiagnostic(error),
+        );
       }
-      throw new PauseSession("BUDGET_EXHAUSTED", null);
+      throw new PauseSession(
+        "BUDGET_EXHAUSTED",
+        null,
+        dependencyDiagnostic(error),
+      );
     }
     if (!topicFailure(error)) throw error;
+    await rememberDependencyFailure(ctx.id, dependencyDiagnostic(error));
     await ctx.job.log("Topic " + topic.key + " has no usable source");
     await topicUnavailable(topic.id);
   }
@@ -803,7 +838,10 @@ async function buildTopics(
       if (sessionExpired(new Date(), build.sessionDeadlineAt))
         return pause(ctx.id, "SESSION_TIMEOUT");
       const exhausted = await essentialExhausted();
-      if (exhausted) return pause(ctx.id, "PROVIDER_EXHAUSTED", exhausted);
+      if (exhausted)
+        return pause(ctx.id, "PROVIDER_EXHAUSTED", exhausted, [
+          { service: exhausted, code: "PROVIDER_CAP_EXCEEDED" },
+        ]);
       await startTopic(topic.id, build.session);
     }
     const waiting = topics
@@ -822,7 +860,12 @@ async function buildTopics(
         await ctx.job.log(
           "Build paused: " + error.reason + " " + (error.provider ?? ""),
         );
-        return pause(ctx.id, error.reason, error.provider);
+        return pause(
+          ctx.id,
+          error.reason,
+          error.provider,
+          error.diagnostic ? [error.diagnostic] : [],
+        );
       }
       throw error;
     }
@@ -838,12 +881,17 @@ async function buildTopics(
     );
   }
   await progress(ctx.job, ctx.id, "ASSEMBLING", 95);
-  const failures = Object.values(await ctx.job.getIgnoredChildrenFailures());
+  const failures = Object.values(
+    await withDependency("queue", () => ctx.job.getIgnoredChildrenFailures()),
+  );
   const outcome = await finishBuild(
     ctx.id,
     failures.includes("TRANSIENT_PROVIDER_OR_STORAGE_FAILURE")
       ? "SOURCE_VERIFICATION_RETRIES_EXHAUSTED"
       : "NO_VERIFIED_SOURCES",
+    topics.some((topic) => topic.status === "READY")
+      ? []
+      : await readDependencyFailures(ctx.id),
   );
   if (outcome === "failed") await refundFailedGeneration(ctx.id);
   return outcome;
@@ -925,9 +973,13 @@ export async function processCourse(
   if (outcome === "paused")
     await getRedis().publish("progress:" + id, "paused");
 }
-export async function failCourse(id: string, code: string) {
+export async function failCourse(
+  id: string,
+  code: string,
+  diagnostics: readonly BuildDiagnostic[] = [],
+) {
   // A long-course build with lessons pauses instead of failing; built lessons stay playable.
-  const built = await failBuild(id, code);
+  const built = await failBuild(id, code, diagnostics);
   if (built === false) return;
   if (built === null) {
     const db = getDatabase();
@@ -937,7 +989,12 @@ export async function failCourse(id: string, code: string) {
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${job.cacheKey},0))`;
         await tx.generationJob.updateMany({
           where: { id, status: { in: ["QUEUED", "RUNNING"] } },
-          data: { status: "FAILED", finishedAt: new Date(), errorCode: code },
+          data: {
+            status: "FAILED",
+            finishedAt: new Date(),
+            errorCode: code,
+            ...diagnosticFields(diagnostics),
+          },
         });
       },
       { isolationLevel: "ReadCommitted" },

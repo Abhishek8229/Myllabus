@@ -11,8 +11,10 @@ import type { FallbackState, QueueState, ServiceView } from "../../lib/api.ts";
 import { cn } from "../../lib/cn.ts";
 import { describeError } from "../../lib/errors.ts";
 import { Countdown, useApiFailure, useToast } from "../app/providers.client.tsx";
+import { bannerCopy } from "./banner-copy.ts";
+import { BuildDiagnostics, BuilderContact } from "../progress/build-diagnostics.tsx";
 
-type Loaded = { kind: "loading" } | { kind: "ready"; data: FallbackState } | { kind: "down"; services: ServiceView[] };
+type Loaded = { kind: "loading" } | { kind: "ready"; data: FallbackState } | { kind: "down"; services: ServiceView[]; code: string };
 
 const stateLabel: Record<ServiceView["state"], string> = {
   ok: "Healthy",
@@ -49,7 +51,7 @@ export function FallbackBanner({ requestId }: { requestId: string }) {
   const load = useCallback(async () => {
     const r = await fetchFallback(requestId);
     if (r.ok) setState({ kind: "ready", data: r.data });
-    else if (r.status === 503 || r.status === 0) setState({ kind: "down", services: r.services ?? [] });
+    else if (r.status >= 500 || r.status === 0) setState({ kind: "down", services: r.services ?? [], code: r.status ? `HTTP ${String(r.status)}` : "NETWORK_ERROR" });
   }, [requestId]);
 
   useEffect(() => {
@@ -73,8 +75,18 @@ export function FallbackBanner({ requestId }: { requestId: string }) {
 
   const data = state.kind === "ready" ? state.data : null;
   const active = state.kind === "down" || data?.active === true;
+  const copy = bannerCopy(active, data?.reason ?? "error");
   const essentialDown = state.kind === "down" || data?.essentialDown === true;
   const problems = state.kind === "down" ? state.services.filter((s) => s.state !== "ok") : (data?.problems ?? []);
+  const diagnostics = data?.diagnostics ?? [];
+  const contactDetails = diagnostics.length ? diagnostics : problems.map((p) => ({
+    label: p.label,
+    code: p.status ? `HTTP ${String(p.status)}` : (p.code ?? "SERVICE_UNAVAILABLE"),
+  }));
+  if (!contactDetails.length && active) contactDetails.push({
+    label: state.kind === "down" ? "Build status API" : "Course build",
+    code: state.kind === "down" ? state.code : (data?.error ?? "GENERATION_FAILED"),
+  });
   const queue = data?.queue ?? null;
   const topic = data?.topic ?? "";
 
@@ -129,15 +141,15 @@ export function FallbackBanner({ requestId }: { requestId: string }) {
             {active ? <TriangleAlert className="size-5" /> : <ShieldCheck className="size-5" />}
           </span>
           <div className="min-w-0">
-            <p className="font-mono text-[11px] tracking-[0.16em] text-stone-500 uppercase">{active ? "High traffic" : "Standby"}</p>
-            <h2 className="font-display text-lg font-semibold text-stone-900">{active ? "Your build hit a limit" : "If your build hits a limit"}</h2>
+            <p className="font-mono text-[11px] tracking-[0.16em] text-stone-500 uppercase">{copy.eyebrow}</p>
+            <h2 className="font-display text-lg font-semibold text-stone-900">{copy.title}</h2>
           </div>
         </div>
 
         <div className="mt-4 space-y-2" role={active ? "alert" : undefined}>
           {active ? (
             <>
-              {data?.error ? (
+              {diagnostics.length ? <BuildDiagnostics details={diagnostics} /> : data?.error ? (
                 <p className="text-sm text-stone-700">
                   <span className="font-mono text-xs text-red-700">{data.error}</span> · {describeError(data.error, 503).body}
                 </p>
@@ -153,21 +165,22 @@ export function FallbackBanner({ requestId }: { requestId: string }) {
                       </div>
                       <p className="mt-1 text-stone-600">
                         {p.window ? `Used up its ${windowLabel[p.window] ?? p.window}. ` : ""}
-                        {p.status ? `Last response HTTP ${String(p.status)}. ` : ""}
+                        {p.status ? `Last response HTTP ${String(p.status)}. ` : p.code ? `${p.code}. ` : ""}
                         {p.state === "down" ? "Not reachable right now." : ""}
                       </p>
                       {p.resetAt ? <Countdown key={p.resetAt} until={Date.parse(p.resetAt)} prefix="Resets in" className="mt-0.5 text-xs text-ember-700" /> : null}
                     </li>
                   ))}
                 </ul>
-              ) : !data?.error ? (
-                <p className="text-sm text-stone-600">A service stopped your build. Choose how to continue.</p>
+              ) : !data?.error && !diagnostics.length ? (
+                <BuildDiagnostics details={contactDetails} />
               ) : null}
             </>
           ) : (
             <p className="text-sm leading-6 text-stone-600">All services are answering. If a provider reaches its 24-hour cap or fails, these options unlock here with the exact details.</p>
           )}
         </div>
+        {active ? <div className="mt-4 [&>a]:w-full"><BuilderContact requestId={requestId} details={contactDetails} /></div> : null}
 
         <ol className="mt-5 space-y-3">
           <li className="rounded-2xl p-3.5 ring-1 ring-stone-200">

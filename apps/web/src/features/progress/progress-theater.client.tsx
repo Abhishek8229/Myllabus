@@ -8,10 +8,11 @@ import { LogoMark } from "../../components/icons.tsx";
 import { LinkButton } from "../../components/ui/button.tsx";
 import { ProgressBar } from "../../components/ui/primitives.tsx";
 import { fetchProgress, progressSchema } from "../../lib/api.ts";
-import type { Progress } from "../../lib/api.ts";
+import type { FailureDetail, Progress } from "../../lib/api.ts";
 import { cn } from "../../lib/cn.ts";
 import { describeError } from "../../lib/errors.ts";
 import { useDashboard } from "../learner/dashboard-state.client.tsx";
+import { BuildDiagnostics, BuilderContact } from "./build-diagnostics.tsx";
 
 const stages = [
   { key: "PLANNING", label: "Plan", pill: "Planning the syllabus", line: "Breaking the topic into modules and lessons." },
@@ -153,7 +154,7 @@ export function ProgressTheater({ requestId, initial }: { requestId: string; ini
     return [...base.map((w) => w.toLowerCase()), topic ?? "", ...genericWords].filter(Boolean).slice(0, 16);
   }, [topic]);
 
-  if (progress.status === "FAILED") return <FailureCard error={progress.error} topic={topic} />;
+  if (progress.status === "FAILED") return <FailureCard requestId={requestId} error={progress.error} topic={topic} diagnostics={progress.diagnostics ?? []} />;
 
   const ready = progress.status === "READY";
   const pill = ready ? "Course ready" : cacheHit ? "Personalizing your course" : (current?.pill ?? "Queued");
@@ -284,27 +285,35 @@ function Stepper({ index, cacheHit }: { index: number; cacheHit: boolean }) {
   );
 }
 
-function FailureCard({ error, topic }: { error: string | null; topic: string | null }) {
+export function FailureCard({ error, topic, requestId, diagnostics, unreadable = false }: { error: string | null; topic: string | null; requestId: string; diagnostics: readonly FailureDetail[]; unreadable?: boolean }) {
   const copy = describeError(error, 503);
   const retry = topic ? `/new?topic=${encodeURIComponent(topic)}` : "/new";
+  const contactDetails = diagnostics.length ? diagnostics : [{ label: "Course build", code: error ?? "GENERATION_FAILED" }];
   return (
     <div className="mx-auto max-w-xl overflow-hidden rounded-3xl bg-white shadow-lift">
-      <div className="bg-gradient-to-b from-danger-soft to-white px-8 pt-10 pb-6 text-center">
+      <div className="bg-gradient-to-b from-danger-soft to-white px-8 pt-10 pb-6 text-center" role="alert">
         <span className="mx-auto grid size-14 place-items-center rounded-2xl bg-white text-red-600 shadow-card">
           <RefreshCw className="size-6" />
         </span>
-        <p className="mt-5 font-mono text-[11px] tracking-[0.16em] text-red-700/70 uppercase">{error ?? "Generation failed"}</p>
-        <h1 className="mt-2 font-display text-2xl font-semibold text-stone-900">{copy.title}</h1>
-        <p className="mx-auto mt-2 max-w-sm text-[15px] leading-7 text-stone-600">{copy.body}</p>
+        <h1 className="mt-5 font-display text-2xl font-semibold text-stone-900">{unreadable ? "We couldn’t read your build" : copy.title}</h1>
+        {diagnostics.length ? <div className="mx-auto mt-4 max-w-sm text-left"><BuildDiagnostics details={diagnostics} /></div> : (
+          <>
+            <p className="mx-auto mt-2 max-w-sm text-[15px] leading-7 text-stone-600">{copy.body}</p>
+            <p className="mt-2 font-mono text-xs break-all text-red-700">{contactDetails[0]?.code}</p>
+          </>
+        )}
       </div>
       <div className="px-8 pb-8">
-        <p className="rounded-xl bg-stone-50 p-3 text-center text-sm text-stone-600 ring-1 ring-stone-200">
+        {!unreadable ? <p className="rounded-xl bg-stone-50 p-3 text-center text-sm text-stone-600 ring-1 ring-stone-200">
           <Sparkles className="mr-1.5 inline size-4 text-ember-600" />
           Failed courses don&apos;t count toward your daily limit.
-        </p>
+        </p> : null}
         <div className="mt-6 flex flex-wrap justify-center gap-2">
-          <LinkButton href={retry}>
-            <RefreshCw /> Try again
+          <BuilderContact requestId={requestId} details={contactDetails} />
+        </div>
+        <div className="mt-3 flex flex-wrap justify-center gap-2">
+          <LinkButton href={unreadable ? `/requests/${requestId}` : retry} variant="outline">
+            <RefreshCw /> {unreadable ? "Check build status" : "Try again"}
           </LinkButton>
           <LinkButton href="/explore" variant="outline">
             Browse existing courses

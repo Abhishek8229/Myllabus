@@ -1,5 +1,9 @@
-import { generationConfig } from "@myllabus/config";
-import type { CappedProvider, CapUsage } from "@myllabus/config";
+import { generationConfig, withDependency } from "@myllabus/config";
+import type {
+  CappedProvider,
+  CapUsage,
+  DependencyService,
+} from "@myllabus/config";
 import { getDatabase, indexSource } from "@myllabus/db";
 import { cachedEmbedding } from "@myllabus/core";
 import { providerRequest, vectorModelName } from "@myllabus/ai";
@@ -32,9 +36,46 @@ import { z } from "zod";
 import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import { ProviderBusy } from "@myllabus/ingest";
+import { dependencyDiagnostic, rememberDependencyFailure } from "./failure.ts";
 
 import type { request } from "@myllabus/ingest";
 export type Transport = typeof request;
+
+const searchServices = {
+  YOUTUBE_SEARCH: "youtube",
+  GITHUB_SEARCH: "github",
+  FIRECRAWL_SEARCH: "firecrawl",
+  DEV_SEARCH: "dev",
+  STACKEXCHANGE_SEARCH: "stackexchange",
+  OPENALEX_SEARCH: "openalex",
+  ARXIV_SEARCH: "arxiv",
+  WIKIPEDIA_SEARCH: "wikipedia",
+} satisfies Record<SearchProvider, CappedProvider>;
+
+const fetchServices = {
+  YOUTUBE_VIDEO: "youtube",
+  GITHUB_README: "github",
+  WEB_ARTICLE: "firecrawl",
+  DEV_ARTICLE: "dev",
+  STACKEXCHANGE_ANSWER: "stackexchange",
+  OPENALEX_ABSTRACT: "openalex",
+  ARXIV_ABSTRACT: "arxiv",
+  WIKIPEDIA_ARTICLE: "wikipedia",
+} satisfies Record<Candidate["type"], CappedProvider>;
+
+async function trackSource<T>(
+  id: string,
+  service: DependencyService,
+  run: () => Promise<T>,
+) {
+  try {
+    return await withDependency(service, run);
+  } catch (error) {
+    const diagnostic = dependencyDiagnostic(error);
+    await rememberDependencyFailure(id, diagnostic);
+    throw error;
+  }
+}
 
 async function reserveArxiv() {
   const redis = getRedis();
@@ -143,10 +184,12 @@ export async function discover(
   );
   const cached = await db.searchCache.findUnique({ where: { queryHash } });
   if (cached && cached.expiresAt > new Date()) return cached.id;
-  const results = z
-    .array(candidateSchema)
-    .max(50)
-    .parse(await sources(id, transport).search(provider, query, scope));
+  const results = await trackSource(id, searchServices[provider], async () =>
+    z
+      .array(candidateSchema)
+      .max(50)
+      .parse(await sources(id, transport).search(provider, query, scope)),
+  );
   const fields = {
     query,
     provider,
@@ -190,8 +233,8 @@ export async function ingest(
       !(cached.contentCompleteness === "METADATA_ONLY" && cached.duplicateOfId)
     )
       return cached.duplicateOfId ?? cached.id;
-    const doc = documentSchema.parse(
-      await sources(id, transport).fetch(candidate),
+    const doc = await trackSource(id, fetchServices[candidate.type], async () =>
+      documentSchema.parse(await sources(id, transport).fetch(candidate)),
     );
     const identity = contentIdentity(doc);
     const contentHash = identity.hash;

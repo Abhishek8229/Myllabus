@@ -4,6 +4,7 @@
 import { getDatabase, indexCourse, indexLesson } from "@myllabus/db";
 import type { Prisma } from "@myllabus/db";
 import { generationConfig } from "@myllabus/config";
+import type { BuildDiagnostic } from "@myllabus/config";
 import { projectPlan, snapshotSchema, vectorModelName } from "@myllabus/ai";
 import type { Plan, Quiz, Syllabus } from "@myllabus/ai";
 import {
@@ -365,6 +366,7 @@ export async function pauseBuild(
   id: string,
   reason: PauseReason,
   exhaustedProvider: string | null = null,
+  diagnostics: readonly BuildDiagnostic[] = [],
 ) {
   const c = generationConfig();
   const db = getDatabase();
@@ -396,7 +398,7 @@ export async function pauseBuild(
       });
       await tx.generationJob.update({
         where: { id },
-        data: { status: "PAUSED" },
+        data: { status: "PAUSED", ...diagnosticFields(diagnostics) },
       });
       return paused;
     },
@@ -408,7 +410,11 @@ export async function pauseBuild(
  * Closes a build once every topic is READY or UNAVAILABLE. A build with no lesson at all fails
  * as a whole and its empty course is removed, so the cache key is free for a later attempt.
  */
-export async function finishBuild(id: string, failureCode: string) {
+export async function finishBuild(
+  id: string,
+  failureCode: string,
+  diagnostics: readonly BuildDiagnostic[],
+) {
   const db = getDatabase();
   return db.$transaction(
     async (tx) => {
@@ -421,7 +427,13 @@ export async function finishBuild(id: string, failureCode: string) {
         where: { courseId: build.courseId, status: "READY" },
       });
       if (!ready) {
-        await removeEmptyCourse(tx, id, build.courseId, failureCode);
+        await removeEmptyCourse(
+          tx,
+          id,
+          build.courseId,
+          failureCode,
+          diagnostics,
+        );
         return "failed" as const;
       }
       await syncEdges(
@@ -457,24 +469,37 @@ export async function finishBuild(id: string, failureCode: string) {
   );
 }
 
+export function diagnosticFields(dependencies: readonly BuildDiagnostic[]) {
+  return dependencies.length
+    ? { errorMessage: JSON.stringify({ dependencies }) }
+    : {};
+}
+
 async function removeEmptyCourse(
   tx: Tx,
   id: string,
   courseId: string,
   code: string,
+  diagnostics: readonly BuildDiagnostic[],
 ) {
   // Learners who joined the empty course through the cache are told it failed too.
   await tx.courseRequest.updateMany({
     where: { courseId, generationJobId: null },
     data: {
       resolution: "FAILED",
+      generationJobId: id,
       semanticDistance: null,
       resolvedAt: new Date(),
     },
   });
   await tx.generationJob.update({
     where: { id },
-    data: { status: "FAILED", finishedAt: new Date(), errorCode: code },
+    data: {
+      status: "FAILED",
+      finishedAt: new Date(),
+      errorCode: code,
+      ...diagnosticFields(diagnostics),
+    },
   });
   await tx.course.delete({ where: { id: courseId } });
 }
@@ -484,7 +509,11 @@ async function removeEmptyCourse(
  * BUILD_ERROR; with none, the empty course is removed and the job fails. Returns true when
  * the job failed, so the caller refunds the generation.
  */
-export async function failBuild(id: string, code: string) {
+export async function failBuild(
+  id: string,
+  code: string,
+  diagnostics: readonly BuildDiagnostic[],
+) {
   const c = generationConfig();
   const db = getDatabase();
   return db.$transaction(
@@ -499,7 +528,7 @@ export async function failBuild(id: string, code: string) {
         where: { courseId: build.courseId, status: "READY" },
       });
       if (!ready) {
-        await removeEmptyCourse(tx, id, build.courseId, code);
+        await removeEmptyCourse(tx, id, build.courseId, code, diagnostics);
         return true;
       }
       const pausedAt = new Date();
@@ -522,7 +551,11 @@ export async function failBuild(id: string, code: string) {
       });
       await tx.generationJob.update({
         where: { id },
-        data: { status: "PAUSED" },
+        data: {
+          status: "PAUSED",
+          errorCode: code,
+          ...diagnosticFields(diagnostics),
+        },
       });
       return false;
     },

@@ -1,7 +1,7 @@
 import { Queue } from "bullmq";
 import { Redis } from "ioredis";
 import { z } from "zod";
-import { getRedisUrl } from "@myllabus/config";
+import { getRedisUrl, withDependency } from "@myllabus/config";
 import { getRedis } from "./index.ts";
 import { queueNames } from "./names.ts";
 export { queueNames };
@@ -56,9 +56,11 @@ export async function cachedValue<T>(
   ttlSeconds: number,
   load: () => Promise<T>,
 ) {
-  const encoded = await getRedis().get(key);
+  const encoded = await withDependency("redis", () => getRedis().get(key));
   if (encoded !== null) return schema.parse(JSON.parse(encoded));
   const value = schema.parse(await load());
-  await getRedis().set(key, JSON.stringify(value), "EX", ttlSeconds);
+  await withDependency("redis", () =>
+    getRedis().set(key, JSON.stringify(value), "EX", ttlSeconds),
+  );
   return value;
 }

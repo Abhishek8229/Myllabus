@@ -173,6 +173,8 @@ export const resumeCourseBuild = accessUseCase(
             status: "QUEUED",
             bullmqJobId: generationJobId(build.generationJobId, session),
             costMicroUsd: 0,
+            errorCode: null,
+            errorMessage: null,
           },
         });
         if (!changed.count) throw new AccessError(409, "BUILD_NOT_PAUSED");

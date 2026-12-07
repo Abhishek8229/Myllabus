@@ -196,9 +196,9 @@ export function serviceLabel(
       if (c.LLM_PROVIDER !== "openai-compatible")
         return "LLM (" + c.LLM_PROVIDER + ")";
       try {
-        return (
-          "LLM proxy (" + new URL(c.OPENAI_COMPATIBLE_BASE_URL).hostname + ")"
-        );
+        const host = new URL(c.OPENAI_COMPATIBLE_BASE_URL).hostname;
+        if (host === "llm.wiro.ai") return "Wiro.ai LLM Gateway";
+        return "LLM proxy (" + host + ")";
       } catch {
         return "LLM proxy";
       }

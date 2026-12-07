@@ -2,7 +2,9 @@ import {
   cappedProviders,
   essentialServices,
   generationConfig,
+  infrastructureFailure,
   serviceLabel,
+  withDependency,
 } from "@myllabus/config";
 import { pingDatabase } from "@myllabus/db";
 import {
@@ -22,8 +24,8 @@ const essential = new Set<string>(essentialServices);
 export async function serviceHealth(): Promise<ServiceStatus[]> {
   const c = generationConfig();
   const [database, redis] = await Promise.allSettled([
-    pingDatabase(),
-    pingRedis(),
+    withDependency("postgres", pingDatabase),
+    withDependency("redis", pingRedis),
   ]);
   const result: ServiceStatus[] = [
     {
@@ -31,12 +33,21 @@ export async function serviceHealth(): Promise<ServiceStatus[]> {
       label: serviceLabel("postgres", c),
       essential: true,
       state: database.status === "fulfilled" ? "ok" : "down",
+      ...(database.status === "rejected"
+        ? {
+            code:
+              infrastructureFailure(database.reason)?.code ?? "DATABASE_ERROR",
+          }
+        : {}),
     },
     {
       service: "redis",
       label: serviceLabel("redis", c),
       essential: true,
       state: redis.status === "fulfilled" ? "ok" : "down",
+      ...(redis.status === "rejected"
+        ? { code: infrastructureFailure(redis.reason)?.code ?? "REDIS_ERROR" }
+        : {}),
     },
   ];
   let states: Awaited<ReturnType<typeof providerStates>> | null = null;
@@ -52,6 +63,7 @@ export async function serviceHealth(): Promise<ServiceStatus[]> {
       essential: essential.has(provider),
       state: note?.state ?? "ok",
       ...(note?.status !== undefined ? { status: note.status } : {}),
+      ...(note?.state === "exhausted" ? { code: "PROVIDER_CAP_EXCEEDED" } : {}),
       ...(note?.window ? { window: note.window } : {}),
       ...(note?.scope ? { scope: note.scope } : {}),
       ...(note?.resetAt ? { resetAt: note.resetAt } : {}),
