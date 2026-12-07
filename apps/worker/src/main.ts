@@ -3,28 +3,20 @@ import { checkReadiness } from "@myllabus/core";
 import { closeDatabase } from "@myllabus/db";
 import { closeRedis } from "@myllabus/queue";
 import { createServer } from "node:http";
-import pino from "pino";
+import { logger } from "./logger.ts";
 import { startGenerationWorkers } from "./processors/workers.ts";
 
-const { PORT, WORKER_PORT, LOG_LEVEL } = getRuntimeConfig();
+const { PORT, WORKER_PORT } = getRuntimeConfig();
 const port = WORKER_PORT ?? PORT;
-const logger = pino({
-  level: LOG_LEVEL,
-  redact: [
-    "*.apiKey",
-    "*.token",
-    "authorization",
-    "cookie",
-    "FIRECRAWL_API_KEYS",
-  ],
-});
 const workers = startGenerationWorkers(() => {
   logger.warn("Generation worker connection unavailable");
 });
-void workers.catch(() => {
-  logger.error("Generation worker startup failed");
-  shutdown();
+// Settles to null when startup failed, so shutdown does not rethrow the startup error.
+const stopWorkers = workers.catch((err: unknown) => {
+  logger.error({ err }, "Generation worker startup failed");
   process.exitCode = 1;
+  shutdown();
+  return null;
 });
 
 const server = createServer((request, response) => {
@@ -48,18 +40,22 @@ const server = createServer((request, response) => {
 
 async function closeResources() {
   try {
-    const stop = await workers;
-    await stop();
+    const stop = await stopWorkers;
+    if (stop) await stop();
   } finally {
     closeRedis();
     await closeDatabase();
   }
 }
 
+let shuttingDown = false;
 function shutdown() {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  // The callback also runs (with ERR_SERVER_NOT_RUNNING) if the server never started.
   server.close(() => {
-    void closeResources().catch(() => {
-      logger.error("Worker shutdown failed");
+    void closeResources().catch((err: unknown) => {
+      logger.error({ err }, "Worker shutdown failed");
       process.exitCode = 1;
     });
   });
@@ -67,8 +63,8 @@ function shutdown() {
 
 process.once("SIGINT", shutdown);
 process.once("SIGTERM", shutdown);
-server.on("error", (error) => {
-  logger.error({ error }, "Worker health server failed");
+server.on("error", (err) => {
+  logger.error({ err }, "Worker health server failed");
   process.exitCode = 1;
   shutdown();
 });

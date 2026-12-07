@@ -6,7 +6,7 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "lint": "eslint . --max-warnings=0",
-    "dev": "node --env-file-if-exists=../../.env --watch src/main.ts",
+    "dev": "node --import=@myllabus/config/local-env --watch src/main.ts",
     "start": "node --env-file-if-exists=../../.env dist/main.js",
     "build": "tsc -p tsconfig.build.json"
   },
