@@ -14,7 +14,7 @@ run through the web app and worker, and prior-knowledge skips apply at enrollmen
 the verification suite (critical-path integration tests, the `evals/` harness and GitHub Actions
 CI); Stage 7 adds the starter catalog (`pnpm db:seed`), `README.md` and `CONTRIBUTING.md`.
 Courses are built as long courses: the worker saves the whole syllabus first, builds it topic by
-topic in 15-minute sessions and pauses with a 24-hour "Resume Course Build"; every provider call
+topic in 20-minute sessions and pauses with a 24-hour "Resume Course Build"; every provider call
 passes shared Redis caps, and a fallback banner beside the build tracker offers recovery options
 when a cap or an error stops a build. Quiz generation is paused (`QUIZ_GENERATION_ENABLED`).
 Practice-link discovery, container images and production deployment below describe the target

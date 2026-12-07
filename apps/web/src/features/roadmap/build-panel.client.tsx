@@ -23,7 +23,7 @@ const topicMeta = {
 
 /**
  * The master syllabus of a long course while it builds. The full tree is visible from the start;
- * lessons become playable as their topics finish. When a 15-minute session ends the build pauses
+ * lessons become playable as their topics finish. When a 20-minute session ends the build pauses
  * cleanly and "Resume Course Build" unlocks after the countdown.
  */
 export function BuildPanel({ course }: { course: CourseDetail & { build: BuildState } }) {

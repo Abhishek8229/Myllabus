@@ -118,7 +118,7 @@ const config = z.object({
     .int()
     .min(1)
     .max(86400000)
-    .default(900000),
+    .default(1200000),
   /** Delay after a pause before "Resume Course Build" unlocks. */
   BUILD_RESUME_DELAY_MS: z.coerce
     .number()

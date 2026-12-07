@@ -31,7 +31,7 @@ const day = 24 * 3600000;
 beforeAll(async () => {
   configureFixtureGeneration();
   configureAuth();
-  // Production defaults: quizzes paused, 15-minute sessions, 24-hour resume delay.
+  // Production defaults: quizzes paused, 20-minute sessions, 24-hour resume delay.
   vi.stubEnv("QUIZ_GENERATION_ENABLED", "false");
   stub.server.listen({ onUnhandledRequest: "error" });
   learner = await signIn("learner");
@@ -137,7 +137,7 @@ describe("long-course build", () => {
       tree.topics.filter((t) => t.status === "PENDING").map((t) => t.key),
     ).toEqual(["lesson-4", "lesson-5"]);
 
-    // The 15-minute window ends while lesson-3 is building.
+    // The 20-minute window ends while lesson-3 is building.
     await db.$executeRaw`UPDATE course_builds SET session_deadline_at = session_started_at, updated_at = now() WHERE course_id = ${courseId}::uuid`;
     release();
     const job = await vi.waitFor(

@@ -39,7 +39,7 @@ beginning or describes what they already know. Myllabus first looks for an exist
 an exact key match, then vector similarity, then a generation already in progress. Only on a miss
 does a background worker plan a skill tree with a language model, discover real sources through the
 YouTube Data API, GitHub REST and Firecrawl search, fetch and verify them under strict rate limits,
-and save the whole syllabus before building it lesson by lesson in 15-minute sessions. Either way
+and save the whole syllabus before building it lesson by lesson in 20-minute sessions. Either way
 the learner sees at least 15 seconds of progress, then gets an interactive roadmap and a
 split-screen study room with each lesson's verified source and two alternates, AI notes, practice
 links and a rate-limited tutor grounded in the lesson's transcript.
@@ -193,7 +193,7 @@ enrollment, intake request or fork to `/explore` and everyone else to `/me`.
   the verified sources' own lengths.
 - A Deep Mastery brief has no `studyBudget`: no upper limit and no minimum. It uses the
   `backward-design.v4` and `backward-module.v8` prompts, which ask for the depth the subject
-  warrants and forbid filler, and builds in 15-minute sessions and resumes after 24 hours. A
+  warrants and forbid filler, and builds in 20-minute sessions and resumes after 24 hours. A
   finished Deep Mastery course under 240 minutes (the Essentials floor,
   `deepMasteryShortMinutes`) is flagged by `readCourse` as `shortForTrack`, and the course page
   shows a notice that the subject is narrow and nothing was cut.
@@ -330,7 +330,7 @@ workers with provider HTTP intercepted by MSW.
 
 Courses are built as **long courses**: the worker plans and saves the whole master syllabus
 first, then builds it topic by topic (one topic is one planned lesson) in sessions of
-`GENERATION_SESSION_MS` (15 minutes). The pipeline is a BullMQ flow with one parent job per
+`GENERATION_SESSION_MS` (20 minutes). The pipeline is a BullMQ flow with one parent job per
 session and its children. The ingestion adapters use bounded native HTTP for each provider
 operation so that retries and credit reservations are visible to the worker, and every
 provider call passes the shared Redis caps of [section 7](#7-rate-limiting).
@@ -434,7 +434,7 @@ flowchart TD
   pause returns unbuilt topics to `PENDING`, keeps built lessons playable, sets the job to
   `PAUSED` and records `resume_available_at = paused_at + BUILD_RESUME_DELAY_MS` (24 hours).
   Any enrolled learner can then press "Resume Course Build": the job returns to `QUEUED` under
-  BullMQ ID `course-generate-<id>-s<session>`, with a fresh 15-minute window and job budget.
+  BullMQ ID `course-generate-<id>-s<session>`, with a fresh 20-minute window and job budget.
   Later sessions read the plan from `course_builds.plan` and never re-plan.
 - **Failed builds show which dependency stopped them.** The worker keeps a bounded set of service
   IDs and HTTP or application error codes for each build in Redis. Terminal failures and error

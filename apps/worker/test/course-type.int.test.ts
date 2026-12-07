@@ -154,7 +154,7 @@ it("plans Deep Mastery with the unchanged engine and time-boxed types with the b
       new Set(["backward-design.v3", "backward-module.v7"]),
     );
 
-  // Deep Mastery publishes into the same 15-minute long-course session as before.
+  // Deep Mastery publishes into the same 20-minute long-course session as before.
   const build = await persistSyllabus(
     deep,
     deepSyllabus,
@@ -163,7 +163,7 @@ it("plans Deep Mastery with the unchanged engine and time-boxed types with the b
   if (!build) throw new Error("Missing Deep Mastery build");
   expect(
     build.sessionDeadlineAt.getTime() - build.sessionStartedAt.getTime(),
-  ).toBe(900000);
+  ).toBe(1200000);
   expect(
     await db.courseBuildTopic.count({
       where: { courseId: build.courseId, status: "PENDING" },

@@ -86,7 +86,7 @@ it("starts the full session at commit after slow planning, rolls stale versions 
   );
   expect(
     build.sessionDeadlineAt.getTime() - build.sessionStartedAt.getTime(),
-  ).toBe(900000);
+  ).toBe(1200000);
   expect(
     (await persistSyllabus(id, syllabus, vector))?.sessionStartedAt,
   ).toEqual(build.sessionStartedAt);
