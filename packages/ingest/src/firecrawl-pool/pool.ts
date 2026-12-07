@@ -4,6 +4,7 @@ import type {
   CapUsage,
   GenerationConfig,
 } from "@myllabus/config";
+import { setTimeout as delay } from "node:timers/promises";
 import { digest, ProviderBusy, ProviderError, request } from "../document.ts";
 import { withDependency } from "@myllabus/config";
 export interface ProviderGuard {
@@ -47,6 +48,35 @@ export interface ProviderGuard {
   exhaust(provider: CappedProvider, resetMs: number): Promise<void>;
 }
 class NoActiveKey extends Error {}
+
+/** A transient Firecrawl failure after the pool's retry has finished or could not be admitted. */
+export class FirecrawlUnavailable extends ProviderError {}
+
+function transientStatus(error: unknown) {
+  if (error instanceof ProviderError) {
+    const { httpStatus } = error;
+    return httpStatus === 408 || (httpStatus >= 500 && httpStatus < 600)
+      ? httpStatus
+      : undefined;
+  }
+  if (!(error instanceof Error)) return undefined;
+  if (error.name === "TimeoutError" || error.name === "AbortError") return 408;
+  // Node fetch wraps socket and connection errors in a TypeError with a coded cause.
+  const cause: unknown = error.cause;
+  const network = cause instanceof Error ? cause : error;
+  if (!("code" in network) || typeof network.code !== "string")
+    return undefined;
+  if (/^(ETIMEDOUT|UND_ERR_(CONNECT|HEADERS|BODY)_TIMEOUT)$/.test(network.code))
+    return 408;
+  if (
+    /^(ECONNRESET|ECONNREFUSED|EPIPE|EAI_AGAIN|UND_ERR_SOCKET)$/.test(
+      network.code,
+    )
+  )
+    return 503;
+  return undefined;
+}
+
 export class FirecrawlPool {
   private readonly config: GenerationConfig;
   private readonly guard: ProviderGuard;
@@ -75,7 +105,8 @@ export class FirecrawlPool {
             onlyMainContent: true,
             timeout: 8000,
           };
-    for (let attempt = 0; keys.size > 0 && attempt <= keys.size; attempt++) {
+    let transientFailure: FirecrawlUnavailable | undefined;
+    for (let rotations = 0; keys.size > 0 && rotations <= keys.size;) {
       let token = "";
       let slot: { fp: string; lease: string } | undefined;
       const admit = async () => {
@@ -99,23 +130,31 @@ export class FirecrawlPool {
           credits * c.FIRECRAWL_COST_MICRO_USD,
           async () => {
             try {
-              return await withDependency("firecrawl", () =>
-                this.http(
-                  c.FIRECRAWL_API_URL.replace(/\/$/, "") + "/v2/" + operation,
-                  {
-                    method: "POST",
-                    headers: {
-                      Authorization: "Bearer " + token,
-                      "Content-Type": "application/json",
+              return await withDependency("firecrawl", async () => {
+                try {
+                  return await this.http(
+                    c.FIRECRAWL_API_URL.replace(/\/$/, "") + "/v2/" + operation,
+                    {
+                      method: "POST",
+                      headers: {
+                        Authorization: "Bearer " + token,
+                        "Content-Type": "application/json",
+                      },
+                      body: JSON.stringify(body),
                     },
-                    body: JSON.stringify(body),
-                  },
-                ),
-              );
-            } catch (error) {
-              status = error instanceof ProviderError ? error.httpStatus : 503;
-              ms = error instanceof ProviderError ? error.retryMs : 60000;
-              throw error;
+                  );
+                } catch (error) {
+                  const transient = transientStatus(error);
+                  status =
+                    error instanceof ProviderError
+                      ? error.httpStatus
+                      : (transient ?? 503);
+                  ms = error instanceof ProviderError ? error.retryMs : 60000;
+                  if (transient !== undefined)
+                    throw new FirecrawlUnavailable(transient, ms);
+                  throw error;
+                }
+              });
             } finally {
               if (slot)
                 await this.guard.release(slot.fp, slot.lease, status, ms);
@@ -125,11 +164,24 @@ export class FirecrawlPool {
         );
         return { provider: "FIRECRAWL" as const, data };
       } catch (error) {
+        if (error instanceof FirecrawlUnavailable) {
+          if (transientFailure) throw error;
+          transientFailure = error;
+          // The previous lease is released and its usage settled before retry admission.
+          await delay(250);
+          continue;
+        }
+        if (
+          transientFailure &&
+          (error instanceof ProviderBusy || error instanceof NoActiveKey)
+        )
+          throw transientFailure;
         if (error instanceof NoActiveKey) break;
         if (!(error instanceof ProviderError)) throw error;
         // A scrape refusal applies to this URL. Skip key rotation and try Jina.
         if (operation === "scrape" && error.httpStatus === 403) break;
         if (![401, 402, 429].includes(error.httpStatus)) throw error;
+        rotations++;
       }
     }
     const url =

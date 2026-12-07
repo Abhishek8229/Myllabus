@@ -1,17 +1,19 @@
 import { afterEach, describe, it, expect, vi } from "vitest";
 import { generationConfig } from "@myllabus/config";
-import { FirecrawlPool } from "./pool.ts";
+import { FirecrawlPool, FirecrawlUnavailable } from "./pool.ts";
 import type { ProviderGuard } from "./pool.ts";
 import { ProviderBusy, ProviderError, digest, request } from "../document.ts";
 function setup() {
   const config = { ...generationConfig(), FIRECRAWL_API_KEYS: ["a", "b"] };
   const acquire = vi.fn<ProviderGuard["acquire"]>(),
     release = vi.fn<ProviderGuard["release"]>().mockResolvedValue(undefined);
+  const meter = vi.fn<(provider: string, cost: number) => void>();
   const guard: ProviderGuard = {
     acquire,
     release,
     units: () => Promise.resolve(true),
-    paid: async (_p, _cost, run, admit) => {
+    paid: async (provider, cost, run, admit) => {
+      meter(provider, cost);
       await admit?.();
       return run();
     },
@@ -25,6 +27,7 @@ function setup() {
     acquire,
     release,
     transport,
+    meter,
   };
 }
 afterEach(() => {
@@ -32,6 +35,89 @@ afterEach(() => {
 });
 
 describe("Firecrawl admission and fallback", () => {
+  it.each([
+    { failure: new ProviderError(408), status: 408 },
+    { failure: new ProviderError(503), status: 503 },
+    {
+      failure: new DOMException("Request timed out", "TimeoutError"),
+      status: 408,
+    },
+    {
+      failure: new TypeError("fetch failed", {
+        cause: Object.assign(new Error("Connect timeout"), {
+          code: "UND_ERR_CONNECT_TIMEOUT",
+        }),
+      }),
+      status: 408,
+    },
+  ])(
+    "retries a transient failure reported as HTTP $status with a new paid lease",
+    async ({ failure, status }) => {
+      const { pool, acquire, release, transport, meter } = setup();
+      const fp = digest("a").slice(0, 8);
+      acquire
+        .mockResolvedValueOnce({ fp, lease: "1" })
+        .mockResolvedValueOnce({ fp, lease: "2" });
+      transport
+        .mockRejectedValueOnce(failure)
+        .mockResolvedValueOnce({ success: true });
+
+      await expect(pool.call("search", "SQL")).resolves.toMatchObject({
+        provider: "FIRECRAWL",
+      });
+      expect(transport).toHaveBeenCalledTimes(2);
+      expect(acquire.mock.calls.map(([, , credits]) => credits)).toEqual([
+        2, 2,
+      ]);
+      expect(meter.mock.calls).toEqual([
+        ["firecrawl", 2 * generationConfig().FIRECRAWL_COST_MICRO_USD],
+        ["firecrawl", 2 * generationConfig().FIRECRAWL_COST_MICRO_USD],
+      ]);
+      expect(release.mock.calls).toEqual([
+        [fp, "1", status, 60000],
+        [fp, "2", 200, 60000],
+      ]);
+      expect(release.mock.invocationCallOrder[0]).toBeLessThan(
+        acquire.mock.invocationCallOrder[1] ?? 0,
+      );
+    },
+  );
+
+  it("returns an unavailable source after the second HTTP 408", async () => {
+    const { pool, acquire, release, transport } = setup();
+    const fp = digest("a").slice(0, 8);
+    acquire
+      .mockResolvedValueOnce({ fp, lease: "1" })
+      .mockResolvedValueOnce({ fp, lease: "2" });
+    transport.mockRejectedValue(new ProviderError(408));
+
+    const call = pool.call("search", "SQL");
+    await expect(call).rejects.toBeInstanceOf(FirecrawlUnavailable);
+    await expect(call).rejects.toMatchObject({ httpStatus: 408 });
+    expect(transport).toHaveBeenCalledTimes(2);
+    expect(release.mock.calls).toEqual([
+      [fp, "1", 408, 60000],
+      [fp, "2", 408, 60000],
+    ]);
+  });
+
+  it.each(["busy", "exhausted"] as const)(
+    "skips the retry if the Firecrawl pool is %s",
+    async (limit) => {
+      const { pool, acquire, transport } = setup();
+      acquire
+        .mockResolvedValueOnce({ fp: digest("a").slice(0, 8), lease: "1" })
+        .mockResolvedValueOnce(limit);
+      transport.mockRejectedValueOnce(new ProviderError(408));
+
+      await expect(pool.call("search", "SQL")).rejects.toBeInstanceOf(
+        FirecrawlUnavailable,
+      );
+      expect(acquire).toHaveBeenCalledTimes(2);
+      expect(transport).toHaveBeenCalledTimes(1);
+    },
+  );
+
   it("never calls another provider to evade a busy global window", async () => {
     const { pool, acquire, transport } = setup();
     acquire.mockResolvedValue("busy");

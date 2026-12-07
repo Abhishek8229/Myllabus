@@ -178,7 +178,7 @@ describe("worker retry, timeout and failure paths", () => {
       "https://docs.example.test/unit-2",
     );
     expect([timedOut.attemptsMade, (timedOut.stacktrace ?? []).length]).toEqual(
-      [2, 1],
+      [1, 0],
     );
     expect(await timedOut.isCompleted()).toBe(true);
     const waited = await queueFor(queueNames.sourceDiscover).getJob(
@@ -339,6 +339,14 @@ describe("worker retry, timeout and failure paths", () => {
     // verified sources. Planning evidence is optional, so only the topic build can fail here.
     await db.searchCache.deleteMany({});
     const courses = await db.course.count();
+    const timeout = stub.inject(
+      "Firecrawl search 408",
+      (url, body) =>
+        url.pathname === "/v2/search" &&
+        body.includes("Unfindable subject module 1"),
+      () => new HttpResponse(null, { status: 408 }),
+      2,
+    );
     stub.inject(
       "all providers 404",
       () => true,
@@ -355,6 +363,7 @@ describe("worker retry, timeout and failure paths", () => {
         status: "FAILED",
         errorCode: "NO_VERIFIED_SOURCES",
       });
+      expect(timeout.hits).toBe(2);
       await vi.waitFor(async () => {
         expect(
           (
@@ -406,6 +415,7 @@ describe("worker retry, timeout and failure paths", () => {
       expect(await db.course.count()).toBe(courses);
       // The refund makes the single daily generation available again.
       expect(await getRedis().zcard("gen:user:gamma")).toBe(0);
+      await resetProviderWindows();
       const retry = await generate(
         call("POST", "/api/courses/generate", {
           cookie: cookie("gamma"),

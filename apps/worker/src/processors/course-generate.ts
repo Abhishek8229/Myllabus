@@ -38,6 +38,7 @@ import {
   candidateSchema,
   digest,
   normalizeUrl,
+  FirecrawlUnavailable,
   ProviderExhausted,
   ReferenceUnavailable,
   searchProviders,
@@ -196,7 +197,7 @@ export async function processChild(job: Work, transport?: Transport) {
         await job.log("OpenAlex search skipped due to generation budget");
         return null;
       }
-      return skipUnavailableReference(job, error);
+      return skipUnavailableSource(job, error);
     }
   }
   if (job.queueName === queueNames.embedBatch) {
@@ -226,14 +227,15 @@ export async function processChild(job: Work, transport?: Transport) {
   try {
     return await ingest(id, candidate, transport);
   } catch (error) {
-    return skipUnavailableReference(job, error);
+    return skipUnavailableSource(job, error);
   }
 }
-async function skipUnavailableReference(job: Work, error: unknown) {
+async function skipUnavailableSource(job: Work, error: unknown) {
   if (error instanceof ProviderExhausted) {
     await job.log("Provider daily cap reached: " + error.provider);
     return null;
   }
+  if (error instanceof FirecrawlUnavailable) return null;
   if (!(error instanceof ReferenceUnavailable)) throw error;
   await job.log(
     "Reference provider result skipped (status " + String(error.status) + ")",

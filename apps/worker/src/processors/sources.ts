@@ -15,6 +15,7 @@ import {
   candidateSchema,
   documentSchema,
   normalizeUrl,
+  FirecrawlUnavailable,
   ProviderError,
   ProviderExhausted,
 } from "@myllabus/ingest";
@@ -37,6 +38,7 @@ import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import { ProviderBusy } from "@myllabus/ingest";
 import { dependencyDiagnostic, rememberDependencyFailure } from "./failure.ts";
+import { logger } from "../logger.ts";
 
 import type { request } from "@myllabus/ingest";
 export type Transport = typeof request;
@@ -73,6 +75,11 @@ async function trackSource<T>(
   } catch (error) {
     const diagnostic = dependencyDiagnostic(error);
     await rememberDependencyFailure(id, diagnostic);
+    if (error instanceof FirecrawlUnavailable)
+      logger.warn(
+        { generationId: id, diagnostic },
+        "Temporary Firecrawl failure, skipping source lookup",
+      );
     throw error;
   }
 }
