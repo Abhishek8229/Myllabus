@@ -179,17 +179,24 @@ signed-out CTAs). Without one, Google returns to `/welcome`, which sends learner
 enrollment, intake request or fork to `/explore` and everyone else to `/me`.
 
 **Course types.** Each type sets a whole-course study window (`studyWindows` in
-`packages/core/src/build/session.ts`): Crash Course 240 to 360 minutes, Essentials 600 to 720,
-Deep Mastery uncapped. No type caps the topic count; `COURSE_MAX_TOPICS` (40) applies to all.
+`packages/core/src/build/session.ts`): Crash Course 60 to 180 minutes (1 to 3 hours), Essentials
+240 to 420 (4 to 7 hours), Deep Mastery none. No type caps the topic count;
+`COURSE_MAX_TOPICS` (40) applies to all.
 
 - Crash Course and Essentials put `studyBudget` (type and window) in the planning brief. The
-  planner then uses the `backward-design.v3` and `backward-module.v7` prompts, which ask for
-  lighter depth per topic (tighter objectives and activities, concise resources) instead of fewer
-  topics. After approval, `fitStudyTime` scales the planned `estimatedMinutes` down to fit
-  `maxMinutes` without dropping, merging or reordering topics. Lesson durations shown to learners
-  still come from the verified sources' own lengths.
-- A Deep Mastery brief has no `studyBudget`, so it uses `backward-design.v4` and `backward-module.v8`, and builds in
-  15-minute sessions and resumes after 24 hours exactly as before course types existed.
+  planner then uses the `backward-design.v3` and `backward-module.v7` prompts, which treat the
+  window as a soft target and ask for lighter depth per topic (tighter objectives and
+  activities, concise resources) instead of fewer topics. Both bounds are soft: a course under
+  `minMinutes` is never padded or rejected, and after approval `fitStudyTime` leaves a total up
+  to 20% over `maxMinutes` alone and scales anything longer down to that soft ceiling, without
+  dropping, merging or reordering topics. Lesson durations shown to learners still come from
+  the verified sources' own lengths.
+- A Deep Mastery brief has no `studyBudget`: no upper limit and no minimum. It uses the
+  `backward-design.v4` and `backward-module.v8` prompts, which ask for the depth the subject
+  warrants and forbid filler, and builds in 15-minute sessions and resumes after 24 hours. A
+  finished Deep Mastery course under 240 minutes (the Essentials floor,
+  `deepMasteryShortMinutes`) is flagged by `readCourse` as `shortForTrack`, and the course page
+  shows a notice that the subject is narrow and nothing was cut.
 - Module drafts are scoped to their module. Every drafting prompt asks for only the named
   module's topics, never a key from the earlier-topic inventory, and an activity with role
   `integration` before the transfer task of a topic that builds on earlier capabilities.

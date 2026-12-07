@@ -2,7 +2,13 @@ import { describe, expect, it } from "vitest";
 import { contractVersion, syllabusSchema } from "@myllabus/ai";
 import type { StudyBudget, Syllabus } from "@myllabus/ai";
 import { approveCurriculum, auditCurriculum } from "./curriculum.ts";
-import { fitStudyTime, studyBudgetFor, studyWindows } from "./session.ts";
+import {
+  deepMasteryShortMinutes,
+  fitStudyTime,
+  isShortDeepMastery,
+  studyBudgetFor,
+  studyWindows,
+} from "./session.ts";
 
 /** A prerequisite chain of `minutes.length` topics that passes the deterministic audit. */
 function chain(minutes: number[], studyBudget?: StudyBudget): Syllabus {
@@ -111,22 +117,39 @@ const crash = studyBudgetFor("CRASH_COURSE");
 const essentials = studyBudgetFor("ESSENTIALS");
 
 describe("course type study budgets", () => {
-  it("gives each time-boxed course type its study window and leaves Deep Mastery uncapped", () => {
+  it("gives Crash Course 1 to 3 hours, Essentials 4 to 7 hours and leaves Deep Mastery open-ended", () => {
     expect(crash).toEqual({
       courseType: "CRASH_COURSE",
-      minMinutes: 240,
-      maxMinutes: 360,
+      minMinutes: 60,
+      maxMinutes: 180,
     });
     expect(essentials).toEqual({
       courseType: "ESSENTIALS",
-      minMinutes: 600,
-      maxMinutes: 720,
+      minMinutes: 240,
+      maxMinutes: 420,
     });
     expect(studyBudgetFor("DEEP_MASTERY")).toBeUndefined();
     expect(studyWindows.DEEP_MASTERY).toBeNull();
   });
 
-  it("fits a 40-topic Crash Course into 6 hours without dropping, merging or reordering topics", () => {
+  it("treats both bounds as soft: a little over is kept, under is never padded", () => {
+    // 200 minutes is past 3 hours but inside the 20% tolerance (216).
+    const over = chain([50, 50, 50, 50], crash);
+    expect(fitStudyTime(over)).toBe(over);
+    const under = chain([10, 10, 10, 10], essentials);
+    expect(fitStudyTime(under)).toBe(under);
+    expect(total(fitStudyTime(under))).toBe(40);
+  });
+
+  it("flags a finished Deep Mastery course as short only below the Essentials floor", () => {
+    expect(deepMasteryShortMinutes).toBe(240);
+    expect(isShortDeepMastery("DEEP_MASTERY", 150)).toBe(true);
+    expect(isShortDeepMastery("DEEP_MASTERY", 240)).toBe(false);
+    expect(isShortDeepMastery("DEEP_MASTERY", 0)).toBe(false);
+    expect(isShortDeepMastery("CRASH_COURSE", 90)).toBe(false);
+  });
+
+  it("scales a 40-topic Crash Course far over the window to its soft ceiling without dropping, merging or reordering topics", () => {
     const draft = chain(
       Array.from({ length: 40 }, () => 30),
       crash,
@@ -141,17 +164,18 @@ describe("course type study budgets", () => {
     expect(fitted.modules).toEqual(draft.modules);
     expect(fitted.maxTopics).toBe(40);
     expect(total(draft)).toBe(1200);
-    expect(total(fitted)).toBe(360);
-    expect(fitted.topics.every((t) => t.estimatedMinutes === 9)).toBe(true);
+    expect(total(fitted)).toBeLessThanOrEqual(216);
+    expect(total(fitted)).toBeGreaterThan(180);
+    expect(fitted.topics.every((t) => t.estimatedMinutes === 5)).toBe(true);
     expect(syllabusSchema.parse(fitted)).toEqual(fitted);
   });
 
-  it("scales uneven topics proportionally, keeps at least a minute each and never exceeds the window", () => {
+  it("scales uneven topics proportionally, keeps at least a minute each and never exceeds the soft ceiling", () => {
     const minutes = [240, 240, 240, 120, 60, 5, 1, 1, 90, 200];
     const fitted = fitStudyTime(chain(minutes, crash));
     const scaled = fitted.topics.map((t) => t.estimatedMinutes);
     expect(scaled).toHaveLength(minutes.length);
-    expect(total(fitted)).toBeLessThanOrEqual(360);
+    expect(total(fitted)).toBeLessThanOrEqual(216);
     expect(scaled.every((m) => m >= 1)).toBe(true);
     // Longer planned topics stay at least as long as shorter ones.
     for (let i = 0; i < minutes.length; i++)
@@ -175,7 +199,7 @@ describe("course type study budgets", () => {
       (s) => Promise.resolve(s),
     );
     expect(approved.topics).toHaveLength(40);
-    expect(total(approved)).toBeLessThanOrEqual(720);
+    expect(total(approved)).toBeLessThanOrEqual(504);
     expect(approved.reducedHardEdges).toHaveLength(39);
   });
 

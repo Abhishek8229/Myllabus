@@ -4,18 +4,40 @@
 import type { CourseType, Plan, StudyBudget, Syllabus } from "@myllabus/ai";
 
 /**
- * Whole-course study windows per course type, in minutes. Deep Mastery is uncapped and builds
- * every topic across as many sessions as it needs. No course type caps the topic count; the
- * COURSE_MAX_TOPICS ceiling applies to all of them.
+ * Whole-course study windows per course type, in minutes: Crash Course 1 to 3 hours, Essentials
+ * 4 to 7 hours. Both bounds are soft. The planner aims inside the window, a course a little
+ * outside it is never rejected, and only a course far over the top is scaled down (see
+ * `fitStudyTime`). Deep Mastery has no window, no upper limit and no minimum: it covers the
+ * subject as deeply as it warrants. No course type caps the topic count; the COURSE_MAX_TOPICS
+ * ceiling applies to all of them.
  */
 export const studyWindows = {
-  CRASH_COURSE: { minMinutes: 240, maxMinutes: 360 },
-  ESSENTIALS: { minMinutes: 600, maxMinutes: 720 },
+  CRASH_COURSE: { minMinutes: 60, maxMinutes: 180 },
+  ESSENTIALS: { minMinutes: 240, maxMinutes: 420 },
   DEEP_MASTERY: null,
 } as const satisfies Record<
   CourseType,
   { minMinutes: number; maxMinutes: number } | null
 >;
+/** How far past `maxMinutes` a time-boxed course may run before its minutes are scaled. */
+export const studyWindowTolerance = 0.2;
+/**
+ * A Deep Mastery course shorter than this came out short for its type: its subject is narrow
+ * enough that the full depth fits in less time than an Essentials course. The course page says
+ * so; the build never pads or rejects it.
+ */
+export const deepMasteryShortMinutes = studyWindows.ESSENTIALS.minMinutes;
+/** True for a Deep Mastery course (no study budget) shorter than `deepMasteryShortMinutes`. */
+export function isShortDeepMastery(
+  courseType: CourseType,
+  estimatedMinutes: number,
+) {
+  return (
+    courseType === "DEEP_MASTERY" &&
+    estimatedMinutes > 0 &&
+    estimatedMinutes < deepMasteryShortMinutes
+  );
+}
 
 /** The brief's study budget, or undefined for Deep Mastery. */
 export function studyBudgetFor(
@@ -36,22 +58,25 @@ function assertNever(value: never): never {
 }
 
 /**
- * Enforce the study budget on a frozen syllabus by scaling every topic's planned minutes down
- * proportionally until the total fits `maxMinutes`. Topics, order, keys and edges never change:
- * a shorter course type means lighter depth per topic, not fewer topics. A syllabus without a
- * budget, or already inside it, comes back unchanged.
+ * Apply the soft study budget to a frozen syllabus. A total up to `maxMinutes` plus
+ * `studyWindowTolerance` is left alone, and a total under `minMinutes` is never padded. Only a
+ * total beyond the tolerance has every topic's planned minutes scaled down proportionally to
+ * that soft ceiling. Topics, order, keys and edges never change: a shorter course type means
+ * lighter depth per topic, not fewer topics. A syllabus without a budget comes back unchanged.
  */
 export function fitStudyTime(syllabus: Syllabus): Syllabus {
   const budget = syllabus.intent.studyBudget;
   const total = syllabus.topics.reduce((sum, t) => sum + t.estimatedMinutes, 0);
-  if (!budget || total <= budget.maxMinutes) return syllabus;
-  const ratio = budget.maxMinutes / total;
+  if (!budget) return syllabus;
+  const ceiling = Math.round(budget.maxMinutes * (1 + studyWindowTolerance));
+  if (total <= ceiling) return syllabus;
+  const ratio = ceiling / total;
   const minutes = syllabus.topics.map((t) =>
     Math.max(1, Math.floor(t.estimatedMinutes * ratio)),
   );
   // Every topic keeps at least one minute; trim the longest until the total fits.
   for (
-    let over = minutes.reduce((a, b) => a + b, 0) - budget.maxMinutes;
+    let over = minutes.reduce((a, b) => a + b, 0) - ceiling;
     over > 0;
     over--
   ) {

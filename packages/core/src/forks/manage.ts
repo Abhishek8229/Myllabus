@@ -1,10 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { getDatabase, copyCurriculum } from "@myllabus/db";
 import type { Prisma } from "@myllabus/db";
-import { reviseForkLesson } from "@myllabus/ai";
+import { courseTypeSchema, reviseForkLesson } from "@myllabus/ai";
+import type { CourseType } from "@myllabus/ai";
 import { assertNoAbuseCooldown, guardField } from "../guard/screen.ts";
 import { admit, AccessError, courseId, readable } from "../courses/access.ts";
 import { buildSelect, buildView } from "../build/status.ts";
+import { isShortDeepMastery } from "../build/session.ts";
 import { z } from "zod";
 const title = z.string().trim().min(1).max(200),
   version = z.number().int().positive(),
@@ -57,6 +59,23 @@ async function editable(tx: Tx, actor: string, id: string) {
   if (row.kind !== "FORK" || row.ownerId !== actor)
     throw new AccessError(403, "FORBIDDEN");
   return row;
+}
+const trackBrief = z.object({
+  studyBudget: z.object({ courseType: courseTypeSchema }).optional(),
+});
+/**
+ * The course type of the generation behind a course (or its fork root), as in the public
+ * library: a brief without a study budget, or no generation at all, is Deep Mastery.
+ */
+async function courseTrack(rootId: string): Promise<CourseType> {
+  const job = await getDatabase().generationJob.findUnique({
+    where: { courseId: rootId },
+    select: { planningBrief: true },
+  });
+  return (
+    trackBrief.safeParse(job?.planningBrief).data?.studyBudget?.courseType ??
+    "DEEP_MASTERY"
+  );
 }
 export async function readCourse(actor: string | null, id: string, ip: string) {
   await admit("read", actor, ip);
@@ -131,9 +150,16 @@ export async function readCourse(actor: string | null, id: string, ip: string) {
   if (!row) throw new AccessError(404, "NOT_FOUND");
   // The owner's user ID stays server-side; readers only learn whether they own the course.
   const { ownerId, skillTreeEdges, upvotes, build, ...course } = row;
+  const view = build ? buildView(build) : null;
+  const track = await courseTrack(row.rootCourseId ?? row.id);
   return {
     ...course,
-    build: build ? buildView(build) : null,
+    track,
+    // Only a finished build has its final length: minutes grow as lessons are verified.
+    shortForTrack:
+      (!view || view.status === "COMPLETE") &&
+      isShortDeepMastery(track, row.estimatedMinutes),
+    build: view,
     isOwner: actor !== null && ownerId === actor,
     viewerUpvoted: upvotes.length > 0,
     edges: skillTreeEdges.map((e) => ({

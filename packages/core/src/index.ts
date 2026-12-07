@@ -27,6 +27,9 @@ export type { Intake } from "./intake/brief.ts";
 export {
   capPlan,
   studyWindows,
+  studyWindowTolerance,
+  deepMasteryShortMinutes,
+  isShortDeepMastery,
   studyBudgetFor,
   fitStudyTime,
   sessionWindow,

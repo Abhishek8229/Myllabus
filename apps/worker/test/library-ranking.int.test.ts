@@ -42,8 +42,8 @@ let stranger = "";
 
 const hash = (text: string) => createHash("sha256").update(text).digest("hex");
 const budgets = {
-  CRASH_COURSE: { courseType: "CRASH_COURSE", minMinutes: 240, maxMinutes: 360 },
-  ESSENTIALS: { courseType: "ESSENTIALS", minMinutes: 600, maxMinutes: 720 },
+  CRASH_COURSE: { courseType: "CRASH_COURSE", minMinutes: 60, maxMinutes: 180 },
+  ESSENTIALS: { courseType: "ESSENTIALS", minMinutes: 240, maxMinutes: 420 },
 } as const;
 
 async function lessons(courseId: string, sources: Kind[]) {

@@ -12,6 +12,7 @@ import {
   GitFork,
   Globe,
   Hammer,
+  Info,
   Layers,
   ListTree,
   Lock,
@@ -35,7 +36,8 @@ import type { ProgressStatus, SkipReason } from "../../lib/api.ts";
 import { cn } from "../../lib/cn.ts";
 import type { CourseDetail } from "../../lib/course.ts";
 import { allLessons, coursePath, formatMinutes, lessonPath, levelLabel, slugify } from "../../lib/course.ts";
-
+import { shortDeepMasteryNotice } from "../../lib/course-types.ts";
+import { trackLabels } from "../../lib/explore-filters.ts";
 
 import { editCourseAction, forkCourseAction } from "../forks/actions.ts";
 import { useApiFailure, useSession, useSignIn, useToast } from "../app/providers.client.tsx";
@@ -182,6 +184,7 @@ export function CourseView({ course }: { course: CourseDetail }) {
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
               <Badge tone="ember">{levelLabel(course.level)}</Badge>
+              <Badge>{trackLabels[course.track]}</Badge>
               <Badge>
                 <Layers /> {lessons.length} lessons
               </Badge>
@@ -204,6 +207,16 @@ export function CourseView({ course }: { course: CourseDetail }) {
               ) : null}
             </div>
             <p className="mt-4 max-w-3xl text-[15px] leading-7 text-stone-600">{course.summary}</p>
+            {course.shortForTrack ? (
+              <StatusBanner
+                tone="info"
+                icon={<Info />}
+                title={shortDeepMasteryNotice.title}
+                className="mt-4 max-w-3xl"
+              >
+                {shortDeepMasteryNotice.body}
+              </StatusBanner>
+            ) : null}
             {course.parentCourseId ? (
               <p className="mt-3 inline-flex items-center gap-1.5 text-sm text-stone-500">
                 <GitFork className="size-4" /> Forked from{" "}

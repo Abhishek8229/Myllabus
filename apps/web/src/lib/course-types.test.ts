@@ -5,8 +5,8 @@ import { intakeInput } from "./api.ts";
 describe("course type selector", () => {
   it("offers Crash Course, Essentials and Deep Mastery in that order, with Crash Course selected", () => {
     expect(courseTypeOptions.map((o) => [o.id, o.title, o.badge])).toEqual([
-      ["CRASH_COURSE", "Crash Course", "4–6 hrs"],
-      ["ESSENTIALS", "Essentials", "10–12 hrs"],
+      ["CRASH_COURSE", "Crash Course", "1–3 hrs"],
+      ["ESSENTIALS", "Essentials", "4–7 hrs"],
       ["DEEP_MASTERY", "Deep Mastery", "No time limit"],
     ]);
     expect(defaultCourseType).toBe("CRASH_COURSE");

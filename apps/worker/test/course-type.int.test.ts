@@ -60,8 +60,8 @@ it("keeps each course type in its own cache entry while defaulting to Crash Cour
 
   const briefs = jobs.map((j) => briefSchema.parse(j?.planningBrief));
   expect(briefs.map((b) => b.studyBudget)).toEqual([
-    { courseType: "CRASH_COURSE", minMinutes: 240, maxMinutes: 360 },
-    { courseType: "ESSENTIALS", minMinutes: 600, maxMinutes: 720 },
+    { courseType: "CRASH_COURSE", minMinutes: 60, maxMinutes: 180 },
+    { courseType: "ESSENTIALS", minMinutes: 240, maxMinutes: 420 },
     undefined,
   ]);
   // No course type caps the topic count.
