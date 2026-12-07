@@ -29,18 +29,36 @@ import { useRouter } from "next/navigation";
 import { useMemo, useRef, useState } from "react";
 import { Button, LinkButton } from "../../components/ui/button.tsx";
 import { Dialog } from "../../components/ui/dialog.client.tsx";
-import { Badge, Input, Label, ProgressRing, Spinner } from "../../components/ui/primitives.tsx";
+import {
+  Badge,
+  Input,
+  Label,
+  ProgressRing,
+  Spinner,
+} from "../../components/ui/primitives.tsx";
 import { Tabs } from "../../components/ui/tabs.client.tsx";
 import { deleteCourse } from "../../lib/api.ts";
 import type { ProgressStatus, SkipReason } from "../../lib/api.ts";
 import { cn } from "../../lib/cn.ts";
 import type { CourseDetail } from "../../lib/course.ts";
-import { allLessons, coursePath, formatMinutes, lessonPath, levelLabel, slugify } from "../../lib/course.ts";
+import {
+  allLessons,
+  coursePath,
+  formatMinutes,
+  lessonPath,
+  levelLabel,
+  slugify,
+} from "../../lib/course.ts";
 import { shortDeepMasteryNotice } from "../../lib/course-types.ts";
 import { trackLabels } from "../../lib/explore-filters.ts";
 
 import { editCourseAction, forkCourseAction } from "../forks/actions.ts";
-import { useApiFailure, useSession, useSignIn, useToast } from "../app/providers.client.tsx";
+import {
+  useApiFailure,
+  useSession,
+  useSignIn,
+  useToast,
+} from "../app/providers.client.tsx";
 import { StatusBanner } from "../app/states.tsx";
 import { UpvoteButton } from "../courses/course-card.client.tsx";
 import { useProgress, useCourseVisit } from "../learner/learner-state.ts";
@@ -49,7 +67,12 @@ import { CurriculumEditor } from "./editor.client.tsx";
 import type { EditCommand } from "./editor.client.tsx";
 import { courseCalendar, courseMarkdown, download } from "./export.ts";
 import { computeStates, isDone, summarize } from "./node-state.ts";
-import { LessonDrawer, OutlineView, SkillTree, TreeLegend } from "./tree.client.tsx";
+import {
+  LessonDrawer,
+  OutlineView,
+  SkillTree,
+  TreeLegend,
+} from "./tree.client.tsx";
 import { BuildPanel } from "./build-panel.client.tsx";
 
 type View = "tree" | "outline" | "edit";
@@ -78,12 +101,17 @@ export function CourseView({ course }: { course: CourseDetail }) {
   const [exportOpen, setExportOpen] = useState(false);
 
   const lessons = useMemo(() => allLessons(course), [course]);
-  const { states, prereqs } = useMemo(() => computeStates(course, progress), [course, progress]);
+  const { states, prereqs } = useMemo(
+    () => computeStates(course, progress),
+    [course, progress],
+  );
   const stats = summarize(states);
-  const next = lessons.find((l) => states.get(l.id) === "in-progress") ?? lessons.find((l) => {
-    const s = states.get(l.id);
-    return s === "available" || s === "metadata-only";
-  });
+  const next =
+    lessons.find((l) => states.get(l.id) === "in-progress") ??
+    lessons.find((l) => {
+      const s = states.get(l.id);
+      return s === "available" || s === "metadata-only";
+    });
   const owner = course.isOwner;
   const building = course.build !== null && course.build.status !== "COMPLETE";
 
@@ -94,7 +122,9 @@ export function CourseView({ course }: { course: CourseDetail }) {
     const result = await editCourseAction(course.id, { ...cmd, version });
     setBusy(null);
     if (!result.ok) {
-      handle(result, { action: cmd.action === "regenerate" ? "artifact" : "edit" });
+      handle(result, {
+        action: cmd.action === "regenerate" ? "artifact" : "edit",
+      });
       return false;
     }
     setVersion(result.value.version);
@@ -103,9 +133,20 @@ export function CourseView({ course }: { course: CourseDetail }) {
     return true;
   }
 
-  async function updateMeta(patch: { title?: string; visibility?: "PUBLIC" | "UNLISTED" | "PRIVATE"; status?: "DRAFT" | "PUBLISHED" }, label: string) {
+  async function updateMeta(
+    patch: {
+      title?: string;
+      visibility?: "PUBLIC" | "UNLISTED" | "PRIVATE";
+      status?: "DRAFT" | "PUBLISHED";
+    },
+    label: string,
+  ) {
     setBusy("settings");
-    const result = await editCourseAction(course.id, { action: "update", version, ...patch });
+    const result = await editCourseAction(course.id, {
+      action: "update",
+      version,
+      ...patch,
+    });
     setBusy(null);
     if (!result.ok) {
       handle(result, { action: "edit" });
@@ -119,7 +160,9 @@ export function CourseView({ course }: { course: CourseDetail }) {
 
   async function fork() {
     if (!viewer) {
-      openSignIn({ reason: "Sign in to fork this course into a private copy you can edit." });
+      openSignIn({
+        reason: "Sign in to fork this course into a private copy you can edit.",
+      });
       return;
     }
     setBusy("fork");
@@ -184,13 +227,13 @@ export function CourseView({ course }: { course: CourseDetail }) {
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
               <Badge tone="ember">{levelLabel(course.level)}</Badge>
-              <Badge>{trackLabels[course.track]}</Badge>
               <Badge>
                 <Layers /> {lessons.length} lessons
               </Badge>
               <Badge>
                 <Clock /> {formatMinutes(course.estimatedMinutes)}
               </Badge>
+              <Badge>{trackLabels[course.track]}</Badge>
               {course.kind === "FORK" ? (
                 <Badge tone="info">
                   <GitFork /> Fork
@@ -198,15 +241,31 @@ export function CourseView({ course }: { course: CourseDetail }) {
               ) : null}
               {owner ? (
                 <>
-                  <Badge tone={course.status === "PUBLISHED" ? "success" : "neutral"}>{course.status === "PUBLISHED" ? "Published" : "Draft"}</Badge>
+                  <Badge
+                    tone={course.status === "PUBLISHED" ? "success" : "neutral"}
+                  >
+                    {course.status === "PUBLISHED" ? "Published" : "Draft"}
+                  </Badge>
                   <Badge>
-                    {course.visibility === "PUBLIC" ? <Globe /> : course.visibility === "UNLISTED" ? <Eye /> : <Lock />}
-                    {course.visibility === "PUBLIC" ? "Public" : course.visibility === "UNLISTED" ? "Unlisted" : "Private"}
+                    {course.visibility === "PUBLIC" ? (
+                      <Globe />
+                    ) : course.visibility === "UNLISTED" ? (
+                      <Eye />
+                    ) : (
+                      <Lock />
+                    )}
+                    {course.visibility === "PUBLIC"
+                      ? "Public"
+                      : course.visibility === "UNLISTED"
+                        ? "Unlisted"
+                        : "Private"}
                   </Badge>
                 </>
               ) : null}
             </div>
-            <p className="mt-4 max-w-3xl text-[15px] leading-7 text-stone-600">{course.summary}</p>
+            <p className="mt-4 max-w-3xl text-[15px] leading-7 text-stone-600">
+              {course.summary}
+            </p>
             {course.shortForTrack ? (
               <StatusBanner
                 tone="info"
@@ -220,23 +279,30 @@ export function CourseView({ course }: { course: CourseDetail }) {
             {course.parentCourseId ? (
               <p className="mt-3 inline-flex items-center gap-1.5 text-sm text-stone-500">
                 <GitFork className="size-4" /> Forked from{" "}
-                <Link href={`/c/${course.parentCourseId}/source`} className="font-medium text-stone-800 underline decoration-stone-300 underline-offset-2 hover:decoration-stone-800">
+                <Link
+                  href={`/c/${course.parentCourseId}/source`}
+                  className="font-medium text-stone-800 underline decoration-stone-300 underline-offset-2 hover:decoration-stone-800"
+                >
                   the original course
                 </Link>
               </p>
             ) : null}
             <div className="mt-5 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-stone-600">
               <span className="inline-flex items-center gap-1.5">
-                <Users className="size-4" /> {course.enrollmentCount} {course.enrollmentCount === 1 ? "learner" : "learners"}
+                <Users className="size-4" /> {course.enrollmentCount}{" "}
+                {course.enrollmentCount === 1 ? "learner" : "learners"}
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <GitFork className="size-4" /> {course.forkCount} {course.forkCount === 1 ? "fork" : "forks"}
+                <GitFork className="size-4" /> {course.forkCount}{" "}
+                {course.forkCount === 1 ? "fork" : "forks"}
               </span>
             </div>
           </div>
           <div className="flex shrink-0 items-center gap-4 lg:w-72 lg:border-l lg:border-stone-200 lg:pl-6">
             <ProgressRing value={stats.pct} size={64} stroke={6}>
-              <span className="font-display text-sm font-semibold text-stone-900 tabular-nums">{Math.round(stats.pct)}%</span>
+              <span className="font-display text-sm font-semibold text-stone-900 tabular-nums">
+                {Math.round(stats.pct)}%
+              </span>
             </ProgressRing>
             <div className="text-sm">
               <p className="font-medium text-stone-900">Your progress</p>
@@ -249,11 +315,15 @@ export function CourseView({ course }: { course: CourseDetail }) {
         <div className="mt-6 flex flex-wrap items-center gap-2 border-t border-stone-100 pt-5">
           {next ? (
             <LinkButton href={lessonPath(course.id, next.id)}>
-              <Play /> {stats.done + stats.known > 0 ? "Continue" : "Start learning"}
+              <Play />{" "}
+              {stats.done + stats.known > 0 ? "Continue" : "Start learning"}
             </LinkButton>
           ) : building ? (
             <Badge tone="info" className="h-10 px-4 text-sm">
-              <Hammer /> {lessons.length ? "More lessons on the way" : "Building your first lesson"}
+              <Hammer />{" "}
+              {lessons.length
+                ? "More lessons on the way"
+                : "Building your first lesson"}
             </Badge>
           ) : (
             <Badge tone="success" className="h-10 px-4 text-sm">
@@ -262,22 +332,36 @@ export function CourseView({ course }: { course: CourseDetail }) {
           )}
           {owner ? (
             <>
-              <Button variant={view === "edit" ? "dark" : "outline"} onClick={() => {
-                setView(view === "edit" ? "tree" : "edit");
-              }}>
-                <Pencil /> {view === "edit" ? "Done editing" : "Edit curriculum"}
+              <Button
+                variant={view === "edit" ? "dark" : "outline"}
+                onClick={() => {
+                  setView(view === "edit" ? "tree" : "edit");
+                }}
+              >
+                <Pencil />{" "}
+                {view === "edit" ? "Done editing" : "Edit curriculum"}
               </Button>
-              <Button variant="outline" onClick={() => {
-                setSettingsOpen(true);
-              }}>
+              <Button
+                variant="outline"
+                onClick={() => {
+                  setSettingsOpen(true);
+                }}
+              >
                 <Settings /> Settings
               </Button>
             </>
           ) : (
-            <Button variant="outline" onClick={() => {
-              if (!viewer) openSignIn({ reason: "Sign in to fork this course into a private copy you can edit." });
-              else setForkOpen(true);
-            }}>
+            <Button
+              variant="outline"
+              onClick={() => {
+                if (!viewer)
+                  openSignIn({
+                    reason:
+                      "Sign in to fork this course into a private copy you can edit.",
+                  });
+                else setForkOpen(true);
+              }}
+            >
               <GitFork /> Fork &amp; improve
             </Button>
           )}
@@ -287,66 +371,107 @@ export function CourseView({ course }: { course: CourseDetail }) {
             initial={course.viewerUpvoted}
           />
           <ShareMenu url={shareUrl} title={course.title} />
-          <Button variant="ghost" onClick={() => {
-            setExportOpen(true);
-          }}>
+          <Button
+            variant="ghost"
+            onClick={() => {
+              setExportOpen(true);
+            }}
+          >
             <Download /> Export
           </Button>
         </div>
       </div>
 
       {!viewer ? (
-        <StatusBanner tone="neutral" icon={<Lock />} title="Progress is saved on this device only" action={
-          <Button size="sm" variant="dark" onClick={() => {
-            openSignIn({ reason: "Sign in to keep your progress, streak and notes with your account." });
-          }}>
-            Sign in
-          </Button>
-        }>
+        <StatusBanner
+          tone="neutral"
+          icon={<Lock />}
+          title="Progress is saved on this device only"
+          action={
+            <Button
+              size="sm"
+              variant="dark"
+              onClick={() => {
+                openSignIn({
+                  reason:
+                    "Sign in to keep your progress, streak and notes with your account.",
+                });
+              }}
+            >
+              Sign in
+            </Button>
+          }
+        >
           Sign in to fork this course, ask the tutor and keep your streak.
         </StatusBanner>
       ) : null}
 
-      {course.build ? <BuildPanel course={{ ...course, build: course.build }} /> : null}
+      {course.build ? (
+        <BuildPanel course={{ ...course, build: course.build }} />
+      ) : null}
 
       {/* Roadmap */}
       {lessons.length ? (
-      <div className="rounded-3xl bg-white/70 p-4 shadow-card ring-1 ring-stone-200/60 sm:p-6">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <Tabs
-            label="Roadmap view"
-            value={view}
-            onChange={setView}
-            items={[
-              { key: "tree", label: "Skill tree", icon: <Network /> },
-              { key: "outline", label: "Outline", icon: <ListTree /> },
-              ...(owner ? [{ key: "edit" as const, label: "Edit", icon: <Pencil /> }] : []),
-            ]}
-          />
-          {view !== "edit" ? <TreeLegend /> : <p className="text-sm text-stone-500">Changes apply to your fork right away.</p>}
+        <div className="rounded-3xl bg-white/70 p-4 shadow-card ring-1 ring-stone-200/60 sm:p-6">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <Tabs
+              label="Roadmap view"
+              value={view}
+              onChange={setView}
+              items={[
+                { key: "tree", label: "Skill tree", icon: <Network /> },
+                { key: "outline", label: "Outline", icon: <ListTree /> },
+                ...(owner
+                  ? [{ key: "edit" as const, label: "Edit", icon: <Pencil /> }]
+                  : []),
+              ]}
+            />
+            {view !== "edit" ? (
+              <TreeLegend />
+            ) : (
+              <p className="text-sm text-stone-500">
+                Changes apply to your fork right away.
+              </p>
+            )}
+          </div>
+          <div className="mt-6">
+            {view === "tree" ? (
+              <div className="grid-dots rounded-2xl">
+                <SkillTree
+                  course={course}
+                  states={states}
+                  onOpen={setSelected}
+                />
+              </div>
+            ) : view === "outline" ? (
+              <OutlineView
+                course={course}
+                states={states}
+                onOpen={setSelected}
+              />
+            ) : (
+              <CurriculumEditor course={course} busy={busy} onEdit={edit} />
+            )}
+          </div>
         </div>
-        <div className="mt-6">
-          {view === "tree" ? (
-            <div className="grid-dots rounded-2xl">
-              <SkillTree course={course} states={states} onOpen={setSelected} />
-            </div>
-          ) : view === "outline" ? (
-            <OutlineView course={course} states={states} onOpen={setSelected} />
-          ) : (
-            <CurriculumEditor course={course} busy={busy} onEdit={edit} />
-          )}
-        </div>
-      </div>
       ) : null}
 
       <LessonDrawer
         course={course}
         lesson={selectedLesson}
-        state={selectedLesson ? (states.get(selectedLesson.id) ?? "available") : "available"}
-        prerequisites={(selected ? (prereqs.get(selected) ?? []) : []).flatMap((id) => {
-          const l = lessons.find((x) => x.id === id);
-          return l ? [{ id, title: l.title, state: states.get(id) ?? "available" }] : [];
-        })}
+        state={
+          selectedLesson
+            ? (states.get(selectedLesson.id) ?? "available")
+            : "available"
+        }
+        prerequisites={(selected ? (prereqs.get(selected) ?? []) : []).flatMap(
+          (id) => {
+            const l = lessons.find((x) => x.id === id);
+            return l
+              ? [{ id, title: l.title, state: states.get(id) ?? "available" }]
+              : [];
+          },
+        )}
         onClose={() => {
           setSelected(null);
         }}
@@ -364,9 +489,12 @@ export function CourseView({ course }: { course: CourseDetail }) {
         description="You'll get a private draft copy with every module, lesson and quiz. Rename, reorder or trim it, then publish it as your own version."
         footer={
           <>
-            <Button variant="outline" onClick={() => {
-              setForkOpen(false);
-            }}>
+            <Button
+              variant="outline"
+              onClick={() => {
+                setForkOpen(false);
+              }}
+            >
               Cancel
             </Button>
             <Button onClick={() => void fork()} disabled={busy === "fork"}>
@@ -395,15 +523,25 @@ export function CourseView({ course }: { course: CourseDetail }) {
           setExportOpen(false);
         }}
         onMarkdown={() => {
-          download(`${slugify(course.title)}.md`, courseMarkdown(course, states, window.location.origin), "text/markdown");
+          download(
+            `${slugify(course.title)}.md`,
+            courseMarkdown(course, states, window.location.origin),
+            "text/markdown",
+          );
         }}
         onCalendar={(schedule) => {
-          download(`${slugify(course.title)}-study-plan.ics`, courseCalendar(course, states, schedule, window.location.origin), "text/calendar");
+          download(
+            `${slugify(course.title)}-study-plan.ics`,
+            courseCalendar(course, states, schedule, window.location.origin),
+            "text/calendar",
+          );
         }}
-        remaining={lessons.filter((l) => {
-          const s = states.get(l.id);
-          return !(s && isDone(s));
-        }).length}
+        remaining={
+          lessons.filter((l) => {
+            const s = states.get(l.id);
+            return !(s && isDone(s));
+          }).length
+        }
       />
     </div>
   );
@@ -415,7 +553,10 @@ function ShareMenu({ url, title }: { url: string; title: string }) {
     <Button
       variant="ghost"
       onClick={() => {
-        if (typeof navigator.share === "function" && window.matchMedia("(pointer: coarse)").matches) {
+        if (
+          typeof navigator.share === "function" &&
+          window.matchMedia("(pointer: coarse)").matches
+        ) {
           void navigator.share({ title, url }).catch(() => undefined);
           return;
         }
@@ -444,7 +585,14 @@ function SettingsDrawer({
   onClose: () => void;
   course: CourseDetail;
   busy: string | null;
-  onUpdate: (patch: { title?: string; visibility?: "PUBLIC" | "UNLISTED" | "PRIVATE"; status?: "DRAFT" | "PUBLISHED" }, label: string) => Promise<boolean>;
+  onUpdate: (
+    patch: {
+      title?: string;
+      visibility?: "PUBLIC" | "UNLISTED" | "PRIVATE";
+      status?: "DRAFT" | "PUBLISHED";
+    },
+    label: string,
+  ) => Promise<boolean>;
   onDelete: () => Promise<void>;
 }) {
   const [title, setTitle] = useState(course.title);
@@ -458,49 +606,101 @@ function SettingsDrawer({
   }
 
   const options = [
-    { value: "PUBLIC", label: "Public", body: "Listed in Explore. Anyone can read and fork it.", icon: Globe },
-    { value: "UNLISTED", label: "Unlisted", body: "Not listed. Anyone with the link can read it.", icon: Eye },
-    { value: "PRIVATE", label: "Private", body: "Only you can see it.", icon: Lock },
+    {
+      value: "PUBLIC",
+      label: "Public",
+      body: "Listed in Explore. Anyone can read and fork it.",
+      icon: Globe,
+    },
+    {
+      value: "UNLISTED",
+      label: "Unlisted",
+      body: "Not listed. Anyone with the link can read it.",
+      icon: Eye,
+    },
+    {
+      value: "PRIVATE",
+      label: "Private",
+      body: "Only you can see it.",
+      icon: Lock,
+    },
   ] as const;
 
   return (
-    <Dialog open={open} onClose={onClose} variant="right" title="Course settings" description="Changes save immediately and apply only to your fork.">
+    <Dialog
+      open={open}
+      onClose={onClose}
+      variant="right"
+      title="Course settings"
+      description="Changes save immediately and apply only to your fork."
+    >
       <div className="space-y-8">
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            if (title.trim() && title.trim() !== course.title) void onUpdate({ title: title.trim() }, "Title updated");
+            if (title.trim() && title.trim() !== course.title)
+              void onUpdate({ title: title.trim() }, "Title updated");
           }}
         >
           <Label htmlFor="course-title">Title</Label>
           <div className="mt-2 flex gap-2">
-            <Input id="course-title" value={title} maxLength={200} onChange={(e) => {
-              setTitle(e.target.value);
-            }} />
-            <Button type="submit" variant="dark" disabled={busy !== null || !title.trim() || title.trim() === course.title}>
+            <Input
+              id="course-title"
+              value={title}
+              maxLength={200}
+              onChange={(e) => {
+                setTitle(e.target.value);
+              }}
+            />
+            <Button
+              type="submit"
+              variant="dark"
+              disabled={
+                busy !== null || !title.trim() || title.trim() === course.title
+              }
+            >
               Save
             </Button>
           </div>
         </form>
 
         <fieldset>
-          <legend className="text-sm font-medium text-stone-800">Visibility</legend>
+          <legend className="text-sm font-medium text-stone-800">
+            Visibility
+          </legend>
           <div className="mt-2 space-y-2">
             {options.map((o) => (
-              <label key={o.value} className={cn("press-spring flex cursor-pointer items-start gap-3 rounded-xl p-3.5 ring-1", course.visibility === o.value ? "bg-ember-50 ring-ember-300" : "ring-stone-200 hover:bg-stone-50")}>
+              <label
+                key={o.value}
+                className={cn(
+                  "press-spring flex cursor-pointer items-start gap-3 rounded-xl p-3.5 ring-1",
+                  course.visibility === o.value
+                    ? "bg-ember-50 ring-ember-300"
+                    : "ring-stone-200 hover:bg-stone-50",
+                )}
+              >
                 <input
                   type="radio"
                   name="visibility"
                   value={o.value}
                   checked={course.visibility === o.value}
                   disabled={busy !== null}
-                  onChange={() => void onUpdate({ visibility: o.value }, `Visibility set to ${o.label}`)}
+                  onChange={() =>
+                    void onUpdate(
+                      { visibility: o.value },
+                      `Visibility set to ${o.label}`,
+                    )
+                  }
                   className="mt-1 accent-ember-600"
                 />
                 <o.icon className="mt-0.5 size-4 shrink-0 text-stone-500" />
                 <span>
-                  <span className="block text-sm font-medium text-stone-900">{o.label}</span>
-                  <span className="block text-[13px] text-stone-600">{o.body}</span>
+                  <span className="block text-sm font-medium text-stone-900">
+                    {o.label}
+                  </span>
+                  <span className="block text-[13px] text-stone-600">
+                    {o.body}
+                  </span>
                 </span>
               </label>
             ))}
@@ -509,8 +709,14 @@ function SettingsDrawer({
 
         <div className="flex items-center justify-between gap-4 rounded-xl p-4 ring-1 ring-stone-200">
           <div>
-            <p className="text-sm font-medium text-stone-900">{course.status === "PUBLISHED" ? "Published" : "Draft"}</p>
-            <p className="text-[13px] text-stone-600">{course.status === "PUBLISHED" ? "Others can open it, based on visibility." : "Only you can see a draft, whatever its visibility."}</p>
+            <p className="text-sm font-medium text-stone-900">
+              {course.status === "PUBLISHED" ? "Published" : "Draft"}
+            </p>
+            <p className="text-[13px] text-stone-600">
+              {course.status === "PUBLISHED"
+                ? "Others can open it, based on visibility."
+                : "Only you can see a draft, whatever its visibility."}
+            </p>
           </div>
           <button
             type="button"
@@ -518,33 +724,78 @@ function SettingsDrawer({
             aria-checked={course.status === "PUBLISHED"}
             aria-label="Published"
             disabled={busy !== null}
-            onClick={() => void onUpdate({ status: course.status === "PUBLISHED" ? "DRAFT" : "PUBLISHED" }, course.status === "PUBLISHED" ? "Moved back to draft" : "Published")}
-            className={cn("press-spring relative h-7 w-12 shrink-0 rounded-full disabled:opacity-50", course.status === "PUBLISHED" ? "bg-ember-500" : "bg-stone-300")}
+            onClick={() =>
+              void onUpdate(
+                {
+                  status: course.status === "PUBLISHED" ? "DRAFT" : "PUBLISHED",
+                },
+                course.status === "PUBLISHED"
+                  ? "Moved back to draft"
+                  : "Published",
+              )
+            }
+            className={cn(
+              "press-spring relative h-7 w-12 shrink-0 rounded-full disabled:opacity-50",
+              course.status === "PUBLISHED" ? "bg-ember-500" : "bg-stone-300",
+            )}
           >
-            <span className={cn("absolute top-1 left-1 size-5 rounded-full bg-white shadow transition-transform duration-500 ease-spring", course.status === "PUBLISHED" && "translate-x-5")} />
+            <span
+              className={cn(
+                "absolute top-1 left-1 size-5 rounded-full bg-white shadow transition-transform duration-500 ease-spring",
+                course.status === "PUBLISHED" && "translate-x-5",
+              )}
+            />
           </button>
         </div>
 
         <div className="rounded-2xl p-4 ring-1 ring-red-200">
-          <button type="button" className="flex w-full items-center justify-between text-left" aria-expanded={danger} onClick={() => {
-            setDanger((d) => !d);
-            window.setTimeout(() => deleteInput.current?.focus(), 50);
-          }}>
+          <button
+            type="button"
+            className="flex w-full items-center justify-between text-left"
+            aria-expanded={danger}
+            onClick={() => {
+              setDanger((d) => !d);
+              window.setTimeout(() => deleteInput.current?.focus(), 50);
+            }}
+          >
             <span>
-              <span className="block text-sm font-semibold text-red-800">Delete this course</span>
-              <span className="block text-[13px] text-stone-600">Removes your fork for everyone. This can&apos;t be undone.</span>
+              <span className="block text-sm font-semibold text-red-800">
+                Delete this course
+              </span>
+              <span className="block text-[13px] text-stone-600">
+                Removes your fork for everyone. This can&apos;t be undone.
+              </span>
             </span>
-            <ChevronDown className={cn("size-4 text-stone-500 transition-transform duration-500 ease-spring", danger && "rotate-180")} />
+            <ChevronDown
+              className={cn(
+                "size-4 text-stone-500 transition-transform duration-500 ease-spring",
+                danger && "rotate-180",
+              )}
+            />
           </button>
           {danger ? (
             <div className="mt-4 space-y-3">
-              <Label htmlFor="confirm-delete" className="text-[13px] font-normal text-stone-700">
-                Type <strong className="font-semibold">{course.title}</strong> to confirm.
+              <Label
+                htmlFor="confirm-delete"
+                className="text-[13px] font-normal text-stone-700"
+              >
+                Type <strong className="font-semibold">{course.title}</strong>{" "}
+                to confirm.
               </Label>
-              <Input id="confirm-delete" ref={deleteInput} value={confirm} onChange={(e) => {
-                setConfirm(e.target.value);
-              }} />
-              <Button variant="danger" className="w-full" disabled={confirm !== course.title || busy !== null} onClick={() => void onDelete()}>
+              <Input
+                id="confirm-delete"
+                ref={deleteInput}
+                value={confirm}
+                onChange={(e) => {
+                  setConfirm(e.target.value);
+                }}
+              />
+              <Button
+                variant="danger"
+                className="w-full"
+                disabled={confirm !== course.title || busy !== null}
+                onClick={() => void onDelete()}
+              >
                 {busy === "delete" ? <Spinner /> : <Trash />} Delete forever
               </Button>
             </div>
@@ -557,28 +808,66 @@ function SettingsDrawer({
 
 const dayNames = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
-function ExportDialog({ open, onClose, onMarkdown, onCalendar, remaining }: { open: boolean; onClose: () => void; onMarkdown: () => void; onCalendar: (s: { days: number[]; minutesPerDay: number; time: string }) => void; remaining: number }) {
+function ExportDialog({
+  open,
+  onClose,
+  onMarkdown,
+  onCalendar,
+  remaining,
+}: {
+  open: boolean;
+  onClose: () => void;
+  onMarkdown: () => void;
+  onCalendar: (s: {
+    days: number[];
+    minutesPerDay: number;
+    time: string;
+  }) => void;
+  remaining: number;
+}) {
   const [days, setDays] = useState([1, 2, 3, 4, 5]);
   const [minutes, setMinutes] = useState(30);
   const [time, setTime] = useState("19:00");
   return (
-    <Dialog open={open} onClose={onClose} title="Export this course" description="Take your syllabus with you.">
+    <Dialog
+      open={open}
+      onClose={onClose}
+      title="Export this course"
+      description="Take your syllabus with you."
+    >
       <div className="space-y-5">
-        <button type="button" onClick={onMarkdown} className="flex w-full items-start gap-3 rounded-2xl p-4 text-left ring-1 ring-stone-200 hover:bg-stone-50">
+        <button
+          type="button"
+          onClick={onMarkdown}
+          className="flex w-full items-start gap-3 rounded-2xl p-4 text-left ring-1 ring-stone-200 hover:bg-stone-50"
+        >
           <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-stone-100">
             <FileText className="size-4 text-stone-700" />
           </span>
           <span>
-            <span className="block text-sm font-semibold text-stone-900">Markdown syllabus</span>
-            <span className="block text-[13px] leading-5 text-stone-600">Every module and lesson, its source link and your checkmarks. Works in Notion, Obsidian and GitHub.</span>
+            <span className="block text-sm font-semibold text-stone-900">
+              Markdown syllabus
+            </span>
+            <span className="block text-[13px] leading-5 text-stone-600">
+              Every module and lesson, its source link and your checkmarks.
+              Works in Notion, Obsidian and GitHub.
+            </span>
           </span>
         </button>
         <div className="rounded-2xl p-4 ring-1 ring-stone-200">
           <p className="flex items-center gap-2 text-sm font-semibold text-stone-900">
-            <CalendarDays className="size-4 text-stone-600" /> Study plan for your calendar
+            <CalendarDays className="size-4 text-stone-600" /> Study plan for
+            your calendar
           </p>
-          <p className="mt-1 text-[13px] text-stone-600">Schedules the {remaining} lessons you haven&apos;t finished. Re-importing updates events instead of duplicating them.</p>
-          <div className="mt-4 flex flex-wrap gap-1.5" role="group" aria-label="Study days">
+          <p className="mt-1 text-[13px] text-stone-600">
+            Schedules the {remaining} lessons you haven&apos;t finished.
+            Re-importing updates events instead of duplicating them.
+          </p>
+          <div
+            className="mt-4 flex flex-wrap gap-1.5"
+            role="group"
+            aria-label="Study days"
+          >
             {dayNames.map((d, i) => {
               const on = days.includes(i);
               return (
@@ -587,9 +876,16 @@ function ExportDialog({ open, onClose, onMarkdown, onCalendar, remaining }: { op
                   type="button"
                   aria-pressed={on}
                   onClick={() => {
-                    setDays((all) => (on ? all.filter((x) => x !== i) : [...all, i].sort()));
+                    setDays((all) =>
+                      on ? all.filter((x) => x !== i) : [...all, i].sort(),
+                    );
                   }}
-                  className={cn("press-spring h-9 w-11 rounded-lg text-[13px] font-medium ring-1", on ? "bg-ink-900 text-white ring-ink-900" : "text-stone-600 ring-stone-200 hover:bg-stone-50")}
+                  className={cn(
+                    "press-spring h-9 w-11 rounded-lg text-[13px] font-medium ring-1",
+                    on
+                      ? "bg-ink-900 text-white ring-ink-900"
+                      : "text-stone-600 ring-stone-200 hover:bg-stone-50",
+                  )}
                 >
                   {d}
                 </button>
@@ -601,22 +897,43 @@ function ExportDialog({ open, onClose, onMarkdown, onCalendar, remaining }: { op
               <Label htmlFor="export-minutes" className="text-[13px]">
                 Minutes a day
               </Label>
-              <Input id="export-minutes" type="number" min={5} max={480} step={5} value={minutes} onChange={(e) => {
-                setMinutes(Math.min(480, Math.max(5, Number(e.target.value) || 30)));
-              }} className="mt-1" />
+              <Input
+                id="export-minutes"
+                type="number"
+                min={5}
+                max={480}
+                step={5}
+                value={minutes}
+                onChange={(e) => {
+                  setMinutes(
+                    Math.min(480, Math.max(5, Number(e.target.value) || 30)),
+                  );
+                }}
+                className="mt-1"
+              />
             </div>
             <div>
               <Label htmlFor="export-time" className="text-[13px]">
                 Start time
               </Label>
-              <Input id="export-time" type="time" value={time} onChange={(e) => {
-                setTime(e.target.value || "19:00");
-              }} className="mt-1" />
+              <Input
+                id="export-time"
+                type="time"
+                value={time}
+                onChange={(e) => {
+                  setTime(e.target.value || "19:00");
+                }}
+                className="mt-1"
+              />
             </div>
           </div>
-          <Button className="mt-4 w-full" disabled={!days.length || remaining === 0} onClick={() => {
-            onCalendar({ days, minutesPerDay: minutes, time });
-          }}>
+          <Button
+            className="mt-4 w-full"
+            disabled={!days.length || remaining === 0}
+            onClick={() => {
+              onCalendar({ days, minutesPerDay: minutes, time });
+            }}
+          >
             <CalendarDays /> Download .ics
           </Button>
         </div>

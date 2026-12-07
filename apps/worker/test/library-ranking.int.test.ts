@@ -48,7 +48,11 @@ const budgets = {
 
 async function lessons(courseId: string, sources: Kind[]) {
   const db = getDatabase();
-  const moduleId = (await db.module.create({ data: { courseId, position: 1024, title: "Basics" } })).id;
+  const moduleId = (
+    await db.module.create({
+      data: { courseId, position: 1024, title: "Basics" },
+    })
+  ).id;
   for (const [i, kind] of sources.entries()) {
     const n = String(i + 1);
     await db.lesson.create({
@@ -67,10 +71,21 @@ async function lessons(courseId: string, sources: Kind[]) {
         contentTokenCount: 1,
         sourceTitle: "Source " + n,
         ...(kind === "video"
-          ? { sourceType: "YOUTUBE_VIDEO", sourceUrl: "https://www.youtube.com/watch?v=abcdefghij" + n, youtubeVideoId: "abcdefghij" + n }
+          ? {
+              sourceType: "YOUTUBE_VIDEO",
+              sourceUrl: "https://www.youtube.com/watch?v=abcdefghij" + n,
+              youtubeVideoId: "abcdefghij" + n,
+            }
           : kind === "repo"
-            ? { sourceType: "GITHUB_README", sourceUrl: "https://github.com/fixture/repo" + n, githubRepoFullName: "fixture/repo" + n }
-            : { sourceType: "WEB_ARTICLE", sourceUrl: "https://fixture.test/" + courseId + "/" + n }),
+            ? {
+                sourceType: "GITHUB_README",
+                sourceUrl: "https://github.com/fixture/repo" + n,
+                githubRepoFullName: "fixture/repo" + n,
+              }
+            : {
+                sourceType: "WEB_ARTICLE",
+                sourceUrl: "https://fixture.test/" + courseId + "/" + n,
+              }),
       },
     });
   }
@@ -79,7 +94,8 @@ async function lessons(courseId: string, sources: Kind[]) {
 let minute = 0;
 async function canonical(f: Fixture) {
   const db = getDatabase();
-  const slug = (f.platform ? "seed-" : "") + f.title.toLowerCase().replace(/\W+/g, "-");
+  const slug =
+    (f.platform ? "seed-" : "") + f.title.toLowerCase().replace(/\W+/g, "-");
   const course = await db.course.create({
     data: {
       slug,
@@ -105,7 +121,10 @@ async function canonical(f: Fixture) {
         finishedAt: new Date(),
         courseId: course.id,
         // Deep Mastery briefs carry no study budget.
-        planningBrief: f.track && f.track !== "DEEP_MASTERY" ? { studyBudget: budgets[f.track] } : {},
+        planningBrief:
+          f.track && f.track !== "DEEP_MASTERY"
+            ? { studyBudget: budgets[f.track] }
+            : {},
       },
     });
   await lessons(course.id, f.sources);
@@ -115,17 +134,26 @@ async function canonical(f: Fixture) {
 
 async function upvotes(courseId: string, count: number) {
   const db = getDatabase();
-  const users = Array.from({ length: count }, (_, i) => ({ id: `voter-${courseId}-${String(i)}`, email: `v${String(i)}-${courseId}@example.test`, name: "Voter" }));
+  const users = Array.from({ length: count }, (_, i) => ({
+    id: `voter-${courseId}-${String(i)}`,
+    email: `v${String(i)}-${courseId}@example.test`,
+    name: "Voter",
+  }));
   await db.user.createMany({ data: users });
-  await db.courseUpvote.createMany({ data: users.map((u) => ({ courseId, userId: u.id })) });
+  await db.courseUpvote.createMany({
+    data: users.map((u) => ({ courseId, userId: u.id })),
+  });
 }
 
 async function list(query: string, cookie = "") {
-  const response = await browse(call("GET", "/api/courses?" + query, cookie ? { cookie } : {}));
+  const response = await browse(
+    call("GET", "/api/courses?" + query, cookie ? { cookie } : {}),
+  );
   expect(response.status).toBe(200);
   return read(response, page);
 }
-const titles = async (query: string, cookie = "") => (await list(query, cookie)).items.map((c) => c.title);
+const titles = async (query: string, cookie = "") =>
+  (await list(query, cookie)).items.map((c) => c.title);
 
 beforeAll(async () => {
   configureAuth();
@@ -133,16 +161,64 @@ beforeAll(async () => {
   owner = await signIn("ranking-owner");
   stranger = await signIn("ranking-stranger");
   // Lowest on every criterion but the first, so only "platform first" can put it on top.
-  await canonical({ title: "SQL starter", level: "BEGINNER", sources: ["article"], platform: true });
-  await canonical({ title: "Watercolor painting", level: "ADVANCED", sources: ["article"], track: "DEEP_MASTERY" });
-  const deep = await canonical({ title: "SQL from first principles", level: "BEGINNER", sources: ["article"], track: "DEEP_MASTERY" });
-  await canonical({ title: "SQL internals", level: "ADVANCED", sources: ["article"], track: "ESSENTIALS" });
-  await canonical({ title: "SQL joins workshop", level: "INTERMEDIATE", sources: ["video", "article", "repo"], track: "ESSENTIALS" });
-  await canonical({ title: "SQL joins notes", level: "INTERMEDIATE", sources: ["article"], track: "ESSENTIALS", upvotes: 50 });
+  await canonical({
+    title: "SQL starter",
+    level: "BEGINNER",
+    sources: ["article"],
+    platform: true,
+  });
+  await canonical({
+    title: "Watercolor painting",
+    level: "ADVANCED",
+    sources: ["article"],
+    track: "DEEP_MASTERY",
+  });
+  const deep = await canonical({
+    title: "SQL from first principles",
+    level: "BEGINNER",
+    sources: ["article"],
+    track: "DEEP_MASTERY",
+  });
+  await canonical({
+    title: "SQL internals",
+    level: "ADVANCED",
+    sources: ["article"],
+    track: "ESSENTIALS",
+  });
+  await canonical({
+    title: "SQL joins workshop",
+    level: "INTERMEDIATE",
+    sources: ["video", "article", "repo"],
+    track: "ESSENTIALS",
+  });
+  await canonical({
+    title: "SQL joins notes",
+    level: "INTERMEDIATE",
+    sources: ["article"],
+    track: "ESSENTIALS",
+    upvotes: 50,
+  });
   // Matches a search for SQL only through its description.
-  await canonical({ title: "Relational data modeling", summary: "Design tables for SQL databases.", level: "BEGINNER", sources: ["article"], track: "ESSENTIALS" });
-  await canonical({ title: "Knitting for beginners", level: "BEGINNER", sources: ["article"], track: "CRASH_COURSE" });
-  const crash = await canonical({ title: "SQL in a weekend", level: "ADVANCED", sources: ["video", "article", "repo"], track: "CRASH_COURSE", upvotes: 100 });
+  await canonical({
+    title: "Relational data modeling",
+    summary: "Design tables for SQL databases.",
+    level: "BEGINNER",
+    sources: ["article"],
+    track: "ESSENTIALS",
+  });
+  await canonical({
+    title: "Knitting for beginners",
+    level: "BEGINNER",
+    sources: ["article"],
+    track: "CRASH_COURSE",
+  });
+  const crash = await canonical({
+    title: "SQL in a weekend",
+    level: "ADVANCED",
+    sources: ["video", "article", "repo"],
+    track: "CRASH_COURSE",
+    upvotes: 100,
+  });
   // A fork inherits its root's track; the owner built it.
   const db = getDatabase();
   const fork = await db.course.create({
@@ -202,28 +278,40 @@ const everything = [
 
 describe("library ranking", () => {
   it("orders platform, track, level and source richness without a search, for every sort", async () => {
-    for (const sort of ["trending", "top", "new"]) expect(await titles(`sort=${sort}&limit=50`)).toEqual(everything);
+    for (const sort of ["trending", "top", "new"])
+      expect(await titles(`sort=${sort}&limit=50`)).toEqual(everything);
     const first = await list("limit=50");
     expect(first.total).toBe(everything.length);
-    expect(first.items[0]).toMatchObject({ platform: true, track: "DEEP_MASTERY" });
+    expect(first.items[0]).toMatchObject({
+      platform: true,
+      track: "DEEP_MASTERY",
+    });
     expect(first.items.filter((c) => c.platform)).toHaveLength(1);
-    expect(first.items.find((c) => c.title === "SQL in a weekend (my notes)")?.track).toBe("CRASH_COURSE");
+    expect(
+      first.items.find((c) => c.title === "SQL in a weekend (my notes)")?.track,
+    ).toBe("CRASH_COURSE");
   });
 
   it("applies the same order to a search that matches titles or descriptions", async () => {
     const result = await list("q=SQL&limit=50");
     expect(result.items.map((c) => c.title)).toEqual(
-      everything.filter((t) => t !== "Watercolor painting" && t !== "Knitting for beginners"),
+      everything.filter(
+        (t) => t !== "Watercolor painting" && t !== "Knitting for beginners",
+      ),
     );
     expect(result.total).toBe(8);
-    expect(await titles("q=tables%20for%20SQL")).toEqual(["Relational data modeling"]);
+    expect(await titles("q=tables%20for%20SQL")).toEqual([
+      "Relational data modeling",
+    ]);
   });
 
   it("pages through the ranked order with the cursor without gaps or repeats", async () => {
     const seen: string[] = [];
     let cursor: string | null = null;
     do {
-      const next: z.infer<typeof page> = await list("limit=3" + (cursor ? "&cursor=" + cursor : ""));
+      const next: z.infer<typeof page> = await list(
+        "limit=3" + (cursor ? "&cursor=" + cursor : ""),
+      );
       expect(next.total).toBe(everything.length);
       seen.push(...next.items.map((c) => c.title));
       cursor = next.nextCursor;
@@ -240,22 +328,45 @@ describe("library ranking", () => {
       "Relational data modeling",
     ]);
     // Level filtered: track still ranks, with a search too.
-    expect(await titles("level=ADVANCED")).toEqual(["Watercolor painting", "SQL internals", "SQL in a weekend"]);
-    expect(await titles("q=SQL&level=ADVANCED")).toEqual(["SQL internals", "SQL in a weekend"]);
+    expect(await titles("level=ADVANCED")).toEqual([
+      "Watercolor painting",
+      "SQL internals",
+      "SQL in a weekend",
+    ]);
+    expect(await titles("q=SQL&level=ADVANCED")).toEqual([
+      "SQL internals",
+      "SQL in a weekend",
+    ]);
     // Source filtered: richness no longer counts, so 50 upvotes win the tie.
-    expect(await titles("track=ESSENTIALS&level=INTERMEDIATE")).toEqual(["SQL joins workshop", "SQL joins notes"]);
-    expect(await titles("track=ESSENTIALS&level=INTERMEDIATE&source=article")).toEqual(["SQL joins notes", "SQL joins workshop"]);
-    expect(await titles("source=video")).toEqual(["SQL joins workshop", "SQL in a weekend"]);
+    expect(await titles("track=ESSENTIALS&level=INTERMEDIATE")).toEqual([
+      "SQL joins workshop",
+      "SQL joins notes",
+    ]);
+    expect(
+      await titles("track=ESSENTIALS&level=INTERMEDIATE&source=article"),
+    ).toEqual(["SQL joins notes", "SQL joins workshop"]);
+    expect(await titles("source=video")).toEqual([
+      "SQL joins workshop",
+      "SQL in a weekend",
+    ]);
   });
 
   it("filters by who built a course and by topic family", async () => {
     expect(await titles("by=platform")).toEqual(["SQL starter"]);
     expect(await titles("by=community&limit=50")).toEqual(everything.slice(1));
-    expect(await titles("by=mine", owner)).toEqual(["SQL from first principles", "SQL in a weekend (my notes)"]);
+    expect(await titles("by=mine", owner)).toEqual([
+      "SQL from first principles",
+      "SQL in a weekend (my notes)",
+    ]);
     expect(await titles("by=mine", stranger)).toEqual([]);
     expect(await titles("by=mine")).toEqual([]);
-    expect(await titles("category=arts-music")).toEqual(["Watercolor painting"]);
-    expect(await titles("category=databases&q=joins")).toEqual(["SQL joins workshop", "SQL joins notes"]);
+    expect(await titles("category=arts-music")).toEqual([
+      "Watercolor painting",
+    ]);
+    expect(await titles("category=databases&q=joins")).toEqual([
+      "SQL joins workshop",
+      "SQL joins notes",
+    ]);
     expect(await titles("category=other")).toEqual(["Knitting for beginners"]);
     const invalid = await browse(call("GET", "/api/courses?track=BOOTCAMP"));
     expect(invalid.status).toBe(422);
@@ -274,7 +385,11 @@ describe("library ranking", () => {
       ["Unclassified material", "UNCLASSIFIED_FIXTURE"],
     ] as const;
     for (const [title, sourceType] of examples) {
-      const id = await canonical({ title, level: "BEGINNER", sources: ["article"] });
+      const id = await canonical({
+        title,
+        level: "BEGINNER",
+        sources: ["article"],
+      });
       await db.$executeRaw`
         UPDATE lessons SET source_type=${sourceType}::source_type, updated_at=now()
         WHERE course_id=${id}::uuid
@@ -294,12 +409,18 @@ describe("library ranking", () => {
     };
     for (const [source, expected] of Object.entries(matches)) {
       const result = await list(`source=${source}&limit=50`);
-      expect(result.items.map((course) => course.title).sort()).toEqual(expected.toSorted());
+      expect(result.items.map((course) => course.title).sort()).toEqual(
+        expected.toSorted(),
+      );
       expect(result.total).toBe(expected.length);
     }
     expect((await list("source=other")).items[0]?.sourceMix).toEqual([]);
     expect((await titles("limit=50")).sort()).toEqual(
-      [...everything, ...examples.map(([title]) => title), "Empty course"].sort(),
+      [
+        ...everything,
+        ...examples.map(([title]) => title),
+        "Empty course",
+      ].sort(),
     );
   });
 });
