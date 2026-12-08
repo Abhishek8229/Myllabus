@@ -1,7 +1,6 @@
 "use client";
 
-import { CircleCheck, CircleDashed, CirclePause, Clock, Hammer, LoaderCircle, Play, SearchX } from "lucide-react";
-import Link from "next/link";
+import { Check, ChevronRight, CirclePause, Clock, Hammer, Play } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "../../components/ui/button.tsx";
@@ -9,54 +8,84 @@ import { Badge, ProgressBar, Spinner } from "../../components/ui/primitives.tsx"
 import { fetchBuild, resumeBuild } from "../../lib/api.ts";
 import type { BuildState } from "../../lib/api.ts";
 import { cn } from "../../lib/cn.ts";
-import type { CourseDetail } from "../../lib/course.ts";
-import { lessonPath } from "../../lib/course.ts";
 import { Countdown, useApiFailure, useNow, useSession, useSignIn, useToast } from "../app/providers.client.tsx";
 import { StatusBanner } from "../app/states.tsx";
 
-const topicMeta = {
-  READY: { label: "Ready", icon: CircleCheck, className: "text-success" },
-  BUILDING: { label: "Building", icon: LoaderCircle, className: "animate-spin text-ember-600" },
-  PENDING: { label: "Pending", icon: CircleDashed, className: "text-stone-400" },
-  UNAVAILABLE: { label: "No verified source", icon: SearchX, className: "text-stone-400" },
-} as const;
+const lessonBuildStages = ["Search", "Verify", "Rank", "Assemble"] as const;
 
-/**
- * The master syllabus of a long course while it builds. The full tree is visible from the start;
- * lessons become playable as their topics finish. When a 20-minute session ends the build pauses
- * cleanly and "Resume Course Build" unlocks after the countdown.
- */
-export function BuildPanel({ course }: { course: CourseDetail & { build: BuildState } }) {
+function LessonBuildStages({ build }: { build: BuildState }) {
+  const topic = build.topics.find((item) => item.status === "BUILDING");
+  // A topic stays BUILDING throughout source discovery, verification, ranking and save.
+  const assembling = build.pendingCount === 0;
+
+  return (
+    <>
+      <ol aria-label="Lesson building stages" className="mt-3 flex flex-wrap items-center gap-2">
+        {lessonBuildStages.map((label, index) => {
+          const current = assembling && label === "Assemble";
+          const complete = assembling && !current;
+          return (
+            <li key={label} aria-current={current ? "step" : undefined} className="flex items-center gap-2">
+              <Badge tone="info" className={cn(
+                "motion-safe:transition-colors",
+                topic && "bg-white text-blue-900",
+                current && "bg-blue-900 text-white ring-blue-900",
+              )}>
+                {complete ? <Check aria-hidden="true" /> : null}
+                {label}{complete ? <span className="sr-only">, complete</span> : null}
+              </Badge>
+              {index < lessonBuildStages.length - 1 ? <ChevronRight aria-hidden="true" className="hidden size-3 text-blue-900/60 sm:block" /> : null}
+            </li>
+          );
+        })}
+      </ol>
+      <p className="mt-2 text-xs font-medium">
+        {assembling ? "Finalizing the course roadmap." : topic ? `Building “${topic.title}”` : "Preparing the next lesson."}
+      </p>
+    </>
+  );
+}
+
+export function BuildPanel({ courseId, build, onBuildChange }: {
+  courseId: string;
+  build: BuildState;
+  onBuildChange: (build: BuildState) => void;
+}) {
   const router = useRouter();
   const toast = useToast();
   const handle = useApiFailure();
   const openSignIn = useSignIn();
   const { viewer } = useSession();
-  const [build, setBuild] = useState<BuildState>(course.build);
   const [busy, setBusy] = useState(false);
-  const ready = useRef(course.build.readyCount);
+  const ready = useRef(build.readyCount);
   const now = useNow();
 
   // Poll while building; refresh the server render when a new lesson becomes playable.
   useEffect(() => {
     if (build.status !== "BUILDING") return;
+    let active = true;
+    let polling = false;
     const t = window.setInterval(() => {
-      void fetchBuild(course.id).then((r) => {
-        if (!r.ok || !r.data) return;
-        setBuild(r.data);
+      if (polling) return;
+      polling = true;
+      void fetchBuild(courseId).then((r) => {
+        if (!active || !r.ok || !r.data) return;
+        onBuildChange(r.data);
         if (r.data.readyCount !== ready.current || r.data.status !== "BUILDING") {
           ready.current = r.data.readyCount;
           router.refresh();
         }
+      }).finally(() => {
+        polling = false;
       });
     }, 8000);
     return () => {
+      active = false;
       window.clearInterval(t);
     };
-  }, [build.status, course.id, router]);
+  }, [build.status, courseId, onBuildChange, router]);
 
   if (build.status === "COMPLETE" && !build.unavailableCount && !build.topics.some(t=>t.alternateShortfall)) return null;
-  const titles = new Map(build.topics.map(t=>[t.key,t.title]));
   const unlockAt = build.resumeAvailableAt ? Date.parse(build.resumeAvailableAt) : null;
   const canResume = build.status === "PAUSED" && unlockAt !== null && now >= unlockAt;
 
@@ -66,20 +95,15 @@ export function BuildPanel({ course }: { course: CourseDetail & { build: BuildSt
       return;
     }
     setBusy(true);
-    const r = await resumeBuild(course.id);
+    const r = await resumeBuild(courseId);
     setBusy(false);
     if (!r.ok) {
       handle(r, { action: "edit" });
       return;
     }
-    setBuild(r.data);
+    onBuildChange(r.data);
     toast({ tone: "success", title: "Build resumed", body: "The next lessons are building now. New ones appear here as they finish." });
   }
-
-  const modules = course.modules.map((m) => ({
-    ...m,
-    topics: build.topics.filter((t) => t.moduleId === m.id),
-  }));
 
   return (
     <section aria-label="Course build" className="rounded-3xl bg-white p-5 shadow-card ring-1 ring-stone-200/60 sm:p-6">
@@ -102,7 +126,8 @@ export function BuildPanel({ course }: { course: CourseDetail & { build: BuildSt
         </StatusBanner>
       ) : build.status === "BUILDING" ? (
         <StatusBanner tone="info" icon={<Hammer />} title="Lessons are still building">
-          You can open the full syllabus now. Finished lessons are playable, and new ones appear here as they finish.
+          <p>You can open the full syllabus now. Finished lessons are playable, and new ones appear here as they finish.</p>
+          <LessonBuildStages build={build} />
         </StatusBanner>
       ) : null}
 
@@ -126,32 +151,6 @@ export function BuildPanel({ course }: { course: CourseDetail & { build: BuildSt
           <ul className="mt-1 list-disc pl-5 text-sm text-stone-600">{build.outcomes.map((outcome,i)=><li key={i}>{outcome}</li>)}</ul>
         </div>
       ) : null}
-      <div className="mt-5 grid gap-4 md:grid-cols-2">
-        {modules.map((m) => (
-          <div key={m.id} className="rounded-2xl p-4 ring-1 ring-stone-200">
-            <p className="text-sm font-semibold text-stone-900">{m.title}</p>
-            <ul className="mt-2 space-y-1.5">
-              {m.topics.map((t) => {
-                const meta = topicMeta[t.status];
-                const Icon = meta.icon;
-                return (
-                  <li key={t.key} className="text-[13px]"><div className="flex items-center gap-2">
-                    <Icon className={cn("size-4 shrink-0", meta.className)} aria-hidden="true" />
-                    {t.status === "READY" && t.lessonId ? (
-                      <Link href={lessonPath(course.id, t.lessonId)} className="min-w-0 flex-1 truncate font-medium text-stone-900 hover:text-ember-700">
-                        {t.title}
-                      </Link>
-                    ) : (
-                      <span className={cn("min-w-0 flex-1 truncate", t.status === "UNAVAILABLE" ? "text-stone-400 line-through" : "text-stone-600")}>{t.title}</span>
-                    )}
-                    <span className="shrink-0 text-xs text-stone-500">{meta.label}{t.status === "READY" && t.alternateShortfall ? `, ${2-t.alternateShortfall} of 2 alternates` : ""}</span>
-                  </div>{t.prerequisiteKeys?.length ? <p className="ml-6 text-xs text-stone-500">Builds on {t.prerequisiteKeys.map(k=>titles.get(k) ?? k).join(", ")}</p> : null}</li>
-                );
-              })}
-            </ul>
-          </div>
-        ))}
-      </div>
     </section>
   );
 }

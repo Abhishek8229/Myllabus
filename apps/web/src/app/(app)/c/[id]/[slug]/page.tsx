@@ -33,8 +33,8 @@ export default async function Page({ params }: Params) {
   return (
     <>
       <PageHero eyebrow={course.kind === "FORK" ? "Forked course" : "Course roadmap"} title={course.title} compact />
-      <PageBody>
-        <CourseView course={course} />
+      <PageBody className="motion-safe:animate-fade-up motion-safe:[animation-fill-mode:none]">
+        <CourseView key={course.id} course={course} />
       </PageBody>
     </>
   );

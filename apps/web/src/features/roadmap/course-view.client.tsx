@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  ArrowDown,
   CalendarDays,
   Check,
   ChevronDown,
@@ -26,7 +27,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button, LinkButton } from "../../components/ui/button.tsx";
 import { Dialog } from "../../components/ui/dialog.client.tsx";
 import {
@@ -38,12 +39,11 @@ import {
 } from "../../components/ui/primitives.tsx";
 import { Tabs } from "../../components/ui/tabs.client.tsx";
 import { deleteCourse } from "../../lib/api.ts";
-import type { ProgressStatus, SkipReason } from "../../lib/api.ts";
+import type { BuildState, ProgressStatus, SkipReason } from "../../lib/api.ts";
 import { cn } from "../../lib/cn.ts";
 import type { CourseDetail } from "../../lib/course.ts";
 import {
   allLessons,
-  coursePath,
   formatMinutes,
   lessonPath,
   levelLabel,
@@ -52,7 +52,7 @@ import {
 import { shortDeepMasteryNotice } from "../../lib/course-types.ts";
 import { trackLabels } from "../../lib/explore-filters.ts";
 
-import { editCourseAction, forkCourseAction } from "../forks/actions.ts";
+import { editCourseAction } from "../forks/actions.ts";
 import {
   useApiFailure,
   useSession,
@@ -71,9 +71,12 @@ import {
   LessonDrawer,
   OutlineView,
   SkillTree,
+  TopicDrawer,
   TreeLegend,
 } from "./tree.client.tsx";
 import { BuildPanel } from "./build-panel.client.tsx";
+import { consumeRoadmapArrival } from "./roadmap-arrival.ts";
+import { roadmapModules } from "./roadmap.ts";
 
 type View = "tree" | "outline" | "edit";
 
@@ -86,8 +89,10 @@ export function CourseView({ course }: { course: CourseDetail }) {
   const { progress, setStatus } = useProgress(course.id);
   useCourseVisit(course.id);
   const { refresh } = useDashboard();
+  const syllabusRef = useRef<HTMLElement>(null);
   const [view, setView] = useState<View>("tree");
   const [selected, setSelected] = useState<string | null>(null);
+  const [build, setBuild] = useState<BuildState | null>(course.build);
   const [version, setVersion] = useState(course.version);
   const [seenVersion, setSeenVersion] = useState(course.version);
   // A refreshed server render brings a newer version; adopt it without an effect.
@@ -96,11 +101,12 @@ export function CourseView({ course }: { course: CourseDetail }) {
     setVersion(course.version);
   }
   const [busy, setBusy] = useState<string | null>(null);
-  const [forkOpen, setForkOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
 
   const lessons = useMemo(() => allLessons(course), [course]);
+  const modules = useMemo(() => roadmapModules(course, build), [course, build]);
+  const hasTopics = modules.some((module) => module.entries.length > 0);
   const { states, prereqs } = useMemo(
     () => computeStates(course, progress),
     [course, progress],
@@ -113,9 +119,30 @@ export function CourseView({ course }: { course: CourseDetail }) {
       return s === "available" || s === "metadata-only";
     });
   const owner = course.isOwner;
-  const building = course.build !== null && course.build.status !== "COMPLETE";
+  const building = build !== null && build.status !== "COMPLETE";
 
-  const selectedLesson = lessons.find((l) => l.id === selected) ?? null;
+  const selectedEntry = modules.flatMap((module) => module.entries).find((entry) => entry.key === selected);
+  const selectedLessonId = selectedEntry?.lesson?.id;
+  const selectedLesson = lessons.find((lesson) => lesson.id === selectedLessonId) ?? null;
+  const selectedTopic = selectedEntry?.topic ?? null;
+  const topicPrerequisites = (selectedTopic?.prerequisiteKeys ?? []).flatMap((key) => {
+    const topic = build?.topics.find((item) => item.key === key);
+    return topic ? [topic.title] : [];
+  });
+
+  const scrollToSyllabus = useCallback(() => {
+    const syllabus = syllabusRef.current;
+    if (!syllabus) return;
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    syllabus.focus({ preventScroll: true });
+    syllabus.scrollIntoView({ behavior: reducedMotion ? "auto" : "smooth", block: "start" });
+  }, []);
+
+  useEffect(() => {
+    if (!consumeRoadmapArrival(course.id)) return;
+    toast({ tone: "success", title: "Your roadmap is ready" });
+    scrollToSyllabus();
+  }, [course.id, scrollToSyllabus, toast]);
 
   async function edit(cmd: EditCommand, label: string) {
     setBusy("id" in cmd ? cmd.id : cmd.target);
@@ -156,30 +183,6 @@ export function CourseView({ course }: { course: CourseDetail }) {
     toast({ tone: "success", title: label });
     router.refresh();
     return true;
-  }
-
-  async function fork() {
-    if (!viewer) {
-      openSignIn({
-        reason: "Sign in to fork this course into a private copy you can edit.",
-      });
-      return;
-    }
-    setBusy("fork");
-    const result = await forkCourseAction(course.id);
-    setBusy(null);
-    setForkOpen(false);
-    if (!result.ok) {
-      handle(result, { action: "fork" });
-      return;
-    }
-    refresh();
-    toast({
-      tone: "success",
-      title: "Fork created",
-      body: "It's a private draft. Edit it, then publish when you're ready.",
-    });
-    router.push(coursePath(result.value.id, course.title));
   }
 
   async function remove() {
@@ -228,7 +231,7 @@ export function CourseView({ course }: { course: CourseDetail }) {
             <div className="flex flex-wrap items-center gap-2">
               <Badge tone="ember">{levelLabel(course.level)}</Badge>
               <Badge>
-                <Layers /> {lessons.length} lessons
+                <Layers /> {build?.total ?? lessons.length} lessons
               </Badge>
               <Badge>
                 <Clock /> {formatMinutes(course.estimatedMinutes)}
@@ -351,18 +354,8 @@ export function CourseView({ course }: { course: CourseDetail }) {
               </Button>
             </>
           ) : (
-            <Button
-              variant="outline"
-              onClick={() => {
-                if (!viewer)
-                  openSignIn({
-                    reason:
-                      "Sign in to fork this course into a private copy you can edit.",
-                  });
-                else setForkOpen(true);
-              }}
-            >
-              <GitFork /> Fork &amp; improve
+            <Button variant="outline" onClick={scrollToSyllabus}>
+              <ArrowDown /> Check out syllabus
             </Button>
           )}
           <UpvoteButton
@@ -402,69 +395,64 @@ export function CourseView({ course }: { course: CourseDetail }) {
             </Button>
           }
         >
-          Sign in to fork this course, ask the tutor and keep your streak.
+          Sign in to ask the tutor and keep your streak.
         </StatusBanner>
       ) : null}
 
-      {course.build ? (
-        <BuildPanel course={{ ...course, build: course.build }} />
+      {build ? (
+        <BuildPanel courseId={course.id} build={build} onBuildChange={setBuild} />
       ) : null}
 
-      {/* Roadmap */}
-      {lessons.length ? (
-        <div className="rounded-3xl bg-white/70 p-4 shadow-card ring-1 ring-stone-200/60 sm:p-6">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <Tabs
-              label="Roadmap view"
-              value={view}
-              onChange={setView}
-              items={[
-                { key: "tree", label: "Skill tree", icon: <Network /> },
-                { key: "outline", label: "Outline", icon: <ListTree /> },
-                ...(owner
-                  ? [{ key: "edit" as const, label: "Edit", icon: <Pencil /> }]
-                  : []),
-              ]}
-            />
-            {view !== "edit" ? (
-              <TreeLegend />
-            ) : (
-              <p className="text-sm text-stone-500">
-                Changes apply to your fork right away.
-              </p>
-            )}
-          </div>
-          <div className="mt-6">
-            {view === "tree" ? (
-              <div className="grid-dots rounded-2xl">
-                <SkillTree
-                  course={course}
-                  states={states}
-                  onOpen={setSelected}
-                />
-              </div>
-            ) : view === "outline" ? (
-              <OutlineView
-                course={course}
-                states={states}
-                onOpen={setSelected}
-              />
-            ) : (
-              <CurriculumEditor course={course} busy={busy} onEdit={edit} />
-            )}
-          </div>
+      <section
+        ref={syllabusRef}
+        aria-label="Course syllabus"
+        tabIndex={-1}
+        className="scroll-mt-20 rounded-3xl bg-white/70 p-4 shadow-card ring-1 ring-stone-200/60 sm:scroll-mt-24 sm:p-6"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <Tabs
+            label="Roadmap view"
+            value={view}
+            onChange={setView}
+            items={[
+              { key: "tree", label: "Skill tree", icon: <Network /> },
+              { key: "outline", label: "Outline", icon: <ListTree /> },
+              ...(owner
+                ? [{ key: "edit" as const, label: "Edit", icon: <Pencil /> }]
+                : []),
+            ]}
+          />
+          {view === "edit" ? (
+            <p className="text-sm text-stone-500">
+              Changes apply to your fork right away.
+            </p>
+          ) : lessons.length ? <TreeLegend /> : null}
         </div>
-      ) : null}
+        <div className="mt-6">
+          {view === "edit" ? (
+            <CurriculumEditor course={course} busy={busy} onEdit={edit} />
+          ) : !hasTopics ? (
+            <p className="text-sm text-stone-600">This syllabus has no topics yet.</p>
+          ) : view === "tree" ? (
+            <div className="grid-dots rounded-2xl">
+              <SkillTree title={course.title} modules={modules} states={states} onOpen={setSelected} />
+            </div>
+          ) : (
+            <OutlineView modules={modules} states={states} onOpen={setSelected} />
+          )}
+        </div>
+      </section>
 
       <LessonDrawer
         course={course}
         lesson={selectedLesson}
+        alternateShortfall={selectedTopic?.alternateShortfall}
         state={
           selectedLesson
             ? (states.get(selectedLesson.id) ?? "available")
             : "available"
         }
-        prerequisites={(selected ? (prereqs.get(selected) ?? []) : []).flatMap(
+        prerequisites={(selectedLessonId ? (prereqs.get(selectedLessonId) ?? []) : []).flatMap(
           (id) => {
             const l = lessons.find((x) => x.id === id);
             return l
@@ -480,28 +468,13 @@ export function CourseView({ course }: { course: CourseDetail }) {
         }}
       />
 
-      <Dialog
-        open={forkOpen}
+      <TopicDrawer
+        courseId={course.id}
+        topic={selectedLesson ? null : selectedTopic}
+        prerequisites={topicPrerequisites}
         onClose={() => {
-          setForkOpen(false);
+          setSelected(null);
         }}
-        title="Fork this course?"
-        description="You'll get a private draft copy with every module, lesson and quiz. Rename, reorder or trim it, then publish it as your own version."
-        footer={
-          <>
-            <Button
-              variant="outline"
-              onClick={() => {
-                setForkOpen(false);
-              }}
-            >
-              Cancel
-            </Button>
-            <Button onClick={() => void fork()} disabled={busy === "fork"}>
-              {busy === "fork" ? <Spinner /> : <GitFork />} Create my fork
-            </Button>
-          </>
-        }
       />
 
       {owner ? (

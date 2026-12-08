@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, CircleDot, ExternalLink, FileText, Lock, Play, SkipForward, Sparkles, Undo2 } from "lucide-react";
+import { Check, CircleCheck, CircleDashed, CircleDot, ExternalLink, FileText, LoaderCircle, Lock, Play, SearchX, SkipForward, Sparkles, Undo2 } from "lucide-react";
 import { Fragment, useState } from "react";
 import { Button, LinkButton } from "../../components/ui/button.tsx";
 import { Dialog } from "../../components/ui/dialog.client.tsx";
@@ -12,6 +12,7 @@ import { formatMinutes, lessonPath, sourceHost, sourceKind } from "../../lib/cou
 import { SourceIcon, sourceLabel } from "../courses/course-card.client.tsx";
 import { isDone, nodeStateMeta } from "./node-state.ts";
 import type { NodeState } from "./node-state.ts";
+import type { RoadmapModule, RoadmapTopic } from "./roadmap.ts";
 
 const nodeStyles: Record<NodeState, string> = {
   locked: "border-dashed border-stone-400 bg-stone-50/80 text-stone-500 hover:border-stone-500 hover:text-stone-700",
@@ -22,6 +23,22 @@ const nodeStyles: Record<NodeState, string> = {
   "prior-match": "border-dashed border-ember-400 bg-white text-ember-900 hover:bg-ember-50",
   "metadata-only": "border-stone-400 bg-white text-stone-700 hover:bg-stone-50",
 };
+
+const topicStatus = {
+  READY: { label: "Ready", icon: CircleCheck, className: "text-success" },
+  BUILDING: { label: "Building", icon: LoaderCircle, className: "motion-safe:animate-spin text-ember-600" },
+  PENDING: { label: "Pending", icon: CircleDashed, className: "text-stone-500" },
+  UNAVAILABLE: { label: "No verified source", icon: SearchX, className: "text-stone-500" },
+} as const;
+
+function TopicStatus({ status }: { status: RoadmapTopic["status"] }) {
+  const { label, icon: Icon, className } = topicStatus[status];
+  return (
+    <span className="inline-flex items-center gap-1.5 text-xs text-stone-600">
+      <Icon aria-hidden="true" className={cn("size-3.5 shrink-0", className)} /> {label}
+    </span>
+  );
+}
 
 export function StateIcon({ state, className }: { state: NodeState; className?: string }) {
   const c = cn("size-3.5 shrink-0", className);
@@ -82,25 +99,31 @@ export function TreeLegend() {
   );
 }
 
+interface RoadmapViewProps {
+  modules: RoadmapModule[];
+  states: Map<string, NodeState>;
+  onOpen: (key: string) => void;
+}
+
 /**
  * Roadmap layout: a vertical spine with one module node per row. Each module's lessons branch
  * to alternating sides inside a grouped box, joined to the spine by a dotted connector.
  */
-export function SkillTree({ course, states, onOpen }: { course: CourseDetail; states: Map<string, NodeState>; onOpen: (lessonId: string) => void }) {
+export function SkillTree({ title, modules, states, onOpen }: RoadmapViewProps & { title: string }) {
   return (
     <div className="relative py-4">
       <div aria-hidden="true" className="absolute top-0 bottom-0 left-5 w-0.5 bg-gradient-to-b from-transparent via-ember-400 to-transparent md:left-1/2 md:-translate-x-1/2" />
       <div className="relative mb-10 flex md:justify-center">
         <span className="ml-10 inline-flex max-w-md items-center rounded-2xl bg-ink-900 px-5 py-3 font-display text-[15px] font-semibold text-white shadow-lift md:ml-0 md:text-center">
-          {course.title}
+          {title}
         </span>
       </div>
       <ol className="relative space-y-14 md:space-y-16">
-        {course.modules.map((m, i) => {
+        {modules.map((m, i) => {
           const right = i % 2 === 0;
-          const total = m.lessons.length;
-          const done = m.lessons.filter((l) => {
-            const s = states.get(l.id);
+          const total = m.entries.length;
+          const done = m.entries.filter(({ lesson }) => {
+            const s = lesson ? states.get(lesson.id) : undefined;
             return s ? isDone(s) : false;
           }).length;
           const cluster = (
@@ -112,16 +135,20 @@ export function SkillTree({ course, states, onOpen }: { course: CourseDetail; st
               )}
             >
               <ul className="grid gap-2 sm:grid-cols-2 md:grid-cols-1 xl:grid-cols-2">
-                {m.lessons.map((l) => (
-                  <li key={l.id}>
-                    <LessonNode
-                      lesson={l}
-                      state={states.get(l.id) ?? "available"}
-                      compact
-                      onOpen={() => {
-                        onOpen(l.id);
-                      }}
-                    />
+                {m.entries.map(({ key, lesson, topic }) => (
+                  <li key={key}>
+                    {lesson ? (
+                      <LessonNode lesson={lesson} state={states.get(lesson.id) ?? "available"} compact onOpen={() => {
+                        onOpen(key);
+                      }} />
+                    ) : (
+                      <button type="button" onClick={() => {
+                        onOpen(key);
+                      }} className="press-spring flex w-full flex-wrap items-center justify-between gap-x-2 gap-y-1 rounded-xl border-2 border-dashed border-stone-300 bg-white px-3 py-2 text-left text-[13px] text-stone-700 hover:border-ember-400 hover:bg-ember-50">
+                        <span className="font-medium">{topic.title}</span>
+                        <TopicStatus status={topic.status} />
+                      </button>
+                    )}
                   </li>
                 ))}
               </ul>
@@ -157,39 +184,48 @@ export function SkillTree({ course, states, onOpen }: { course: CourseDetail; st
   );
 }
 
-export function OutlineView({ course, states, onOpen }: { course: CourseDetail; states: Map<string, NodeState>; onOpen: (lessonId: string) => void }) {
+export function OutlineView({ modules, states, onOpen }: RoadmapViewProps) {
   let n = 0;
   return (
     <ol className="space-y-4">
-      {course.modules.map((m, i) => (
+      {modules.map((m, i) => (
         <li key={m.id} className="overflow-hidden rounded-2xl bg-white shadow-card">
           <div className="flex items-center gap-3 border-b border-stone-100 px-5 py-3.5">
             <span className="grid size-7 place-items-center rounded-lg bg-ember-100 font-mono text-xs font-semibold text-ember-800">{i + 1}</span>
             <h3 className="font-display text-[15px] font-semibold text-stone-900">{m.title}</h3>
-            <span className="ml-auto text-xs text-stone-500">{m.lessons.length} lessons</span>
+            <span className="ml-auto text-xs text-stone-500">{m.entries.length} lessons</span>
           </div>
           <ul className="divide-y divide-stone-100">
-            {m.lessons.map((l) => {
+            {m.entries.map(({ key, lesson, topic }) => {
               n++;
-              const state = states.get(l.id) ?? "available";
+              const state = lesson ? (states.get(lesson.id) ?? "available") : null;
               return (
-                <li key={l.id}>
+                <li key={key}>
                   <button
                     type="button"
                     onClick={() => {
-                      onOpen(l.id);
+                      onOpen(key);
                     }}
                     className="flex w-full items-center gap-3 px-5 py-3 text-left transition-colors duration-150 hover:bg-ember-50/60 active:bg-ember-50"
                   >
-                    <span className="w-6 font-mono text-xs text-stone-500 tabular-nums">{String(n).padStart(2, "0")}</span>
-                    <span className={cn("grid size-6 place-items-center rounded-md border-2", nodeStyles[state])}>
-                      <StateIcon state={state} className="size-3" />
-                    </span>
-                    <span className={cn("min-w-0 flex-1 text-sm font-medium text-stone-900", state === "known" && "text-stone-500 line-through")}>{l.title}</span>
-                    <span className="hidden items-center gap-1.5 text-xs text-stone-500 sm:inline-flex">
-                      <SourceIcon kind={sourceKind(l)} className="size-3.5" /> {sourceLabel(sourceKind(l))}
-                    </span>
-                    <span className="w-16 text-right text-xs text-stone-500 tabular-nums">{l.estimatedMinutes} min</span>
+                    <span className="w-6 shrink-0 font-mono text-xs text-stone-500 tabular-nums">{String(n).padStart(2, "0")}</span>
+                    {lesson && state ? (
+                      <>
+                        <span className={cn("grid size-6 place-items-center rounded-md border-2", nodeStyles[state])}>
+                          <StateIcon state={state} className="size-3" />
+                        </span>
+                        <span className={cn("min-w-0 flex-1 text-sm font-medium text-stone-900", state === "known" && "text-stone-500 line-through")}>{lesson.title}</span>
+                        <span className="hidden items-center gap-1.5 text-xs text-stone-500 sm:inline-flex">
+                          <SourceIcon kind={sourceKind(lesson)} className="size-3.5" /> {sourceLabel(sourceKind(lesson))}
+                        </span>
+                        <span className="w-16 text-right text-xs text-stone-500 tabular-nums">{lesson.estimatedMinutes} min</span>
+                      </>
+                    ) : topic ? (
+                      <span className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                        <span className="text-sm font-medium text-stone-700">{topic.title}</span>
+                        <TopicStatus status={topic.status} />
+                      </span>
+                    ) : null}
                   </button>
                 </li>
               );
@@ -201,11 +237,55 @@ export function OutlineView({ course, states, onOpen }: { course: CourseDetail; 
   );
 }
 
+export function TopicDrawer({ courseId, topic, prerequisites, onClose }: {
+  courseId: string;
+  topic: RoadmapTopic | null;
+  prerequisites: string[];
+  onClose: () => void;
+}) {
+  return (
+    <Dialog
+      open={topic !== null}
+      variant="right"
+      title={topic?.title ?? ""}
+      onClose={onClose}
+      footer={topic?.lessonId ? <LinkButton href={lessonPath(courseId, topic.lessonId)}><Play /> Start lesson</LinkButton> : null}
+    >
+      {topic ? (
+        <div className="space-y-6">
+          <TopicStatus status={topic.status} />
+          {topic.objectives.length ? (
+            <section>
+              <h3 className="text-[13px] font-semibold text-stone-700">You&apos;ll be able to</h3>
+              <ul className="mt-2 space-y-2">
+                {topic.objectives.map((objective) => (
+                  <li key={objective} className="flex items-start gap-2 text-sm leading-6 text-stone-700">
+                    <Check className="mt-1 size-3.5 shrink-0 text-ember-600" /> {objective}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
+          {prerequisites.length ? (
+            <section>
+              <h3 className="text-[13px] font-semibold text-stone-700">Builds on</h3>
+              <div className="mt-2 flex flex-wrap gap-2">
+                {prerequisites.map((title, index) => <Badge key={index}>{title}</Badge>)}
+              </div>
+            </section>
+          ) : null}
+        </div>
+      ) : null}
+    </Dialog>
+  );
+}
+
 /** Node detail drawer with study, skip and undo actions. */
 export function LessonDrawer({
   course,
   lesson,
   state,
+  alternateShortfall,
   prerequisites,
   onClose,
   onStatus,
@@ -213,6 +293,7 @@ export function LessonDrawer({
   course: CourseDetail;
   lesson: (CourseLesson & { moduleTitle: string }) | null;
   state: NodeState;
+  alternateShortfall?: number | null | undefined;
   prerequisites: { id: string; title: string; state: NodeState }[];
   onClose: () => void;
   onStatus: (ids: string[], status: ProgressStatus, reason?: SkipReason) => void;
@@ -269,6 +350,7 @@ export function LessonDrawer({
               <StateIcon state={state} /> {nodeStateMeta[state].label}
             </Badge>
             <span className="text-xs text-stone-500">{nodeStateMeta[state].description}</span>
+            {alternateShortfall ? <Badge>{2 - alternateShortfall} of 2 alternate sources</Badge> : null}
           </div>
           {askPrereqs ? (
             <div className="animate-fade-up rounded-2xl bg-ember-50 p-4 ring-1 ring-ember-200">

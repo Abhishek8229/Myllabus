@@ -6,22 +6,36 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { LogoMark } from "../../components/icons.tsx";
 import { LinkButton } from "../../components/ui/button.tsx";
-import { ProgressBar } from "../../components/ui/primitives.tsx";
 import { fetchProgress, progressSchema } from "../../lib/api.ts";
 import type { FailureDetail, Progress } from "../../lib/api.ts";
 import { cn } from "../../lib/cn.ts";
 import { describeError } from "../../lib/errors.ts";
 import { useDashboard } from "../learner/dashboard-state.client.tsx";
+import { markRoadmapArrival } from "../roadmap/roadmap-arrival.ts";
 import { BuildDiagnostics, BuilderContact } from "./build-diagnostics.tsx";
 
 const stages = [
-  { key: "PLANNING", label: "Plan", pill: "Planning the syllabus", line: "Breaking the topic into modules and lessons." },
-  { key: "VALIDATING_DAG", label: "Order", pill: "Ordering prerequisites", line: "Checking that every lesson comes after what it depends on." },
-  { key: "DISCOVERING", label: "Search", pill: "Searching for sources", line: "Looking through YouTube, GitHub and the open web." },
-  { key: "INGESTING", label: "Verify", pill: "Fetching and verifying", line: "Opening each candidate and keeping the ones that check out." },
-  { key: "RANKING", label: "Rank", pill: "Choosing the best lessons", line: "Matching each lesson to the clearest source." },
-  { key: "ASSEMBLING", label: "Assemble", pill: "Assembling your course", line: "Writing summaries and quizzes from the sources." },
+  { label: "Analyze Topic", pill: "Analyzing your topic", line: "Working out what your course should cover based on your goal." },
+  { label: "Structure Syllabus", pill: "Structuring your syllabus", line: "Organizing topics into modules and putting prerequisites first." },
+  { label: "Prepare Roadmap", pill: "Preparing your roadmap", line: "Getting the syllabus ready to open as a roadmap." },
 ] as const;
+
+function syllabusStage({ stage, pct }: Progress) {
+  switch (stage) {
+    case "PLANNING":
+      // At 5% the topic evidence is ready and curriculum design begins.
+      return pct < 5 ? 0 : 1;
+    case "VALIDATING_DAG":
+    case "DISCOVERING":
+    case "INGESTING":
+    case "RANKING":
+    case "ASSEMBLING":
+      return 2;
+    case null:
+    default:
+      return -1;
+  }
+}
 
 const cacheHitLines = [
   "Matching your goal to a verified course…",
@@ -32,19 +46,23 @@ const cacheHitLines = [
 
 const genericWords = ["video lessons", "READMEs", "articles", "prerequisites", "quiz questions", "transcripts", "summaries", "skill tree", "practice", "chapters", "examples", "open source"];
 
+const BUILD_PROGRESS_DURATION_MS = 7 * 60 * 1000;
+const BUILD_PROGRESS_LIMIT = 99;
+
 type Connection = "stream" | "polling" | "reconnecting";
 
 export function ProgressTheater({ requestId, initial }: { requestId: string; initial: Progress }) {
   const router = useRouter();
   const [progress, setProgress] = useState<Progress>(initial);
   const [connection, setConnection] = useState<Connection>("stream");
-  const [now, setNow] = useState(() => Date.now());
+  const [startedAt] = useState(() => Date.now());
+  const [now, setNow] = useState(startedAt);
   const [line, setLine] = useState(0);
+  const navigationStarted = useRef(false);
   const { result } = useDashboard();
   const topic = result?.ok
     ? (result.data.requests.find((r) => r.id === requestId)?.topic ?? null)
     : null;
-  const redirected = useRef(false);
 
   // Live updates: SSE first, with GET polling as the fallback.
   useEffect(() => {
@@ -100,7 +118,7 @@ export function ProgressTheater({ requestId, initial }: { requestId: string; ini
     };
   }, [initial.status, requestId]);
 
-  // Countdown clock and the rotating cache-hit copy.
+  // Clock for progress animation and the rotating cache-hit copy.
   useEffect(() => {
     const t = window.setInterval(() => {
       setNow(Date.now());
@@ -116,9 +134,9 @@ export function ProgressTheater({ requestId, initial }: { requestId: string; ini
 
   // After the reveal time, a waiting stream can still be one poll behind. Nudge it.
   const revealAt = Date.parse(progress.minRevealAt);
-  const remaining = Math.max(0, Math.ceil((revealAt - now) / 1000));
+  const revealPending = now < revealAt;
   useEffect(() => {
-    if (progress.status !== "WAITING" || remaining > 0 || progress.pct < 100) return;
+    if (progress.status !== "WAITING" || revealPending || progress.pct < 100) return;
     const t = window.setTimeout(() => {
       void fetchProgress(requestId).then((r) => {
         if (r.ok) setProgress(r.data);
@@ -127,27 +145,28 @@ export function ProgressTheater({ requestId, initial }: { requestId: string; ini
     return () => {
       window.clearTimeout(t);
     };
-  }, [progress.status, progress.pct, remaining, requestId]);
+  }, [progress.status, progress.pct, revealPending, requestId]);
 
-  const target = progress.courseId && progress.slug ? `/c/${progress.courseId}/${progress.slug}` : null;
+  const { courseId, slug } = progress;
+  const target = courseId && slug ? `/c/${courseId}/${slug}` : null;
   useEffect(() => {
-    if (progress.status !== "READY" || !target || redirected.current) return;
-    redirected.current = true;
+    if (progress.status !== "READY" || !target || !courseId) return;
+    router.prefetch(target);
     const t = window.setTimeout(() => {
-      router.push(target);
+      if (navigationStarted.current) return;
+      navigationStarted.current = true;
+      markRoadmapArrival(courseId);
+      router.push(target, { scroll: false });
     }, 1400);
     return () => {
       window.clearTimeout(t);
     };
-  }, [progress.status, router, target]);
+  }, [courseId, progress.status, router, target]);
 
   const cacheHit = progress.stage === null && progress.pct >= 100;
-  const stageIndex = stages.findIndex((s) => s.key === progress.stage);
+  const ready = progress.status === "READY";
+  const stageIndex = ready || cacheHit ? stages.length - 1 : syllabusStage(progress);
   const current = stages[stageIndex] ?? null;
-  // Time-based floor so the bar keeps moving during the 15-second minimum.
-  const startedAt = useMemo(() => revealAt - 15000, [revealAt]);
-  const timePct = Math.min(96, Math.max(0, ((now - startedAt) / 15000) * 96));
-  const pct = progress.status === "READY" ? 100 : cacheHit ? timePct : Math.max(progress.pct, Math.min(timePct, progress.pct + 8));
 
   const words = useMemo(() => {
     const base = topic ? topic.split(/\s+/).filter((w) => w.length > 2) : [];
@@ -156,17 +175,27 @@ export function ProgressTheater({ requestId, initial }: { requestId: string; ini
 
   if (progress.status === "FAILED") return <FailureCard requestId={requestId} error={progress.error} topic={topic} diagnostics={progress.diagnostics ?? []} />;
 
-  const ready = progress.status === "READY";
-  const pill = ready ? "Course ready" : cacheHit ? "Personalizing your course" : (current?.pill ?? "Queued");
+  const elapsedMs = Math.max(0, now - startedAt);
+  const buildPct = Math.min(1, elapsedMs / BUILD_PROGRESS_DURATION_MS) * BUILD_PROGRESS_LIMIT;
+  const cacheStartedAt = revealAt - 15000;
+  const cachePct = Math.min(96, Math.max(0, ((now - cacheStartedAt) / 15000) * 96));
+  const pct = ready ? 100 : cacheHit ? cachePct : buildPct;
+  const displayedPct = cacheHit ? Math.round(pct) : Math.floor(pct);
+  const showRefiningMessage = !ready && !cacheHit && elapsedMs >= BUILD_PROGRESS_DURATION_MS;
+  const pill = ready ? (cacheHit ? "Course ready" : "Syllabus ready") : cacheHit ? "Personalizing your course" : (current?.pill ?? "Queued");
+  const title = ready ? (cacheHit ? "Your course is ready" : "Your roadmap is ready") : topic ? `Building “${topic}”` : "Building your course";
   const body = ready
-    ? "Opening your roadmap…"
+    ? (cacheHit ? "Opening your roadmap…" : "Syllabus ready — opening your roadmap to fetch lesson sources...")
     : cacheHit
       ? (cacheHitLines[line % cacheHitLines.length] ?? "")
       : (current?.line ?? "Your request is next in line. This usually starts within a few seconds.");
 
   return (
-    <div className="mx-auto max-w-3xl">
-      <Stepper index={ready ? stages.length : cacheHit ? stages.length - 1 : stageIndex} cacheHit={cacheHit} />
+    <div className={cn(
+      "mx-auto max-w-3xl motion-safe:transition-opacity motion-safe:duration-300 motion-safe:ease-out-soft",
+      ready && target && "motion-safe:opacity-75 motion-safe:delay-[1100ms] motion-safe:starting:opacity-100",
+    )}>
+      <Stepper index={stageIndex} />
       <div className="mt-6 overflow-hidden rounded-3xl bg-white shadow-lift">
         <div className="relative h-56 overflow-hidden sm:h-64">
           <div aria-hidden="true" className="mask-fade-b absolute inset-0 flex flex-wrap content-center justify-center gap-2 px-6 py-8 opacity-70">
@@ -209,20 +238,52 @@ export function ProgressTheater({ requestId, initial }: { requestId: string; ini
           </div>
         </div>
         <div className="px-6 pb-8 text-center sm:px-12">
-          <h1 className="font-display text-2xl font-semibold text-stone-900 sm:text-[28px]">{ready ? "Your course is ready" : topic ? `Building “${topic}”` : "Building your course"}</h1>
-          <p key={body} className="mx-auto mt-3 max-w-lg animate-fade-up text-[15px] leading-7 text-stone-600" aria-live="polite">
-            {body}
+          <h1 className="font-display text-2xl font-semibold text-stone-900 sm:text-[28px]">{title}</h1>
+          <p className="mx-auto mt-3 max-w-lg text-[15px] leading-7 text-stone-600" aria-live="polite">
+            <span key={body} className="block motion-safe:animate-fade-up">{body}</span>
           </p>
           <div className="mx-auto mt-7 max-w-md">
-            <ProgressBar value={pct} label="Course progress" />
+            <svg
+              role="progressbar"
+              aria-label="Course progress"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={displayedPct}
+              viewBox="0 0 100 4"
+              preserveAspectRatio="none"
+              className="h-1.5 w-full overflow-hidden rounded-full"
+            >
+              <rect width="100" height="4" rx="2" className="fill-stone-200" />
+              <rect width={pct} height="4" rx="2" className="fill-ember-500 motion-safe:transition-[width] motion-safe:duration-200 motion-safe:ease-linear" />
+            </svg>
             <div className="mt-2 flex items-center justify-between font-mono text-xs text-stone-500 tabular-nums">
-              <span>{Math.round(pct)}%</span>
-              <span>{ready ? "Done" : remaining > 0 ? `Ready in about ${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, "0")}` : "Finishing up…"}</span>
+              <span>{displayedPct}%</span>
+              {ready || (!revealPending && progress.pct >= 100 && !showRefiningMessage) ? <span>{ready ? "Done" : "Finishing up…"}</span> : null}
+            </div>
+            <div role="status">
+              {showRefiningMessage ? (
+                <p className="mt-3 text-sm leading-6 text-stone-700">
+                  Don&apos;t worry, we&apos;re refining your course to make it great — good things take time.
+                </p>
+              ) : null}
             </div>
           </div>
-          {ready && target ? (
-            <LinkButton href={target} size="lg" className="mt-7">
-              Open your course <ArrowRight />
+          {ready && target && courseId ? (
+            <LinkButton
+              href={target}
+              size="lg"
+              className="mt-7"
+              scroll={false}
+              onNavigate={(event) => {
+                if (navigationStarted.current) {
+                  event.preventDefault();
+                  return;
+                }
+                navigationStarted.current = true;
+                markRoadmapArrival(courseId);
+              }}
+            >
+              {cacheHit ? "Open your course" : "Open your roadmap"} <ArrowRight />
             </LinkButton>
           ) : null}
         </div>
@@ -250,34 +311,32 @@ export function ProgressTheater({ requestId, initial }: { requestId: string; ini
   );
 }
 
-function Stepper({ index, cacheHit }: { index: number; cacheHit: boolean }) {
+function Stepper({ index }: { index: number }) {
   return (
-    <ol aria-label="Generation stages" className="flex items-center justify-center gap-1 overflow-x-auto px-1 sm:gap-2">
+    <ol aria-label="Syllabus stages" className="flex flex-wrap items-center justify-center gap-x-1 gap-y-2 px-1 sm:gap-x-2">
       {stages.map((s, i) => {
-        const done = i < index || (cacheHit && i < stages.length - 1);
+        const done = i < index;
         const active = i === index;
         return (
-          <li key={s.key} className="flex items-center gap-1 sm:gap-2">
+          <li key={s.label} aria-current={active ? "step" : undefined} className="flex items-center gap-1 sm:gap-2">
             <span
               className={cn(
-                "inline-flex h-8 items-center gap-1.5 rounded-full px-2.5 text-[13px] font-medium whitespace-nowrap ring-1 transition-colors",
+                "inline-flex h-8 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium whitespace-nowrap ring-1 motion-safe:transition-colors motion-safe:duration-300 sm:text-[13px]",
                 done && "bg-white text-stone-800 ring-stone-200",
                 active && "bg-ink-900 text-white ring-ink-900",
                 !done && !active && "text-ink-950/80 ring-ink-950/20",
               )}
             >
-              {done ? (
-                <span className="grid size-4 place-items-center rounded-full bg-success text-white">
-                  <Check className="size-3" />
-                </span>
-              ) : active ? (
-                <span className="size-2 animate-pulse rounded-full bg-ember-400" />
-              ) : (
-                <span className="font-mono text-[11px]">{i + 1}</span>
-              )}
-              <span className={cn(!active && "max-sm:sr-only")}>{s.label}</span>
+              <span aria-hidden="true" className={cn("grid size-4 place-items-center rounded-full", done && "bg-success text-white")}>
+                {done ? <Check className="size-3" /> : active ? (
+                  <span className="size-2 rounded-full bg-ember-400 motion-safe:animate-pulse" />
+                ) : (
+                  <span className="font-mono text-[11px]">{i + 1}</span>
+                )}
+              </span>
+              <span>{s.label}{done ? <span className="sr-only">, complete</span> : null}</span>
             </span>
-            {i < stages.length - 1 ? <span aria-hidden="true" className={cn("h-px w-3 sm:w-5", done ? "bg-ink-950/60" : "bg-ink-950/20")} /> : null}
+            {i < stages.length - 1 ? <span aria-hidden="true" className={cn("hidden h-px w-3 sm:inline-block sm:w-5 motion-safe:transition-colors", done ? "bg-ink-950/60" : "bg-ink-950/20")} /> : null}
           </li>
         );
       })}
