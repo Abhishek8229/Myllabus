@@ -24,11 +24,14 @@ let cookie = "";
 beforeAll(async () => {
   configureAuth();
   configureFixtureGeneration();
-  vi.stubEnv("LIMIT_COURSE_GENERATIONS_PER_DAY", "3");
   vi.stubEnv("OPENALEX_API_KEY", "");
   vi.stubEnv("STACKEXCHANGE_KEY", "");
   stub.server.listen({ onUnhandledRequest: "error" });
   cookie = await signIn("source-fixture-learner");
+  await getDatabase().user.update({
+    where: { id: "source-fixture-learner" },
+    data: { courseCredits: 3 },
+  });
   stop = await startGenerationWorkers(vi.fn(), request);
 });
 

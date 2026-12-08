@@ -15,6 +15,7 @@ import { limitHits, scopeKey, writeLocal, readLocal } from "../../lib/local-stor
 import { landingAuthReturn, welcomePath } from "../../lib/post-auth.ts";
 import type { Viewer } from "../auth/session.ts";
 import { DashboardProvider } from "../learner/dashboard-state.client.tsx";
+import { BalanceProvider } from "../learner/balances.client.tsx";
 import { GoogleSignInButton } from "../auth/components/google-sign-in.client.tsx";
 
 // ---------------------------------------------------------------- session
@@ -93,7 +94,7 @@ export function AppProviders({ viewer, authAvailable, children }: SessionValue &
             key={viewer?.id ?? "anonymous"}
             userId={viewer?.id ?? null}
           >
-            {children}
+            <BalanceProvider userId={viewer?.id ?? null}>{children}</BalanceProvider>
           </DashboardProvider>
           <Dialog
             open={signIn !== null}

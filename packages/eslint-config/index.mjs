@@ -163,6 +163,7 @@ export default [
                 "@myllabus/*/*",
                 ...(from === "ai" ? ["!@myllabus/db/ledger"] : []),
                 ...(permitted.includes("core") ? ["!@myllabus/core/auth"] : []),
+                ...(from === "web" ? ["!@myllabus/core/billing"] : []),
               ],
               message: "Import from an entry point in the package exports map.",
             },

@@ -8,9 +8,11 @@ export function proxy(request: NextRequest) {
   const csp = [
     "default-src 'self'",
     `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${development ? " 'unsafe-eval'" : ""}`,
-    `style-src 'self' ${development ? "'unsafe-inline'" : `'nonce-${nonce}'`}`,
+    // Razorpay Standard Checkout injects these loader and responsive iframe styles.
+    `style-src 'self' ${development ? "'unsafe-inline'" : `'nonce-${nonce}' 'sha256-VYoJM+B5VwF3YDs5YIEt5XASBqk8M2apkiuz5wugOu4='`}`,
     "img-src 'self' data: https:",
-    "frame-src https://www.youtube-nocookie.com",
+    "connect-src 'self' https://api.razorpay.com https://api-dark.razorpay.com",
+    "frame-src https://www.youtube-nocookie.com https://api.razorpay.com https://api-dark.razorpay.com",
     "frame-ancestors 'none'",
     "object-src 'none'",
     "base-uri 'self'",

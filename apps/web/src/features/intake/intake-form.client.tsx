@@ -13,11 +13,11 @@ import { cn } from "../../lib/cn.ts";
 import { courseTypeOptions, defaultCourseType, intakeInputFrom } from "../../lib/course-types.ts";
 import type { CourseTypeId } from "../../lib/course-types.ts";
 import { describeError } from "../../lib/errors.ts";
-import { Countdown, useApiFailure, useNow } from "../app/providers.client.tsx";
+import { Countdown, useApiFailure } from "../app/providers.client.tsx";
 import { StatusBanner } from "../app/states.tsx";
 import { OrbitFrame, useTypedPlaceholder } from "../landing/prompt-box.client.tsx";
 import { exampleTopics } from "../../lib/topics.ts";
-import { useLimitHits } from "../learner/learner-state.ts";
+import { useBalances } from "../learner/balances.client.tsx";
 import { useDashboard } from "../learner/dashboard-state.client.tsx";
 import { GuardNotice } from "../guard/guard-notice.tsx";
 import type { GuardNotice as Notice } from "../../lib/api.ts";
@@ -44,19 +44,16 @@ export function IntakeForm({
   initialTopic,
   match,
   initialGuard = null,
-  dailyGenerations,
 }: {
   userId: string;
   initialTopic: string;
   match: MatchedCourse | null;
   initialGuard?: Notice | null;
-  dailyGenerations: number;
 }) {
   const router = useRouter();
   const handle = useApiFailure();
-  const now = useNow();
   const { refresh } = useDashboard();
-  const [hits, setHits] = useLimitHits(dailyGenerations);
+  const { refreshBalances } = useBalances();
   const [topic, setTopic] = useState(initialTopic.slice(0, 200));
   const [beginner, setBeginner] = useState(true);
   const [steer, setSteer] = useState("");
@@ -79,8 +76,6 @@ export function IntakeForm({
 
   const topicError = touched && !topic.trim() ? "Add a topic to learn." : null;
   const priorError = touched && !beginner && !prior.trim() ? "Tell us what you already know, or tick “Start from beginner”." : null;
-  const blockedUntil = hits["gen"] ? Date.parse(hits["gen"]) : 0;
-  const blocked = blockedUntil > now;
 
   async function submit(e: SubmitEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -99,14 +94,12 @@ export function IntakeForm({
     const result = await generateCourse(input);
     if (result.ok) {
       refresh();
+      refreshBalances();
       router.push(`/requests/${result.data.requestId}`);
       return;
     }
     setPending(false);
-    if (result.status === 429 && result.retryAfter) {
-      const until = new Date(now + result.retryAfter * 1000).toISOString();
-      setHits((h) => ({ ...h, gen: until }));
-    }
+    if (result.error === "NO_COURSE_CREDITS") refreshBalances();
     if (result.status === 401) {
       handle(result, { reason: "Your session ended. Sign in again to build this course." });
       return;
@@ -279,11 +272,11 @@ export function IntakeForm({
         {failure ? <IntakeFailure failure={failure} /> : null}
 
         <div className="flex flex-col-reverse items-stretch gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <p className="text-sm text-stone-500">You&apos;ll watch it come together for about 15 seconds, then land on your roadmap.</p>
-          <Button type="submit" size="lg" disabled={pending || blocked} className="sm:min-w-52">
+          <p className="text-sm text-stone-500">Track your request, then explore your interactive roadmap.</p>
+          <Button type="submit" size="lg" disabled={pending} className="sm:min-w-52">
             {pending ? <Spinner /> : <Sparkles />}
-            {pending ? "Starting…" : blocked ? "Daily limit reached" : "Build my course"}
-            {!pending && !blocked ? <ArrowRight /> : null}
+            {pending ? "Starting…" : "Build my course"}
+            {!pending ? <ArrowRight /> : null}
           </Button>
         </div>
       </div>
@@ -365,6 +358,7 @@ function IntakeFailure({ failure }: { failure: NonNullable<Failure> }) {
       <StatusBanner tone="ember" icon={<Hourglass />} title={copy.title}>
         {copy.body}
         {failure.retryAfter ? <Countdown seconds={failure.retryAfter} className="mt-1 text-sm font-medium" /> : null}
+        {failure.error === "NO_COURSE_CREDITS" ? <a href="/#pricing" className="mt-1 block text-sm font-medium underline">See credit packs</a> : null}
       </StatusBanner>
     );
   if (failure.status === 503)

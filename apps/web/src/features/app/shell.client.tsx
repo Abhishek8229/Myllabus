@@ -1,23 +1,23 @@
 "use client";
 
-import { ArrowRight, ChevronDown, Flame, LogOut, Menu, Plus, Sparkles, Timer } from "lucide-react";
+import { ArrowRight, ChevronDown, Flame, LogOut, Menu, Plus, Sparkles } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useCallback, useEffect, useId, useRef, useState } from "react";
-import type { RefObject } from "react";
+import { useEffect, useId, useRef, useState } from "react";
+import type { ComponentProps, RefObject } from "react";
 import { Wordmark } from "../../components/icons.tsx";
 import { Button, LinkButton } from "../../components/ui/button.tsx";
 import { Dialog } from "../../components/ui/dialog.client.tsx";
 import { Avatar } from "../../components/ui/primitives.tsx";
-import { fetchLimits } from "../../lib/api.ts";
 import type { Limits } from "../../lib/api.ts";
 import { cn } from "../../lib/cn.ts";
-import { formatWait } from "../../lib/errors.ts";
 import type { Viewer } from "../auth/session.ts";
 import { signOut } from "../auth/components/google-sign-in.client.tsx";
 import { landingSignInHref, landingSignUpHref } from "../../lib/post-auth.ts";
-import { useLimitHits, useStreak } from "../learner/learner-state.ts";
-import { accountMenuLinks, headerLinks, isActiveRoute, logoHref } from "./nav.ts";
+import { useStreak } from "../learner/learner-state.ts";
+import { useBalances } from "../learner/balances.client.tsx";
+import { PromoForm } from "../learner/promo-form.client.tsx";
+import { accountMenuLinks, headerLinks, isActiveRoute, logoHref, pricingHref } from "./nav.ts";
 import { useSession } from "./providers.client.tsx";
 
 /**
@@ -37,6 +37,17 @@ export function HeaderLogo() {
   );
 }
 
+type HeaderLinkProps = Pick<ComponentProps<"a">, "aria-current" | "children" | "className" | "role"> & {
+  href: string;
+  onPricingClick?: () => void;
+};
+
+function HeaderLink({ href, onPricingClick, ...props }: HeaderLinkProps) {
+  // Native fragment navigation scrolls again even if #pricing is already in the URL.
+  if (href === pricingHref) return <a href={href} {...props} onClick={onPricingClick} />;
+  return <Link href={href} {...props} />;
+}
+
 export function HeaderNav() {
   const pathname = usePathname();
   const { viewer } = useSession();
@@ -45,7 +56,7 @@ export function HeaderNav() {
       {headerLinks(Boolean(viewer)).map((item) => {
         const active = isActiveRoute(pathname, item.href);
         return (
-          <Link
+          <HeaderLink
             key={item.href}
             href={item.href}
             aria-current={active ? "page" : undefined}
@@ -55,14 +66,14 @@ export function HeaderNav() {
             )}
           >
             {item.label}
-          </Link>
+          </HeaderLink>
         );
       })}
     </nav>
   );
 }
 
-export function HeaderActions({ dailyGenerations }: { dailyGenerations: number }) {
+export function HeaderActions() {
   const { viewer } = useSession();
   const [drawer, setDrawer] = useState(false);
   const pathname = usePathname();
@@ -79,7 +90,7 @@ export function HeaderActions({ dailyGenerations }: { dailyGenerations: number }
       {viewer ? (
         <>
           <StreakBadge />
-          <QuotaChip dailyGenerations={dailyGenerations} />
+          <QuotaChip />
           <LinkButton href="/new" size="sm" className="hidden sm:inline-flex">
             <Plus /> New course
           </LinkButton>
@@ -127,17 +138,17 @@ function MobileMenu({ viewer, guest, open, onClose }: { viewer: Viewer | null; g
     <Dialog open={open} onClose={onClose} variant="right" title="Menu">
       <nav aria-label="Mobile" className="flex flex-col gap-1">
         {primary.map((item) => (
-          <Link key={item.href} href={item.href} className={row}>
+          <HeaderLink key={item.href} href={item.href} className={row} onPricingClick={onClose}>
             <item.icon className="size-4 text-stone-500" />
             {item.label}
-          </Link>
+          </HeaderLink>
         ))}
         {secondary.length ? <hr className="my-2 border-stone-100" /> : null}
         {secondary.map((item) => (
-          <Link key={item.href} href={item.href} className={cn(row, "font-normal text-stone-700")}>
+          <HeaderLink key={item.href} href={item.href} className={cn(row, "font-normal text-stone-700")} onPricingClick={onClose}>
             <item.icon className="size-4 text-stone-500" />
             {item.label}
-          </Link>
+          </HeaderLink>
         ))}
       </nav>
       <div className="mt-6 grid gap-2">
@@ -219,57 +230,23 @@ function StreakBadge() {
   );
 }
 
-/**
- * The chip label and popover copy for the daily new-course limit. Each generation rolls back 24
- * hours after it was used, so `resetsAt` is when the next one returns.
- */
-export function quotaSummary(limits: Limits | null, dailyGenerations: number, blockedUntil: number, now: number) {
-  const total = limits?.gen.limit ?? dailyGenerations;
-  const resetsAt = limits?.gen.resetsAt ? Date.parse(limits.gen.resetsAt) : 0;
-  const waitUntil = blockedUntil > now ? blockedUntil : resetsAt > now ? resetsAt : 0;
-  const left = blockedUntil > now ? 0 : limits ? Math.max(0, limits.gen.limit - limits.gen.used) : null;
-  const wait = waitUntil ? formatWait((waitUntil - now) / 1000) : null;
-  return {
-    blocked: left === 0,
-    label: left === null ? `${total}/day` : left === 0 && wait ? wait : `${left} left`,
-    headline: left === null ? `${total} new courses a day` : `${left} of ${total} new courses left`,
-    rollover:
-      left === 0 && wait
-        ? `You've used today's new courses. The next one is back in ${wait}.`
-        : wait
-          ? `Your next used course comes back in ${wait}. Each one rolls over 24 hours after you start it.`
-          : "Each new course you start rolls over 24 hours later.",
-  };
+export function creditLabel(balances: Limits | null) {
+  if (!balances) return "Credits";
+  if (balances.unlimited) return "Unlimited";
+  return `${balances.courseCredits} ${balances.courseCredits === 1 ? "credit" : "credits"}`;
 }
 
-function QuotaChip({ dailyGenerations }: { dailyGenerations: number }) {
-  const [limits, setLimits] = useState<Limits | null>(null);
-  const [hits] = useLimitHits(dailyGenerations);
-  const [now, setNow] = useState(() => Date.now());
+function QuotaChip() {
+  const { balances, refreshBalances } = useBalances();
   const box = useRef<HTMLDivElement>(null);
   const [open, setOpen] = usePopover(box);
   const panel = useId();
 
-  const load = useCallback(() => {
-    void fetchLimits().then((r) => {
-      if (r.ok) setLimits(r.data);
-    });
-  }, []);
-  useEffect(() => {
-    load();
-    const t = window.setInterval(() => {
-      setNow(Date.now());
-    }, 15000);
-    return () => {
-      window.clearInterval(t);
-    };
-  }, [load]);
-
-  const blockedUntil = hits["gen"] ? Date.parse(hits["gen"]) : 0;
-  const summary = quotaSummary(limits, dailyGenerations, blockedUntil, now);
+  const empty = balances?.unlimited === false && balances.courseCredits === 0;
+  const label = creditLabel(balances);
 
   return (
-    <div ref={box} className="relative hidden md:block">
+    <div ref={box} className="relative">
       <button
         type="button"
         aria-expanded={open}
@@ -277,34 +254,32 @@ function QuotaChip({ dailyGenerations }: { dailyGenerations: number }) {
         aria-haspopup="dialog"
         onClick={() => {
           // Re-read on open so the count reflects a course started a moment ago.
-          if (!open) {
-            setNow(Date.now());
-            load();
-          }
+          if (!open) refreshBalances();
           setOpen((v) => !v);
         }}
         className={cn(
           "press-spring inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[13px] font-medium ring-1 ring-inset",
-          summary.blocked ? "bg-ember-500/15 text-ember-200 ring-ember-400/30" : "text-stone-300 ring-white/10 hover:text-white",
-          open && !summary.blocked && "bg-white/[0.08] text-white",
+          empty ? "bg-ember-500/15 text-ember-200 ring-ember-400/30" : "text-stone-300 ring-white/10 hover:text-white",
+          open && !empty && "bg-white/[0.08] text-white",
         )}
       >
-        {summary.blocked ? <Timer className="size-3.5" /> : <Sparkles className="size-3.5" />}
-        <span className="tabular-nums">{summary.label}</span>
-        <span className="sr-only">new course generations, show details</span>
+        <Sparkles className="size-3.5" />
+        <span className="tabular-nums">{label}</span>
+        <span className="sr-only">, show balance details</span>
       </button>
       {open ? (
-        <div id={panel} role="dialog" aria-label="Daily limit" className="absolute top-10 right-0 z-50 w-72 animate-pop rounded-2xl bg-white p-4 text-stone-800 shadow-lift">
-          <p className="font-display text-sm font-semibold">{summary.headline}</p>
-          <p className="mt-1 text-[13px] leading-5 text-stone-600">{summary.rollover}</p>
-          <p className="mt-2 text-[13px] leading-5 text-stone-600">Opening a course someone already built never counts.</p>
-          {limits ? (
+        <div id={panel} role="dialog" aria-label="Lifetime balances" className="fixed inset-x-4 top-[4.5rem] z-50 animate-pop rounded-2xl bg-white p-4 text-stone-800 shadow-lift md:absolute md:inset-x-auto md:top-10 md:right-0 md:w-72">
+          <p className="font-display text-sm font-semibold">{balances && !balances.unlimited ? `${label} left` : label}</p>
+          <p className="mt-1 text-[13px] leading-5 text-stone-600">1 credit = 1 course build.</p>
+          <p className="mt-2 text-[13px] leading-5 text-stone-600">Ready-made courses are always free to open.</p>
+          {balances ? (
             <p className="mt-3 text-[13px] text-stone-600">
-              Tutor: {Math.max(0, limits.tutor.limit - limits.tutor.used)} of {limits.tutor.limit} messages left
+              {balances.unlimited ? "Unlimited tutor messages" : `${balances.tutorMessages} tutor ${balances.tutorMessages === 1 ? "message" : "messages"} left`}
             </p>
           ) : null}
+          <div className="mt-3 border-t border-stone-100 pt-3"><PromoForm /></div>
           <Link href="/#pricing" className="mt-3 inline-block text-[13px] font-medium text-ember-700 hover:underline">
-            See all limits
+            See credit packs
           </Link>
         </div>
       ) : null}
@@ -330,13 +305,20 @@ function UserMenu({ viewer }: { viewer: Viewer }) {
         <Avatar name={viewer.name} image={viewer.image} className="size-7" />
         <ChevronDown className="size-3.5" />
       </button>
-      {open ? <AccountMenu viewer={viewer} /> : null}
+      {open ? (
+        <AccountMenu
+          viewer={viewer}
+          onPricingClick={() => {
+            setOpen(false);
+          }}
+        />
+      ) : null}
     </div>
   );
 }
 
 /** The avatar dropdown panel: secondary workspace links and sign out. */
-export function AccountMenu({ viewer }: { viewer: Viewer }) {
+export function AccountMenu({ viewer, onPricingClick }: { viewer: Viewer; onPricingClick: () => void }) {
   const router = useRouter();
   return (
     <div role="menu" aria-label="Account" className="absolute top-11 right-0 z-50 w-64 animate-pop overflow-hidden rounded-2xl bg-white text-stone-800 shadow-lift">
@@ -349,10 +331,16 @@ export function AccountMenu({ viewer }: { viewer: Viewer }) {
       </div>
       <div className="p-1.5">
         {accountMenuLinks.map((item) => (
-          <Link role="menuitem" key={item.href} href={item.href} className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm hover:bg-stone-100">
+          <HeaderLink
+            role="menuitem"
+            key={item.href}
+            href={item.href}
+            className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm hover:bg-stone-100"
+            onPricingClick={onPricingClick}
+          >
             <item.icon className="size-4 text-stone-500" />
             {item.label}
-          </Link>
+          </HeaderLink>
         ))}
       </div>
       <div className="border-t border-stone-100 p-1.5">

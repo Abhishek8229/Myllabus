@@ -1,10 +1,24 @@
 import { isIP } from "node:net";
 import { accessConfig } from "@myllabus/config";
+import { getDatabase } from "@myllabus/db";
 import type { Prisma } from "@myllabus/db";
 import { z } from "zod";
-import { RateLimited } from "@myllabus/queue";
-export { admit, RateLimited } from "@myllabus/queue";
+import { admit as admitRate, RateLimited } from "@myllabus/queue";
+export { RateLimited } from "@myllabus/queue";
 import type { GuardNotice } from "../guard/screen.ts";
+
+export async function hasUnlimitedAccess(actor: string | null) {
+  if (!actor) return false;
+  const user = await getDatabase().user.findUnique({
+    where: { id: actor },
+    select: { unlimited: true },
+  });
+  return user?.unlimited ?? false;
+}
+
+export async function admit(action: Parameters<typeof admitRate>[0], actor: string | null, ip: string) {
+  if (!(await hasUnlimitedAccess(actor))) await admitRate(action, actor, ip);
+}
 export type AccessResult<T> =
   | { ok: true; value: T }
   | {

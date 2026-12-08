@@ -1,4 +1,6 @@
-export { accessConfig, defaultDailyCourseGenerations } from "./access.ts";
+export { accessConfig } from "./access.ts";
+export { promoConfig, lifetimePacks } from "./promos.ts";
+export * from "./billing.ts";
 import { z } from "zod";
 
 const httpOrigin = z

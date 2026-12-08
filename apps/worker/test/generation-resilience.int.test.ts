@@ -16,7 +16,7 @@ import {
 import { z } from "zod";
 import { closeDatabase, getDatabase } from "@myllabus/db";
 import { digest, request as providerTransport } from "@myllabus/ingest";
-import { closeRedis, getRedis, queueFor, queueNames } from "@myllabus/queue";
+import { closeRedis, queueFor, queueNames } from "@myllabus/queue";
 import type { QueueName } from "@myllabus/queue";
 import { GET as poll } from "../../web/src/app/api/requests/[id]/route.ts";
 import { GET as events } from "../../web/src/app/api/requests/[id]/events/route.ts";
@@ -48,6 +48,7 @@ beforeAll(async () => {
   stub.server.listen({ onUnhandledRequest: "error" });
   for (const id of ["alpha", "beta", "gamma"])
     cookies.set(id, await signIn(id));
+  await getDatabase().user.update({ where: { id: "beta" }, data: { courseCredits: 3 } });
   stopWorkers = await startGenerationWorkers(vi.fn(), providerTransport);
 });
 
@@ -333,8 +334,8 @@ describe("worker retry, timeout and failure paths", () => {
   }, 120_000);
 
   it("fails a course with no verifiable sources openly, streams the failure and refunds the quota", async () => {
-    vi.stubEnv("LIMIT_COURSE_GENERATIONS_PER_DAY", "1");
     const db = getDatabase();
+    await db.user.update({ where: { id: "gamma" }, data: { courseCredits: 1 } });
     // Fixture courses share topic titles, so earlier tests' cached searches would still find
     // verified sources. Planning evidence is optional, so only the topic build can fail here.
     await db.searchCache.deleteMany({});
@@ -357,7 +358,7 @@ describe("worker retry, timeout and failure paths", () => {
       const { requestId } = await submitIntake(cookie("gamma"), {
         topic: "Unfindable subject",
       });
-      expect(await getRedis().zcard("gen:user:gamma")).toBe(1);
+      expect(await db.user.findUniqueOrThrow({ where: { id: "gamma" } })).toMatchObject({ courseCredits: 0 });
       const job = await settledJob(requestId);
       expect(job).toMatchObject({
         status: "FAILED",
@@ -413,8 +414,7 @@ describe("worker retry, timeout and failure paths", () => {
         diagnostics: progress.diagnostics,
       });
       expect(await db.course.count()).toBe(courses);
-      // The refund makes the single daily generation available again.
-      expect(await getRedis().zcard("gen:user:gamma")).toBe(0);
+      expect(await db.user.findUniqueOrThrow({ where: { id: "gamma" } })).toMatchObject({ courseCredits: 1 });
       await resetProviderWindows();
       const retry = await generate(
         call("POST", "/api/courses/generate", {
@@ -427,7 +427,6 @@ describe("worker retry, timeout and failure paths", () => {
       expect((await settledJob(again.requestId)).status).toBe("FAILED");
     } finally {
       stub.clear();
-      vi.stubEnv("LIMIT_COURSE_GENERATIONS_PER_DAY", "3");
     }
   }, 60_000);
 

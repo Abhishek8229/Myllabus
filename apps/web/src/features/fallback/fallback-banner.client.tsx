@@ -107,7 +107,7 @@ export function FallbackBanner({ requestId }: { requestId: string }) {
       return;
     }
     setCode("");
-    toast({ tone: "success", title: "Promo code applied", body: "You're in the priority lane, and this build won't use a daily generation." });
+    toast({ tone: "success", title: "Promo code applied", body: "You're in the priority lane." });
     await load();
   }
   async function limited() {

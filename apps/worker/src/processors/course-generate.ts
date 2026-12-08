@@ -50,7 +50,6 @@ import {
   getRedis,
   generationPayload,
   stagePayload,
-  chargeGeneration,
   providerStates,
   providerRemaining,
 } from "@myllabus/queue";
@@ -908,21 +907,10 @@ export async function processCourse(
   const db = getDatabase();
   const record = await db.generationJob.findUniqueOrThrow({ where: { id } });
   if (record.status !== "RUNNING" && record.status !== "QUEUED") return;
-  const owner = await db.courseRequest.findFirstOrThrow({
+  await db.courseRequest.findFirstOrThrow({
     where: { generationJobId: id, resolution: null },
-    select: { userId: true },
+    select: { id: true },
   });
-  // Before Stage 4 the worker admitted generations after enqueue.
-  if (
-    record.status === "QUEUED" &&
-    !record.bullmqJobId &&
-    !(await chargeGeneration(
-      owner.userId,
-      id,
-      generationConfig().LIMIT_COURSE_GENERATIONS_PER_DAY,
-    ))
-  )
-    throw new UnrecoverableError("GENERATION_QUOTA");
   await db.generationJob.updateMany({
     where: { id, status: "QUEUED" },
     data: {
@@ -1016,10 +1004,10 @@ export async function refundFailedGeneration(id: string) {
       resolution: null,
       generationJob: { status: "FAILED" },
     },
-    select: { userId: true },
+    select: { id: true, userId: true, chargedCourseCredit: true },
   });
   if (!owner) return;
-  // Keep the unresolved owner until the idempotent Redis refund succeeds. Maintenance can replay it.
+  // Release the IP rate-limit slot first. The unresolved owner lets maintenance retry this.
   await getRedis().eval(
     "local ip=redis.call('GET',KEYS[2]); if ip then redis.call('ZREM',ip,ARGV[1]);redis.call('DEL',KEYS[2]) end;return redis.call('ZREM',KEYS[1],ARGV[1])",
     2,
@@ -1027,9 +1015,22 @@ export async function refundFailedGeneration(id: string) {
     "gen:refund:" + id,
     id,
   );
-  await db.courseRequest.updateMany({
-    where: { generationJobId: id },
-    data: { resolution: "FAILED", resolvedAt: new Date() },
-  });
+  await db.$transaction(async (tx) => {
+    const data = { resolution: "FAILED", resolvedAt: new Date() } as const;
+    const claimed = await tx.courseRequest.updateMany({
+      where: { id: owner.id, resolution: null },
+      data,
+    });
+    if (!claimed.count) return;
+    if (owner.chargedCourseCredit)
+      await tx.user.update({
+        where: { id: owner.userId },
+        data: { courseCredits: { increment: 1 } },
+      });
+    await tx.courseRequest.updateMany({
+      where: { generationJobId: id, id: { not: owner.id } },
+      data,
+    });
+  }, { isolationLevel: "ReadCommitted" });
   await getRedis().publish("progress:" + id, "failed");
 }

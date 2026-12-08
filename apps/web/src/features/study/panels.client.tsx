@@ -26,6 +26,7 @@ import { describeError } from "../../lib/errors.ts";
 import { Countdown, useApiFailure, useNow, useSession, useSignIn } from "../app/providers.client.tsx";
 import { EmptyState, StatusBanner } from "../app/states.tsx";
 import { GuardNotice } from "../guard/guard-notice.tsx";
+import { useBalances } from "../learner/balances.client.tsx";
 
 // ---------------------------------------------------------------- Summary
 
@@ -478,7 +479,7 @@ interface ChatMessage {
   failed?: boolean;
 }
 
-export function TutorPanel({ lesson, metadataOnly, tutorDaily, tutorBurst }: { lesson: CourseLesson; metadataOnly: boolean; tutorDaily: number; tutorBurst: number }) {
+export function TutorPanel({ lesson, metadataOnly, freeTutorMessages }: { lesson: CourseLesson; metadataOnly: boolean; freeTutorMessages: number }) {
   const { viewer } = useSession();
   const openSignIn = useSignIn();
   const handle = useApiFailure();
@@ -487,7 +488,7 @@ export function TutorPanel({ lesson, metadataOnly, tutorDaily, tutorBurst }: { l
   const [pending, setPending] = useState(false);
   const [cooldown, setCooldown] = useState<{ until: number; error: string } | null>(null);
   const [guard, setGuard] = useState<GuardNoticeData | null>(null);
-  const [sentToday, setSentToday] = useState(0);
+  const { balances, refreshBalances } = useBalances();
   const counter = useRef(0);
   const scroller = useRef<HTMLDivElement>(null);
   const abort = useRef<AbortController | null>(null);
@@ -525,9 +526,9 @@ export function TutorPanel({ lesson, metadataOnly, tutorDaily, tutorBurst }: { l
     abort.current = new AbortController();
     const r = await askTutor(lesson.id, message, abort.current.signal);
     setPending(false);
+    refreshBalances();
     if (r.ok) {
       counter.current += 1;
-      setSentToday((n) => n + 1);
       const reply: ChatMessage = { id: counter.current, role: "assistant", text: r.data.answer, citations: r.data.citations };
       setMessages((m) => [...m, reply]);
       return;
@@ -557,7 +558,13 @@ export function TutorPanel({ lesson, metadataOnly, tutorDaily, tutorBurst }: { l
     setMessages((m) => [...m, failed]);
   }
 
-  const cooling = cooldown !== null && (cooldown.until === 0 || cooldown.until > now);
+  const cooling = cooldown !== null &&
+    (cooldown.until === 0 || cooldown.until > now) &&
+    !(balances?.unlimited && ["RATE_LIMITED", "ABUSE_COOLDOWN", "NO_TUTOR_MESSAGES"].includes(cooldown.error)) &&
+    (cooldown.error !== "NO_TUTOR_MESSAGES" || !balances || balances.tutorMessages === 0);
+  const tutorLabel = !viewer ? `${freeTutorMessages} lifetime messages`
+    : balances?.unlimited ? "Unlimited"
+      : balances ? `${balances.tutorMessages} left` : "Tutor messages";
 
   return (
     <div className="flex h-full min-h-[460px] flex-col">
@@ -567,7 +574,7 @@ export function TutorPanel({ lesson, metadataOnly, tutorDaily, tutorBurst }: { l
           <p className="text-xs text-stone-500">Answers come from this lesson&apos;s source.</p>
         </div>
         <Badge tone="neutral" className="tabular-nums">
-          <MessageSquare /> {viewer ? `${Math.max(0, tutorDaily - sentToday)} of ${tutorDaily} today` : `${tutorDaily} a day`}
+          <MessageSquare /> {tutorLabel}
         </Badge>
       </div>
       {metadataOnly ? (
@@ -646,7 +653,8 @@ export function TutorPanel({ lesson, metadataOnly, tutorDaily, tutorBurst }: { l
             </button>
           }
         >
-          {cooldown.error === "RATE_LIMITED" ? `You can send ${tutorBurst} messages a minute and ${tutorDaily} a day.` : describeError(cooldown.error, 503).body}
+          {describeError(cooldown.error, 503).body}
+          {cooldown.error === "NO_TUTOR_MESSAGES" ? <a href="/#pricing" className="mt-1 block font-medium underline">See credit packs</a> : null}
           {cooldown.until ? <Countdown until={cooldown.until} className="mt-1 text-sm font-medium" /> : null}
         </StatusBanner>
       ) : null}

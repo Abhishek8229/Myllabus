@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Viewer } from "../auth/session.ts";
 import { accountMenuLinks, isActiveRoute, logoHref, marketingLinks, workspaceLinks } from "./nav.ts";
 import { AppProviders } from "./providers.client.tsx";
-import { AccountMenu, HeaderActions, HeaderLogo, HeaderNav, quotaSummary } from "./shell.client.tsx";
+import { AccountMenu, HeaderActions, HeaderLogo, HeaderNav, creditLabel } from "./shell.client.tsx";
 
 const navigation = vi.hoisted(() => ({ pathname: "/" }));
 vi.mock("next/navigation", () => ({
@@ -52,7 +52,7 @@ describe("logged-out marketing header", () => {
   });
 
   it("offers Sign in and one Start learning call to action that open the free library from the landing page", () => {
-    const html = render(<HeaderActions dailyGenerations={3} />, null, "/");
+    const html = render(<HeaderActions />, null, "/");
     expect(links(bar(html)).map((l) => [l.href, l.label])).toEqual([
       ["/login?returnTo=%2Fexplore", "Sign in"],
       ["/signup?returnTo=%2Fexplore", "Start learning"],
@@ -63,7 +63,7 @@ describe("logged-out marketing header", () => {
   });
 
   it("lets the welcome route choose the destination when signing in from other pages", () => {
-    const html = render(<HeaderActions dailyGenerations={3} />, null, "/explore");
+    const html = render(<HeaderActions />, null, "/explore");
     expect(links(bar(html)).map((l) => l.href)).toEqual(["/login", "/signup"]);
   });
 });
@@ -89,19 +89,19 @@ describe("logged-in workspace header", () => {
   });
 
   it("shows the streak, the daily limit, one New course button and the avatar menu", () => {
-    const html = bar(render(<HeaderActions dailyGenerations={3} />, learner, "/me"));
+    const html = bar(render(<HeaderActions />, learner, "/me"));
     expect(links(html).map((l) => [l.href, l.label])).toEqual([
       ["/me", "0 day streak"],
       ["/new", "New course"],
     ]);
     expect(html).toContain('aria-haspopup="dialog"');
-    expect(text(html)).toContain("3/day");
+    expect(text(html)).toContain("Credits");
     expect(html).toContain('aria-label="Account menu"');
     expect(text(html)).not.toMatch(/Sign in|Start learning|Settings|How it works/);
   });
 
   it("keeps secondary links and sign out in the avatar menu", () => {
-    const html = render(<AccountMenu viewer={learner} />, learner);
+    const html = render(<AccountMenu viewer={learner} onPricingClick={vi.fn()} />, learner);
     expect(links(html).map((l) => [l.href, l.label])).toEqual([
       ["/settings", "Settings"],
       ["/#pricing", "Plan & Pricing"],
@@ -114,10 +114,10 @@ describe("logged-in workspace header", () => {
   });
 
   it("puts the same links in the mobile drawer", () => {
-    const drawer = html("<dialog", render(<HeaderActions dailyGenerations={3} />, learner));
+    const drawer = html("<dialog", render(<HeaderActions />, learner));
     expect(links(drawer).map((l) => l.label)).toEqual(["My courses", "Explore", "Settings", "Plan & Pricing", "How it works", "Landing page", "New course"]);
     expect(text(drawer)).toContain("Sign out");
-    const guest = html("<dialog", render(<HeaderActions dailyGenerations={3} />, null));
+    const guest = html("<dialog", render(<HeaderActions />, null));
     expect(links(guest).map((l) => l.label)).toEqual(["Explore", "How it works", "Pricing", "Start learning", "Sign in"]);
   });
 });
@@ -145,32 +145,13 @@ describe("navigation model", () => {
   });
 });
 
-describe("daily limit popover", () => {
-  const now = Date.parse("2026-12-04T10:00:00.000Z");
-  const limits = (used: number, resetsAt: string | null) => ({
-    gen: { used, limit: 3, resetsAt },
-    tutor: { used: 0, limit: 30, resetsAt: null },
-  });
-
-  it("shows how many are left and when the next one rolls over", () => {
-    const summary = quotaSummary(limits(1, "2026-12-04T13:12:00.000Z"), 3, 0, now);
-    expect(summary.label).toBe("2 left");
-    expect(summary.headline).toBe("2 of 3 new courses left");
-    expect(summary.rollover).toContain("3h 12m");
-    expect(summary.blocked).toBe(false);
-  });
-
-  it("explains the rolling window before any course is used", () => {
-    const summary = quotaSummary(limits(0, null), 3, 0, now);
-    expect(summary.label).toBe("3 left");
-    expect(summary.rollover).toBe("Each new course you start rolls over 24 hours later.");
-  });
-
-  it("counts down to the next course when the limit is spent", () => {
-    const spent = quotaSummary(limits(3, "2026-12-04T10:45:00.000Z"), 3, 0, now);
-    expect(spent).toMatchObject({ blocked: true, label: "45m 00s" });
-    expect(spent.rollover).toContain("back in 45m 00s");
-    const hit = quotaSummary(null, 3, now + 90_000, now);
-    expect(hit).toMatchObject({ blocked: true, label: "1m 30s" });
+describe("course credit pill", () => {
+  it("shows lifetime balances, including zero, and Unlimited for developers", () => {
+    const balances = { courseCredits: 2, tutorMessages: 3, unlimited: false };
+    expect(creditLabel(null)).toBe("Credits");
+    expect(creditLabel(balances)).toBe("2 credits");
+    expect(creditLabel({ ...balances, courseCredits: 1 })).toBe("1 credit");
+    expect(creditLabel({ ...balances, courseCredits: 0 })).toBe("0 credits");
+    expect(creditLabel({ ...balances, courseCredits: 0, unlimited: true })).toBe("Unlimited");
   });
 });

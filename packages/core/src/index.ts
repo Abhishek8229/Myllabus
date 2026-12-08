@@ -148,8 +148,8 @@ export {
   courseProgress,
   dashboard,
   updateTimezone,
-  learnerLimits,
 } from "./progress/dashboard.ts";
+export { learnerLimits, redeemLifetimePromo } from "./progress/balances.ts";
 export * from "./build/curriculum.ts";
 export * from "./build/repair-scope.ts";
 export { compileGraph } from "./skill-tree/plan.ts";

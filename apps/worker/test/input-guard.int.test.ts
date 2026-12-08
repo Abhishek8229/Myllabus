@@ -29,8 +29,8 @@ const notice = z.object({
   }),
 });
 const limitsBody = z.object({
-  gen: z.object({ used: z.number() }),
-  tutor: z.object({ used: z.number() }),
+  courseCredits: z.number(),
+  tutorMessages: z.number(),
 });
 let ada: string,
   grace: string,
@@ -44,7 +44,7 @@ const source =
 async function intake(cookie: string, body: unknown, ip = "192.0.2.20") {
   return generate(call("POST", "/api/courses/generate", { cookie, body, ip }));
 }
-async function used(cookie: string) {
+async function balances(cookie: string) {
   return limitsBody.parse(
     await (await limits(call("GET", "/api/me/limits", { cookie }))).json(),
   );
@@ -102,7 +102,6 @@ async function lessonFor(courseId: string, slug: string) {
 beforeAll(async () => {
   configureAuth();
   configureFixtureGeneration();
-  vi.stubEnv("LIMIT_COURSE_GENERATIONS_PER_DAY", "20");
   ada = await signIn("ada");
   grace = await signIn("grace");
   lin = await signIn("lin");
@@ -160,7 +159,7 @@ describe("intake guard (POST /api/courses/generate)", () => {
     expect(body.guard.suggestions.length).toBeGreaterThanOrEqual(3);
     expect(body.guard.suggestions).toContain("Data Structures and Algorithms");
     expect(await counts()).toEqual(before);
-    expect((await used(ada)).gen.used).toBe(1);
+    expect((await balances(ada)).courseCredits).toBe(1);
   });
 
   it("refuses gibberish, prompt injection and explicit topics without a request, a job, a model call or a credit", async () => {
@@ -183,7 +182,7 @@ describe("intake guard (POST /api/courses/generate)", () => {
       });
     }
     expect(await counts()).toEqual(before);
-    expect((await used(ada)).gen.used).toBe(1);
+    expect((await balances(ada)).courseCredits).toBe(1);
     expect(await getRedis().get("abuse:user:ada")).toBe("1");
   });
 
@@ -233,7 +232,7 @@ describe("intake guard (POST /api/courses/generate)", () => {
       const limited = await intake(lin, { topic: "Pottery glazing basics" });
       expect(limited.status).toBe(429);
       expect(Number(limited.headers.get("Retry-After"))).toBeGreaterThan(0);
-      expect((await used(lin)).gen.used).toBe(1);
+      expect((await balances(lin)).courseCredits).toBe(1);
       expect(
         await db.llmUsage.count({
           where: { promptVersion: "input-guard.v1", userId: "lin" },
@@ -371,9 +370,9 @@ describe("abuse cooldown", () => {
         expect(Number(response.headers.get("Retry-After"))).toBeGreaterThan(0);
         expect(await response.json()).toEqual({ error: "ABUSE_COOLDOWN" });
       }
-      expect(await used(cookie)).toMatchObject({
-        gen: { used: 0 },
-        tutor: { used: 0 },
+      expect(await balances(cookie)).toMatchObject({
+        courseCredits: 2,
+        tutorMessages: 3,
       });
     } finally {
       vi.stubEnv("ABUSE_FLAGS_BEFORE_COOLDOWN", "5");
@@ -418,7 +417,7 @@ describe("tutor guard (POST /api/tutor/[lessonId])", () => {
         verdict,
       });
     }
-    expect((await used(grace)).tutor.used).toBe(0);
+    expect((await balances(grace)).tutorMessages).toBe(3);
   });
 
   it("answers on-topic questions from the lesson and refuses off-topic ones with the server's words", async () => {

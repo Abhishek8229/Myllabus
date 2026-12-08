@@ -309,17 +309,16 @@ function limited(response: Response) {
   expect(Number(response.headers.get("Retry-After"))).toBeGreaterThan(0);
 }
 it("enforces user and shared IP caps before admitting work", async () => {
-  vi.stubEnv("LIMIT_COURSE_GENERATIONS_PER_DAY", "1");
+  const db = getDatabase();
+  await db.user.update({ where: { id: "alice" }, data: { courseCredits: 1 } });
   vi.stubEnv("LIMIT_GENERATIONS_PER_IP_PER_DAY", "1");
   expect(
     (await generate(request("POST", owner, { topic: "Linear algebra" })))
       .status,
   ).toBe(202);
-  limited(
-    await generate(
-      request("POST", owner, { topic: "Color theory" }, "192.0.2.99"),
-    ),
-  );
+  const exhausted = await generate(request("POST", owner, { topic: "Color theory" }, "192.0.2.99"));
+  expect(exhausted.status).toBe(429);
+  expect(await exhausted.json()).toEqual({ error: "NO_COURSE_CREDITS" });
   limited(await generate(request("POST", peer, { topic: "Music theory" })));
   expect(await getDatabase().generationJob.count()).toBe(1);
   vi.stubEnv("LIMIT_READS_PER_IP_PER_DAY", "1");
@@ -334,7 +333,7 @@ it("enforces user and shared IP caps before admitting work", async () => {
   const other = await session("carol");
   expect((await fork(request("POST", other), ctx(canonical))).status).toBe(201);
   limited(await fork(request("POST", other), ctx(canonical)));
-  vi.stubEnv("LIMIT_TUTOR_MESSAGES_PER_DAY", "1");
+  await db.user.update({ where: { id: "bob" }, data: { tutorMessages: 1 } });
   const tctx = { params: Promise.resolve({ lessonId }) };
   const first = await tutor(
     request("POST", peer, { message: "Explain" }),
@@ -342,7 +341,9 @@ it("enforces user and shared IP caps before admitting work", async () => {
   );
   expect(first.status).toBe(200);
   expect(await first.text()).toContain("event: reply");
-  limited(await tutor(request("POST", peer, { message: "Again" }), tctx));
+  const noMessages = await tutor(request("POST", peer, { message: "Again" }), tctx);
+  expect(noMessages.status).toBe(429);
+  expect(await noMessages.json()).toEqual({ error: "NO_TUTOR_MESSAGES" });
 });
 it("blocks alternate auth methods and rejects a tampered session", async () => {
   expect(

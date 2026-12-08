@@ -90,17 +90,12 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-it("re-enables course submission when the daily generation cap changes", async () => {
-  vi.stubEnv("LIMIT_COURSE_GENERATIONS_PER_DAY", "2");
+it("offers course submission even with a recorded legacy cooldown, so cache hits can still resolve", async () => {
   window.localStorage.setItem("myllabus:v1:u1:limits:2", JSON.stringify({
     gen: new Date(hourMs).toISOString(),
   }));
   const buildButton = () => container.querySelector<HTMLButtonElement>('form button[type="submit"]');
 
-  await visit({ topic: "SQL joins" });
-  expect(buildButton()?.disabled).toBe(true);
-
-  vi.stubEnv("LIMIT_COURSE_GENERATIONS_PER_DAY", "10");
   await visit({ topic: "SQL joins" });
   expect(buildButton()?.disabled).toBe(false);
 });

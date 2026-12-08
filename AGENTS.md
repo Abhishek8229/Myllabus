@@ -34,7 +34,7 @@ design.
    href is in the lesson's verified set.
 2. **Cache first.** Every intake runs, in order: exact `cache_key` match, semantic match
    (pgvector), joining a generation already in progress, and only then a new generation. Cache hits
-   never use up the learner's generation quota.
+   never use up the learner's course credits.
 3. **At least 15 seconds of progress screen.** A course is never revealed before
    `course_requests.min_reveal_at` (`created_at + THEATER_MIN_MS`, where `THEATER_MIN_MS >= 15000`),
    even when the cache answers instantly. The server sets the timestamp; the client never computes
@@ -240,7 +240,9 @@ prisma/seed -> core, ai, ingest, db (including the vector helpers), config
 - Server Actions handle mutations in five steps: parse with Zod, check the session, check the rate
   limit, call one `packages/core` use case, return a serializable `Result`.
 - Route Handlers include the public course library (`/api/courses`), course upvotes,
-  learner dashboard and limits (`/api/me`, `/api/me/limits`), lesson detail, progress, notes
+  learner dashboard, balances and promo redemption (`/api/me`, `/api/me/limits`,
+  `POST /api/me/promo`), Razorpay checkout (`POST /api/billing/razorpay/order`,
+  `POST /api/billing/razorpay/verify`, `POST /api/webhooks/razorpay`), lesson detail, progress, notes
   and quizzes (`/api/lessons/[id]/...`), course read/edit/delete (`/api/courses/[id]`), atomic fork
   (`/api/courses/[id]/fork`), authenticated intake (`POST /api/courses/generate`), progress polling
   (`GET /api/requests/[id]`), SSE (`/api/requests/[id]/events`), the fallback banner
@@ -253,8 +255,8 @@ prisma/seed -> core, ai, ingest, db (including the vector helpers), config
 - Streaming responses (SSE, tutor) send a heartbeat comment every 15 seconds so CDNs, load balancers
   and platform proxies do not close idle connections. The client reconnects SSE automatically, which
   also covers platforms that cap function duration.
-- YouTube embeds use `https://www.youtube-nocookie.com/embed/{id}` only, and the CSP `frame-src`
-  allows only that origin.
+- YouTube embeds use `https://www.youtube-nocookie.com/embed/{id}` only. The CSP `frame-src`
+  allows YouTube's privacy-enhanced host and the Razorpay API hosts used by Standard Checkout.
 - When more than one self-hosted instance serves the app, the Next.js cache handler is backed by
   Redis (`cacheHandler`). On Vercel the platform cache is used instead. Production never relies on
   the local filesystem cache.
@@ -380,6 +382,8 @@ Defined in `prisma/migrations/20261202000100_db_invariants/migration.sql` unless
 | `x_course_build_topics_shape_chk` | A lesson row exists exactly for READY topics, so no lesson is stored without its verified source |
 | `x_lesson_alternates_shape_chk` | Alternates are rank 1 or 2, https-only, with the YouTube ID shape of primary sources |
 | `x_build_queue_entries_shape_chk`, `x_promo_redemptions_code_hash_chk` | Started queue entries have `started_at`; only SHA-256 digests of promo codes are stored |
+| `x_users_balances_nonnegative_chk`, `promo_redemptions_user_id_pack_key` (in `20261208000100_lifetime_balances`) | Lifetime balances stay nonnegative and each pack can be granted once per learner |
+| `x_payment_orders_pack_chk`, `x_payment_orders_paid_shape_chk` | INR pack orders have a positive paise amount. Paid orders have a unique Razorpay payment ID |
 
 ## 9. Ingestion rules
 
@@ -472,15 +476,26 @@ prompt version.
   (850 per Pacific day) for embeddings. A provider 429 makes every process wait out its
   `Retry-After`.
 
-### Learner rate limits
+### Learner balances and rate limits
+
+Free accounts start with 2 lifetime course credits and 3 lifetime tutor messages. Starter
+(₹179) adds 5 credits and 40 messages, and Builder (₹269) adds 10 credits and 100 messages. Both
+are one-time packs whose balances never expire. A brand-new committed generation costs one
+credit. Cache hits, joining an in-flight build and resuming an existing build cost nothing.
+Terminal generation failures refund the credit. `PROMO_CODE_TESTER` and
+`PROMO_CODE_RECRUITER` grant their corresponding packs once per learner.
+`PROMO_CODE_DEVELOPER` grants Unlimited and bypasses learner rate limits. Authorization,
+input screening and shared provider caps and budgets still apply.
+Razorpay Standard Checkout sells the same packs as one-time payments. The browser callback and
+signed capture webhook share the same fulfillment transaction.
 
 Redis token buckets per user; defaults in `.env.example`.
 
 | Bucket | Capacity and refill | Used by |
 | --- | --- | --- |
-| `gen` | 3 per day | requests that resolve to a new generation (cache hits are free) |
+| `gen` | 30 per day per IP | requests that resolve to a new generation |
 | `artifact` | 40 per day | first-time notes or quiz generation triggered by this learner |
-| `tutor` | 30 per day, burst of 5 per minute | tutor messages |
+| `tutor` | burst of 5 per user per minute, 300 per IP per day | tutor messages |
 | `anon` | 60 per minute per IP (`CLIENT_IP_HEADER`) | signed-out reads: browse and public course pages |
 | `screen` | 200 per day, 20 per minute (1,000 per day per IP) | input-guard classifier calls; cached verdicts do not count |
 | abuse flag | `ABUSE_FLAGS_BEFORE_COOLDOWN` (5) explicit submissions per `ABUSE_COOLDOWN_SECONDS` (24 h) | then every guarded input answers 429 `ABUSE_COOLDOWN` |
@@ -527,7 +542,7 @@ Shared caps live in Redis (`cap:<provider>:*`) and are enforced for web and work
   Authorization lives in `packages/core` use cases, not in the UI.
 - Third-party Markdown is rendered with `rehype-sanitize` (no raw HTML, no `javascript:` URLs) and
   the verified-link plugin. Outbound links use `rel="noopener noreferrer nofollow"`.
-- `proxy.ts` sets security headers: a nonce-based CSP with `frame-src https://www.youtube-nocookie.com`,
+- `proxy.ts` sets security headers: a nonce-based CSP with explicit YouTube and Razorpay frame origins,
   HSTS, `X-Content-Type-Options`, `Referrer-Policy: strict-origin-when-cross-origin` and
   `Permissions-Policy`.
 - The client IP for rate limiting is read only from the header named in `CLIENT_IP_HEADER`, which

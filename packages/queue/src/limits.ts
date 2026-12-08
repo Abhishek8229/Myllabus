@@ -138,22 +138,3 @@ export async function takeUnits(
     )) === 1
   );
 }
-export async function chargeGeneration(
-  userId: string,
-  jobId: string,
-  capacity: number,
-) {
-  return (
-    (await getRedis().eval(
-      `local now=tonumber(redis.call('TIME')[1])
- redis.call('ZREMRANGEBYSCORE',KEYS[1],'-inf',now-86400)
- if redis.call('ZSCORE',KEYS[1],ARGV[1]) then return 1 end
- if redis.call('ZCARD',KEYS[1])>=tonumber(ARGV[2]) then return 0 end
- redis.call('ZADD',KEYS[1],now,ARGV[1]);redis.call('EXPIRE',KEYS[1],86401);return 1`,
-      1,
-      "gen:user:" + userId,
-      jobId,
-      capacity,
-    )) === 1
-  );
-}

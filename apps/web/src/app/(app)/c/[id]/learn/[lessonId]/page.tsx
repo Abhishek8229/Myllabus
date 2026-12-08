@@ -1,4 +1,4 @@
-import { accessConfig, generationConfig } from "@myllabus/config";
+import { generationConfig, lifetimePacks } from "@myllabus/config";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { PageBody, PageHero } from "../../../../../../features/app/shell.tsx";
@@ -33,15 +33,6 @@ export default async function Page({ params }: Params) {
     );
   }
   if (!result.value.modules.some((m) => m.lessons.some((l) => l.id === lessonId))) notFound();
-  let tutorDaily = 30;
-  let tutorBurst = 5;
-  try {
-    const c = accessConfig();
-    tutorDaily = c.LIMIT_TUTOR_MESSAGES_PER_DAY;
-    tutorBurst = c.LIMIT_TUTOR_BURST_PER_MINUTE;
-  } catch {
-    // Documented defaults.
-  }
   // Quizzes are paused: the tab returns only when QUIZ_GENERATION_ENABLED is "true".
   let quizzes = false;
   try {
@@ -52,7 +43,7 @@ export default async function Page({ params }: Params) {
   return (
     <div className="bg-study-top pt-4 pb-10">
       {/* Keyed by lesson so every panel starts fresh when the learner moves to another lesson. */}
-      <StudyRoom key={lessonId} course={result.value} lessonId={lessonId} tutorDaily={tutorDaily} tutorBurst={tutorBurst} quizzes={quizzes} />
+      <StudyRoom key={lessonId} course={result.value} lessonId={lessonId} freeTutorMessages={lifetimePacks.free.tutorMessages} quizzes={quizzes} />
     </div>
   );
 }

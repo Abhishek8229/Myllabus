@@ -1,7 +1,5 @@
 import { z } from "zod";
 import { getDatabase } from "@myllabus/db";
-import { accessConfig } from "@myllabus/config";
-import { getRedis } from "@myllabus/queue";
 import {
   AccessError,
   accessUseCase,
@@ -170,36 +168,5 @@ export const updateTimezone = accessUseCase(
       data: { timezone },
       select: { timezone: true },
     });
-  },
-);
-export const learnerLimits = accessUseCase(
-  async (actor: string, ip: string) => {
-    await admit("read", actor, ip);
-    const limits = accessConfig();
-    const count = async (action: "gen" | "tutor", limit: number) => {
-      const result = await getRedis().eval(
-        `
- local now=tonumber(redis.call('TIME')[1])
- local used=redis.call('ZCOUNT',KEYS[1],'('..(now-86400),'+inf')
- local oldest=redis.call('ZRANGEBYSCORE',KEYS[1],'('..(now-86400),'+inf','WITHSCORES','LIMIT',0,1)
- return {used,tonumber(oldest[2] or 0)}
- `,
-        1,
-        action + ":user:" + actor,
-      );
-      const [used, oldest] = z.tuple([z.number(), z.number()]).parse(result);
-      return {
-        used,
-        limit,
-        resetsAt: oldest
-          ? new Date((oldest + 86400) * 1000).toISOString()
-          : null,
-      };
-    };
-    const [gen, tutor] = await Promise.all([
-      count("gen", limits.LIMIT_COURSE_GENERATIONS_PER_DAY),
-      count("tutor", limits.LIMIT_TUTOR_MESSAGES_PER_DAY),
-    ]);
-    return { gen, tutor };
   },
 );

@@ -149,11 +149,12 @@ export function resumeAvailableAt(pausedAt: Date, delayMs: number) {
 export function resumeState(
   build: { status: string; resumeAvailableAt: Date | null },
   now: Date,
+  unlimited = false,
 ) {
   if (build.status !== "PAUSED" || !build.resumeAvailableAt)
     return { canResume: false, retryAfterSeconds: null };
   const wait = build.resumeAvailableAt.getTime() - now.getTime();
-  return wait <= 0
+  return unlimited || wait <= 0
     ? { canResume: true, retryAfterSeconds: 0 }
     : { canResume: false, retryAfterSeconds: Math.ceil(wait / 1000) };
 }

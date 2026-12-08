@@ -1,9 +1,11 @@
 import { z } from "zod";
+import { admit } from "@myllabus/queue";
 import { getDatabase, tutorChunks } from "@myllabus/db";
 import { tutorReply, vectorModelName } from "@myllabus/ai";
 import { cachedEmbedding } from "../intake/generate.ts";
 import { assertNoAbuseCooldown, guardField } from "../guard/screen.ts";
-import { admit, AccessError, readable, lessonId } from "./access.ts";
+import { AccessError, readable, lessonId } from "./access.ts";
+import { spendBalance } from "../progress/balances.ts";
 
 /** The server's own words for an off-topic turn; the model's answer text is not shown. */
 export function offTopicReply(objectives: string[]) {
@@ -44,7 +46,9 @@ export async function prepareTutor(
     classifier: false,
     submitted: true,
   });
-  await admit("tutor", actor, ip);
+  await db.$transaction(async (tx) => {
+    if (await spendBalance(tx, actor, "tutorMessages")) await admit("tutor", actor, ip);
+  }, { isolationLevel: "ReadCommitted" });
   return async () => {
     const vector = await cachedEmbedding(message, { userId: actor });
     const chunks = await tutorChunks(id, vector, vectorModelName());

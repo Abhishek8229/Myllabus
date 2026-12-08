@@ -2,7 +2,7 @@
 
 import { ArrowUpRight } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { fetchCourseList } from "../../lib/api.ts";
 import type { CourseCard as CourseCardData } from "../../lib/api.ts";
 import { CourseCard, CourseCardSkeleton } from "../courses/course-card.client.tsx";
@@ -12,16 +12,33 @@ type State = { kind: "loading" } | { kind: "ready"; items: CourseCardData[] } | 
 
 export function TrendingCourses() {
   const [state, setState] = useState<State>({ kind: "loading" });
+  const pricingScroll = useRef<{ target: HTMLElement; scrollY: number } | null>(null);
   useEffect(() => {
     let live = true;
     void fetchCourseList({ sort: "trending", limit: 6 }).then((r) => {
       if (!live) return;
+      const pricing = document.querySelector<HTMLElement>("#pricing:target");
+      if (pricing) {
+        const offset = parseFloat(getComputedStyle(pricing).scrollMarginTop);
+        if (Math.abs(pricing.getBoundingClientRect().top - offset) <= 1) {
+          pricingScroll.current = { target: pricing, scrollY: window.scrollY };
+        }
+      }
       setState(r.ok && r.data.items.length ? { kind: "ready", items: r.data.items } : { kind: "fallback" });
     });
     return () => {
       live = false;
     };
   }, []);
+
+  useLayoutEffect(() => {
+    // The loaded grid changes height above Pricing. Keep an aligned anchor in place.
+    const saved = pricingScroll.current;
+    pricingScroll.current = null;
+    if (saved?.target.matches(":target") && window.scrollY === saved.scrollY) {
+      saved.target.scrollIntoView();
+    }
+  }, [state]);
 
   if (state.kind === "loading")
     return (

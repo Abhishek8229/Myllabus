@@ -27,7 +27,7 @@ import {
 
 type Tab = "summary" | "notes" | "quiz" | "practice" | "tutor";
 
-export function StudyRoom({ course, lessonId, tutorDaily, tutorBurst, quizzes = false }: { course: CourseDetail; lessonId: string; tutorDaily: number; tutorBurst: number; quizzes?: boolean }) {
+export function StudyRoom({ course, lessonId, freeTutorMessages, quizzes = false }: { course: CourseDetail; lessonId: string; freeTutorMessages: number; quizzes?: boolean }) {
   const lessons = allLessons(course);
   const index = lessons.findIndex((l) => l.id === lessonId);
   const lesson = lessons[index];
@@ -207,7 +207,7 @@ export function StudyRoom({ course, lessonId, tutorDaily, tutorBurst, quizzes = 
                 />
               ) : null}
               {tab === "practice" ? <PracticePanel detail={detail} /> : null}
-              {tab === "tutor" ? <TutorPanel lesson={lesson} metadataOnly={metadataOnly} tutorDaily={tutorDaily} tutorBurst={tutorBurst} /> : null}
+              {tab === "tutor" ? <TutorPanel lesson={lesson} metadataOnly={metadataOnly} freeTutorMessages={freeTutorMessages} /> : null}
             </div>
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-stone-100 bg-stone-50/70 px-4 py-3">
               {done ? (

@@ -1,6 +1,6 @@
 import { findCourseMatch, previewTopicNotice } from "@myllabus/core";
 import type { Metadata } from "next";
-import { displayedDailyGenerationLimit, PageBody, PageHero } from "../../../features/app/shell.tsx";
+import { PageBody, PageHero } from "../../../features/app/shell.tsx";
 import { requestIp, requireViewer } from "../../../features/auth/session.ts";
 import type { MatchedCourse } from "../../../features/intake/arrival-popup.client.tsx";
 import { IntakeForm } from "../../../features/intake/intake-form.client.tsx";
@@ -41,7 +41,6 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
           initialTopic={topic}
           match={match}
           initialGuard={guard}
-          dailyGenerations={displayedDailyGenerationLimit()}
         />
       </PageBody>
     </>

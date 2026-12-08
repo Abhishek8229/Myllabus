@@ -392,5 +392,5 @@ it("fails uncovered plans atomically and refunds the generation quota", async ()
   );
   await delay(50);
   expect(await db.course.count()).toBe(1);
-  expect(await getRedis().zcard("gen:user:empty")).toBe(0);
+  expect(await db.user.findUniqueOrThrow({ where: { id: "empty" } })).toMatchObject({ courseCredits: 2 });
 }, 40000);

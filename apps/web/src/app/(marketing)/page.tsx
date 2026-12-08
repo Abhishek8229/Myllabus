@@ -1,4 +1,4 @@
-import { accessConfig, defaultDailyCourseGenerations } from "@myllabus/config";
+import { accessConfig, lifetimePacks } from "@myllabus/config";
 import { ArrowRight, BadgeCheck, ChevronDown, FileText, GitFork, Layers, Link2, ListChecks, Plus, Zap } from "lucide-react";
 import Link from "next/link";
 import { GitHubIcon, YouTubeIcon } from "../../components/icons.tsx";
@@ -10,17 +10,14 @@ import { HeroPromptBox } from "../../features/landing/prompt-box.client.tsx";
 import { TopicMarquee } from "../../features/landing/topic-marquee.client.tsx";
 import { LandingStartLink } from "../../features/landing/start-link.client.tsx";
 import { PricingCards } from "../../features/landing/pricing.client.tsx";
-import type { PlanLimits } from "../../features/landing/pricing.client.tsx";
 import { TrendingCourses } from "../../features/landing/trending.client.tsx";
 import { WorkflowShowcase } from "../../features/landing/workflow.client.tsx";
 import { site } from "../../lib/site.ts";
 
-function limits(): PlanLimits & { reads: number; edits: number } {
+function limits() {
   try {
     const c = accessConfig();
     return {
-      generations: c.LIMIT_COURSE_GENERATIONS_PER_DAY,
-      tutor: c.LIMIT_TUTOR_MESSAGES_PER_DAY,
       tutorBurst: c.LIMIT_TUTOR_BURST_PER_MINUTE,
       forks: c.LIMIT_FORKS_PER_DAY,
       artifacts: c.LIMIT_AI_ARTIFACTS_PER_DAY,
@@ -28,7 +25,7 @@ function limits(): PlanLimits & { reads: number; edits: number } {
       edits: c.LIMIT_EDITS_PER_DAY,
     };
   } catch {
-    return { generations: defaultDailyCourseGenerations, tutor: 30, tutorBurst: 5, forks: 20, artifacts: 40, reads: 3000, edits: 300 };
+    return { tutorBurst: 5, forks: 20, artifacts: 40, reads: 3000, edits: 300 };
   }
 }
 
@@ -41,7 +38,7 @@ const promises = [
   {
     icon: Zap,
     title: "Popular courses open instantly",
-    body: "If someone already built a course close to yours, you get it right away, and it doesn't count toward your daily limit.",
+    body: "If someone already built a course close to yours, you can reuse it without spending a credit.",
   },
   {
     icon: ListChecks,
@@ -58,7 +55,7 @@ const promises = [
 const faqs = [
   {
     q: "Is Myllabus really free?",
-    a: "Yes. Learning on the Free plan costs nothing, and opening a course someone else already built never uses your limits. Pro and credits will pay for the AI models and web-scraping APIs behind brand-new courses for people who build a lot.",
+    a: "Yes. Every ready-made course is free to open. Free accounts start with 2 lifetime course credits and 3 tutor messages. One-time packs add more.",
   },
   {
     q: "Where do the lessons come from?",
@@ -69,8 +66,8 @@ const faqs = [
     a: "That time applies what you told us you already know, marks those lessons as known on your roadmap, and prepares your first lesson. It also means nobody can tell from timing whether a topic was requested before.",
   },
   {
-    q: "What happens when I hit a daily limit?",
-    a: "You see exactly when it resets. Everything you already have keeps working: courses, roadmaps, notes and quizzes. Only brand-new generations and tutor messages pause.",
+    q: "What happens when I run out of credits?",
+    a: "You can still open ready-made courses and keep learning. A pack or promo code can add more credits and tutor messages to your balance.",
   },
   {
     q: "Can I change a course?",
@@ -196,7 +193,7 @@ export default function Home() {
           </section>
 
           {/* Pricing */}
-          <section id="pricing" aria-labelledby="pricing-title" className="scroll-mt-20 pb-20 sm:pb-28">
+          <section id="pricing" aria-labelledby="pricing-title" tabIndex={-1} className="scroll-mt-20 pb-20 sm:pb-28">
             <div className="mx-auto max-w-6xl px-4 sm:px-6">
               <div className="mx-auto max-w-2xl text-center">
                 <SectionEyebrow>Pricing</SectionEyebrow>
@@ -204,11 +201,11 @@ export default function Home() {
                   Learning is free. Building a lot costs a little.
                 </h2>
                 <p className="mt-4 text-[17px] leading-8 text-stone-600">
-                  Each new course calls language models and scraping APIs. Free covers most learners. Pro and credits cover people who build every day.
+                  Each new course calls language models and scraping APIs. Start free and add a one-time pack whenever you need more.
                 </p>
               </div>
               <div className="mt-12">
-                <PricingCards limits={plan} />
+                <PricingCards packs={lifetimePacks} forks={plan.forks} />
               </div>
               <div className="mt-8 grid gap-4 rounded-2xl bg-white/70 p-6 ring-1 ring-stone-200 sm:grid-cols-[1fr_auto] sm:items-center">
                 <div className="flex items-start gap-4">
@@ -238,20 +235,20 @@ export default function Home() {
                     <thead className="text-xs text-stone-500">
                       <tr>
                         <th className="py-2 font-medium">Action</th>
-                        <th className="py-2 font-medium">Per account, per day</th>
+                        <th className="py-2 font-medium">Per account</th>
                         <th className="py-2 font-medium">Also</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-stone-100 text-stone-700">
-                      <tr><td className="py-2.5">Brand-new courses</td><td className="font-mono">{plan.generations}</td><td>Cached courses are free</td></tr>
-                      <tr><td className="py-2.5">Tutor messages</td><td className="font-mono">{plan.tutor}</td><td>{plan.tutorBurst} a minute</td></tr>
-                      <tr><td className="py-2.5">Summary regenerations</td><td className="font-mono">{plan.artifacts}</td><td>On forks you own</td></tr>
-                      <tr><td className="py-2.5">Forks</td><td className="font-mono">{plan.forks}</td><td></td></tr>
-                      <tr><td className="py-2.5">Edits</td><td className="font-mono">{plan.edits}</td><td></td></tr>
-                      <tr><td className="py-2.5">Page reads</td><td className="font-mono">{plan.reads}</td><td>Signed out: 60 a minute</td></tr>
+                      <tr><td className="py-2.5">Brand-new courses</td><td className="font-mono">{lifetimePacks.free.courseCredits} lifetime</td><td>Cached courses are free</td></tr>
+                      <tr><td className="py-2.5">Tutor messages</td><td className="font-mono">{lifetimePacks.free.tutorMessages} lifetime</td><td>{plan.tutorBurst} a minute</td></tr>
+                      <tr><td className="py-2.5">Summary regenerations</td><td className="font-mono">{plan.artifacts} a day</td><td>On forks you own</td></tr>
+                      <tr><td className="py-2.5">Forks</td><td className="font-mono">{plan.forks} a day</td><td></td></tr>
+                      <tr><td className="py-2.5">Edits</td><td className="font-mono">{plan.edits} a day</td><td></td></tr>
+                      <tr><td className="py-2.5">Page reads</td><td className="font-mono">{plan.reads} a day</td><td>Signed out: 60 a minute</td></tr>
                     </tbody>
                   </table>
-                  <p className="mt-3 text-xs text-stone-500">Limits reset on a rolling 24-hour window. Shared networks also have a per-address cap.</p>
+                  <p className="mt-3 text-xs text-stone-500">Shared networks also have per-address rate limits.</p>
                 </div>
               </details>
             </div>

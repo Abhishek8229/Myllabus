@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { buildDiagnosticSchema } from "@myllabus/config";
+import type { BillingPack } from "@myllabus/config";
 import { courseTypeIds } from "./course-types.ts";
 import type { ApiFailure } from "./errors.ts";
 
@@ -394,14 +395,42 @@ export function saveNotesRemote(lessonId: string, markdown: string) {
 }
 
 export const limitsSchema = z.object({
-  gen: z.object({ used: z.number(), limit: z.number(), resetsAt: z.string().nullable() }),
-  tutor: z.object({ used: z.number(), limit: z.number(), resetsAt: z.string().nullable() }),
+  courseCredits: z.number().int().nonnegative(),
+  tutorMessages: z.number().int().nonnegative(),
+  unlimited: z.boolean(),
 });
 export type Limits = z.infer<typeof limitsSchema>;
 
-/** GET /api/me/limits (Stage 5): read quotas without consuming them. */
+/** GET /api/me/limits: read the learner's lifetime balances. */
 export function fetchLimits() {
   return request("/api/me/limits", limitsSchema, { cache: "no-store" });
+}
+export function redeemLifetimePromo(code: string) {
+  return request("/api/me/promo", limitsSchema.extend({
+    pack: z.enum(["developer", "starter", "builder"]),
+    applied: z.boolean(),
+  }), { method: "POST", json: { code } });
+}
+
+export function createRazorpayOrder(packId: BillingPack) {
+  return request("/api/billing/razorpay/order", z.object({
+    orderId: z.string(),
+    amount: z.number().int().positive(),
+    currency: z.literal("INR"),
+    keyId: z.string(),
+  }), { method: "POST", json: { packId } });
+}
+
+export const razorpayProof = z.object({
+  razorpay_order_id: z.string(),
+  razorpay_payment_id: z.string(),
+  razorpay_signature: z.string(),
+});
+export function verifyRazorpayOrder(proof: z.infer<typeof razorpayProof>) {
+  return request("/api/billing/razorpay/verify", z.discriminatedUnion("status", [
+    z.object({ status: z.literal("pending") }),
+    z.object({ status: z.literal("paid"), balances: limitsSchema }),
+  ]), { method: "POST", json: proof });
 }
 const dashboardSchema = z.object({
   learning: z.array(

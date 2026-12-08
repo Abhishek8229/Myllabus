@@ -14,12 +14,11 @@ import type { InputClassification } from "@myllabus/ai";
 import { accessConfig, generationConfig } from "@myllabus/config";
 import {
   RateLimited,
-  admit,
   cachedValue,
   getRedis,
   incrementWithExpiry,
 } from "@myllabus/queue";
-import { GuardBlocked } from "../courses/access.ts";
+import { admit, GuardBlocked, hasUnlimitedAccess } from "../courses/access.ts";
 import { normalizeInput, screenByRules } from "./rules.ts";
 import type { GuardField, RuleReason, Verdict } from "./rules.ts";
 
@@ -85,6 +84,7 @@ export function abuseKey(who: Who) {
 }
 /** 429 ABUSE_COOLDOWN once ABUSE_FLAGS_BEFORE_COOLDOWN explicit submissions fall in one window. */
 export async function assertNoAbuseCooldown(who: Who) {
+  if (await hasUnlimitedAccess(who.actor)) return;
   const key = abuseKey(who);
   const redis = getRedis();
   const [count, ttl] = await Promise.all([redis.get(key), redis.ttl(key)]);

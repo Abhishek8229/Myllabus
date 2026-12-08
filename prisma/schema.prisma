@@ -277,6 +277,10 @@ model User {
   /// IANA zone. Streak days and calendar exports are computed in this zone.
   timezone String   @default("UTC") @db.VarChar(64)
 
+  courseCredits Int     @default(2) @map("course_credits")
+  tutorMessages Int     @default(3) @map("tutor_messages")
+  unlimited     Boolean @default(false)
+
   sessions         Session[]
   accounts         Account[]
   ownedCourses     Course[]          @relation("CourseOwner")
@@ -290,6 +294,7 @@ model User {
   llmUsage         LlmUsage[]
   buildQueue       BuildQueueEntry[]
   promoRedemptions PromoRedemption[]
+  paymentOrders    PaymentOrder[]
 
   @@map("users")
 }
@@ -659,25 +664,26 @@ model SearchCache {
 /// One row per learner submission of the intake form. Many requests can
 /// resolve to one GenerationJob (single-flight) or to an existing course.
 model CourseRequest {
-  id                String                       @id @default(uuid(7)) @db.Uuid
-  userId            String                       @map("user_id")
-  topicRaw          String                       @map("topic_raw") @db.VarChar(200)
+  id                  String                       @id @default(uuid(7)) @db.Uuid
+  userId              String                       @map("user_id")
+  topicRaw            String                       @map("topic_raw") @db.VarChar(200)
   /// Checked by default. Unchecked reveals "What Have You Learned So Far?".
-  startFromBeginner Boolean                      @default(true) @map("start_from_beginner")
-  steerDirection    String?                      @map("steer_direction") @db.VarChar(500)
+  startFromBeginner   Boolean                      @default(true) @map("start_from_beginner")
+  steerDirection      String?                      @map("steer_direction") @db.VarChar(500)
   /// Required iff startFromBeginner = false (x_course_requests_intake_shape_chk).
-  priorKnowledge    String?                      @map("prior_knowledge") @db.VarChar(2000)
-  cacheKey          String                       @map("cache_key") @db.Char(64)
-  intakeEmbedding   Unsupported("vector(1024)")? @map("intake_embedding")
-  resolution        CourseRequestResolution?
+  priorKnowledge      String?                      @map("prior_knowledge") @db.VarChar(2000)
+  cacheKey            String                       @map("cache_key") @db.Char(64)
+  intakeEmbedding     Unsupported("vector(1024)")? @map("intake_embedding")
+  resolution          CourseRequestResolution?
   /// Cosine distance of the semantic hit, for threshold tuning.
-  semanticDistance  Float?                       @map("semantic_distance")
-  courseId          String?                      @map("course_id") @db.Uuid
-  generationJobId   String?                      @map("generation_job_id") @db.Uuid
+  semanticDistance    Float?                       @map("semantic_distance")
+  courseId            String?                      @map("course_id") @db.Uuid
+  generationJobId     String?                      @map("generation_job_id") @db.Uuid
+  chargedCourseCredit Boolean                      @default(false) @map("charged_course_credit")
   /// created_at + THEATER_MIN_MS. The UI never reveals the course before this instant.
-  minRevealAt       DateTime                     @map("min_reveal_at") @db.Timestamptz(3)
-  resolvedAt        DateTime?                    @map("resolved_at") @db.Timestamptz(3)
-  createdAt         DateTime                     @default(now()) @map("created_at") @db.Timestamptz(3)
+  minRevealAt         DateTime                     @map("min_reveal_at") @db.Timestamptz(3)
+  resolvedAt          DateTime?                    @map("resolved_at") @db.Timestamptz(3)
+  createdAt           DateTime                     @default(now()) @map("created_at") @db.Timestamptz(3)
 
   user          User             @relation(fields: [userId], references: [id], onDelete: Cascade)
   course        Course?          @relation(fields: [courseId], references: [id], onDelete: SetNull)
@@ -842,18 +848,45 @@ model BuildQueueEntry {
   @@map("build_queue_entries")
 }
 
-/// One row per learner and promo code. Codes live in PROMO_CODES; only their sha256 is stored.
+/// One row per learner and promo. Only the code's SHA-256 digest is stored.
 model PromoRedemption {
   id        String   @id @default(uuid(7)) @db.Uuid
   userId    String   @map("user_id")
   codeHash  String   @map("code_hash") @db.Char(64)
+  pack      String?  @db.VarChar(16)
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([userId, codeHash])
+  @@unique([userId, pack])
   @@index([codeHash])
   @@map("promo_redemptions")
+}
+
+enum PaymentOrderStatus {
+  PENDING
+  PAID
+
+  @@map("payment_order_status")
+}
+
+model PaymentOrder {
+  id                String             @id @default(uuid(7)) @db.Uuid
+  userId            String             @map("user_id")
+  razorpayOrderId   String             @unique @map("razorpay_order_id") @db.VarChar(64)
+  razorpayPaymentId String?            @unique @map("razorpay_payment_id") @db.VarChar(64)
+  packId            String             @map("pack_id") @db.VarChar(16)
+  amount            Int
+  currency          String             @db.Char(3)
+  status            PaymentOrderStatus @default(PENDING)
+  createdAt         DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("payment_orders")
 }
 
 // =============================================================================

@@ -8,6 +8,7 @@ import {
   accessUseCase,
   admit,
   courseId,
+  hasUnlimitedAccess,
   readable,
 } from "../courses/access.ts";
 import { resumeState, sessionWindow } from "./session.ts";
@@ -65,13 +66,13 @@ interface BuildRow {
 }
 
 /** The learner-facing build state. Dates cross the boundary as ISO strings. */
-export function buildView(build: BuildRow, now = new Date()) {
+export function buildView(build: BuildRow, now = new Date(), unlimited = false) {
   const snapshot = snapshotSchema.parse(build.plan);
   const edges =
     "schemaVersion" in snapshot
       ? snapshot.reducedHardEdges
       : planEdges(snapshot);
-  const resume = resumeState(build, now);
+  const resume = resumeState(build, now, unlimited);
   const count = (status: BuildRow["topics"][number]["status"]) =>
     build.topics.filter((t) => t.status === status).length;
   return {
@@ -116,7 +117,7 @@ export const readCourseBuild = accessUseCase(
       select: { build: { select: buildSelect } },
     });
     if (!course) throw new AccessError(404, "NOT_FOUND");
-    return course.build ? buildView(course.build) : null;
+    return course.build ? buildView(course.build, new Date(), await hasUnlimitedAccess(actor)) : null;
   },
 );
 
@@ -129,6 +130,7 @@ export const resumeCourseBuild = accessUseCase(
   async (actor: string, raw: string, ip: string) => {
     const id = courseId(raw);
     await admit("edit", actor, ip);
+    const unlimited = await hasUnlimitedAccess(actor);
     const c = generationConfig();
     const db = getDatabase();
     const resumed = await db.$transaction(
@@ -152,7 +154,7 @@ export const resumeCourseBuild = accessUseCase(
         if (build.status !== "PAUSED")
           throw new AccessError(409, "BUILD_NOT_PAUSED");
         const now = new Date();
-        if (!resumeState(build, now).canResume)
+        if (!resumeState(build, now, unlimited).canResume)
           throw new AccessError(409, "RESUME_LOCKED");
         const session = build.session + 1;
         await tx.courseBuild.update({

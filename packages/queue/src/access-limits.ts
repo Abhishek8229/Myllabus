@@ -34,13 +34,10 @@ export async function admit(
 ) {
   const c = accessConfig();
   const limits = {
-    gen: [
-      c.LIMIT_COURSE_GENERATIONS_PER_DAY,
-      c.LIMIT_GENERATIONS_PER_IP_PER_DAY,
-    ],
+    gen: [null, c.LIMIT_GENERATIONS_PER_IP_PER_DAY],
     read: [c.LIMIT_READS_PER_DAY, c.LIMIT_READS_PER_IP_PER_DAY],
     fork: [c.LIMIT_FORKS_PER_DAY, c.LIMIT_FORKS_PER_IP_PER_DAY],
-    tutor: [c.LIMIT_TUTOR_MESSAGES_PER_DAY, c.LIMIT_TUTOR_PER_IP_PER_DAY],
+    tutor: [null, c.LIMIT_TUTOR_PER_IP_PER_DAY],
     artifact: [c.LIMIT_AI_ARTIFACTS_PER_DAY, c.LIMIT_ARTIFACTS_PER_IP_PER_DAY],
     edit: [c.LIMIT_EDITS_PER_DAY, c.LIMIT_EDITS_PER_IP_PER_DAY],
     screen: [c.LIMIT_INPUT_CHECKS_PER_DAY, c.LIMIT_INPUT_CHECKS_PER_IP_PER_DAY],
@@ -49,7 +46,7 @@ export async function admit(
   const ipKey = action + ":ip:" + createHash("sha256").update(ip).digest("hex");
   const keys = [ipKey],
     args: number[] = [86400, ipMax];
-  if (actor) {
+  if (actor && userMax !== null) {
     keys.push(action + ":user:" + actor);
     args.push(86400, userMax);
   }

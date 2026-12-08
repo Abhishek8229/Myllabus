@@ -32,6 +32,7 @@ import {
 } from "./brief.ts";
 import { screenIntake } from "../guard/inputs.ts";
 import { assertNoAbuseCooldown } from "../guard/screen.ts";
+import { spendBalance } from "../progress/balances.ts";
 export { cachedEmbedding } from "../cache/embeddings.ts";
 export { intakeSchema } from "./brief.ts";
 
@@ -58,8 +59,6 @@ export function topicText(topic: string, level: string, focus: string | null) {
 export interface SubmitOptions {
   /** Discovery skips providers that are failing or capped ("Continue with limited sources"). */
   limitedSources?: boolean;
-  /** False for promo-unlocked queue starts, which do not use the learner's daily generations. */
-  chargeQuota?: boolean;
 }
 export async function submitCourse(
   userId: string,
@@ -258,9 +257,12 @@ export async function submitCourse(
           where: { id: existing.id },
           data: { limitedSources: true },
         });
+      const chargedCourseCredit = !existing && await spendBalance(tx, userId, "courseCredits");
+      if (chargedCourseCredit) await admit("gen", userId, ip, job.id);
       const request = await tx.courseRequest.create({
         data: {
           ...base,
+          chargedCourseCredit,
           generationJobId: job.id,
           resolution: existing ? "JOINED_IN_FLIGHT" : null,
           resolvedAt: existing ? createdAt : null,
@@ -271,8 +273,6 @@ export async function submitCourse(
           where: { id: job.id },
           data: { bullmqJobId: generationJobId(job.id) },
         });
-        if (options.chargeQuota !== false)
-          await admit("gen", userId, ip, job.id);
       }
       return request;
     },

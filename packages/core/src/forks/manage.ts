@@ -4,7 +4,7 @@ import type { Prisma } from "@myllabus/db";
 import { courseTypeSchema, reviseForkLesson } from "@myllabus/ai";
 import type { CourseType } from "@myllabus/ai";
 import { assertNoAbuseCooldown, guardField } from "../guard/screen.ts";
-import { admit, AccessError, courseId, readable } from "../courses/access.ts";
+import { admit, AccessError, courseId, hasUnlimitedAccess, readable } from "../courses/access.ts";
 import { buildSelect, buildView } from "../build/status.ts";
 import { isShortDeepMastery } from "../build/session.ts";
 import { z } from "zod";
@@ -150,7 +150,7 @@ export async function readCourse(actor: string | null, id: string, ip: string) {
   if (!row) throw new AccessError(404, "NOT_FOUND");
   // The owner's user ID stays server-side; readers only learn whether they own the course.
   const { ownerId, skillTreeEdges, upvotes, build, ...course } = row;
-  const view = build ? buildView(build) : null;
+  const view = build ? buildView(build, new Date(), await hasUnlimitedAccess(actor)) : null;
   const track = await courseTrack(row.rootCourseId ?? row.id);
   return {
     ...course,

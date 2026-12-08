@@ -164,8 +164,7 @@ managed Postgres is fine; building on its proprietary API layer is not.
 - "Start from Beginner" is checked by default and shows an optional **Steer Direction** box.
 - Unchecking it reveals **"What Have You Learned So Far?"**, which is then required. Steer
   Direction stays available.
-- The sidebar holds one card pointing to `/explore`: ready-made courses are free and use no
-  generation quota.
+- The sidebar holds one card pointing to `/explore` for free, ready-made courses.
 - An eligible arrival opens a popup first. With `?topic=`, the page runs `findCourseMatch` (the public
   library search: a whole-phrase hit, else a title sharing two thirds of the topic's words; no
   model call, no quota). A match shows the light-green "Congratulations" popup linking to that
@@ -236,8 +235,9 @@ learner, so two learners with different backgrounds share one canonical course.
    existing job, so ten learners asking for "Rust basics" at once cause one generation.
 4. **Generate:** create the request and generation row under the cache-key lock. Dispatch
    `course-generate-<generationId>` after commit. Maintenance redelivers undispatched rows.
-   Before committing a new job, intake reserves the generation ID in the user and IP quotas.
-   A rejected reservation rolls back the new request and job. Terminal failures refund both quotas.
+   Intake spends a credit and records the charge on the originating request in the same
+   transaction as the new job. It checks the IP rate limit before commit. Terminal failures
+   refund the recorded charge once and clear the IP reservation.
 
 ```mermaid
 sequenceDiagram
@@ -260,6 +260,7 @@ sequenceDiagram
     alt conflict
       W->>DB: resolve request as JOINED_IN_FLIGHT
     else new job
+      W->>DB: spend one course credit and commit
       W->>R: enqueue generation ID
     end
   end
@@ -783,8 +784,8 @@ It offers three recovery options and one discouraged continuation:
 3. **Ask the builder**: Gmail compose and LinkedIn links from `BUILDER_CONTACT_EMAIL` and
    `BUILDER_LINKEDIN_URL`, and a promo-code field. Codes come from `PROMO_CODES`
    (`CODE` or `CODE:maxRedemptions`), are compared as SHA-256 digests in constant time, work
-   once per learner, and move the learner's queue entry into the priority lane. A build the
-   queue starts for a promo entry does not use a daily generation.
+   once per learner, and move the learner's queue entry into the priority lane. A new queue
+   dispatch uses the same credit admission as intake.
 
 Below them, never numbered, sits **Continue with limited sources (not recommended)**. It warns
 that quality drops, then sets `generation_jobs.limited_sources` on a live job or starts a new
@@ -797,7 +798,7 @@ course can be built without them.
 
 Every text a learner types passes `packages/core/src/guard` before anything is queued, cached,
 embedded or charged. A refused input creates no request or job, makes no model call (except a
-step-2 classification) and uses none of the `gen`, `tutor` or `artifact` limits.
+step-2 classification) and uses no course credits, tutor messages or artifact allowance.
 
 **Step 1: rules** (`rules.ts`, pure, about 0.01 ms per input). In order: explicit or harmful
 content (after undoing leetspeak and letter-by-letter spacing; educational framings such as
@@ -958,15 +959,37 @@ return {0, math.ceil((cost - tokens) / rate)}  -- retry-after ms
 
 | Limit | Scope | Enforced in | When exhausted |
 | --- | --- | --- | --- |
-| `gen`, 3 a day | user | Server Action, only when a request becomes a new generation | message with the reset time; cache hits still work |
+| Course credits | user | intake transaction, only when a request becomes a new generation | 429 `NO_COURSE_CREDITS` |
 | `artifact`, 40 a day | user | web app, before queueing notes or a quiz | "notes are being prepared" shown only for jobs already queued |
-| `tutor`, 30 a day and 5 a minute | user | tutor Route Handler | 429 with `Retry-After` and a countdown |
+| Tutor messages | user | tutor admission after input screening | 429 `NO_TUTOR_MESSAGES` |
+| Generation and tutor rate limits | shared IP, plus 5 tutor messages per learner per minute | Redis admission | 429 with `Retry-After` |
 | `anon`, 60 a minute | IP from `CLIENT_IP_HEADER` and `TRUSTED_PROXY_COUNT` | `proxy.ts` | 429 |
 | Firecrawl, 16 a minute (8 per key), 3 at once, 2,500 credits a UTC day | global and per key | BullMQ and `FirecrawlPool` | job waits; Jina fallback |
 | YouTube, 85 `search.list` and 8,500 units | per Pacific-time day | shared caps | provider skipped until the reset |
 | OpenAlex 50/min, 850 searches and $0.85 a UTC day; Stack Exchange 60/min and 8,500 a day; GitHub 24/min, 4,000/hour, 50,000/day; Wikipedia 120/min, 2 at once; DEV 30/min; arXiv 18/min, 1 at once | global | shared caps | short windows wait; a spent day skips the provider |
 | LLM 20 a minute and 2 at once; embeddings 60 a minute, 24,000 tokens a minute, 850 a Pacific day | global | `packages/ai` gateway through the shared caps | wait; a 429 backs off every process; a spent day pauses builds |
 | Model spend | per build session and per UTC day | `packages/ai` | the build pauses or new generations wait |
+
+**Lifetime balances.** The migration gives existing and new accounts 2 course credits and
+3 tutor messages. PostgreSQL stores and decrements both balances. `GET /api/me/limits` supplies
+the navbar, pricing section and tutor with the current amounts. Authenticated
+`POST /api/me/promo` matches the server-configured code by digest and grants the corresponding
+entitlement in the same transaction as the redemption. A unique learner and pack pair makes
+retries and code rotation safe. Tester adds the Starter pack (5 credits and 40 tutor
+messages), Recruiter adds the Builder pack (10 credits and 100 messages), and Developer
+enables Unlimited. Unlimited bypasses learner-specific admission limits while shared provider
+budgets, input checks and authorization still apply.
+
+**Paid credit packs.** `POST /api/billing/razorpay/order` resolves Starter at ₹179 and Builder
+at ₹269 on the server, creates an INR order in Razorpay and stores its owner, pack and amount
+before returning the order ID to Standard Checkout. The server-side Razorpay SDK creates orders
+and fetches payments. The browser loads the hosted Checkout script when the learner chooses to buy.
+`POST /api/billing/razorpay/verify` checks the caller's ownership and the HMAC over the stored
+order ID and payment ID, then verifies capture and compares the stored amount and currency.
+`POST /api/webhooks/razorpay` verifies the HMAC over the raw body and handles
+`payment.captured` even if the buyer closes Checkout. Both paths conditionally mark the row paid
+and grant the pack in one PostgreSQL transaction. A unique provider payment ID protects against
+reuse across orders.
 
 **Shared provider caps.** `acquireProvider` in `packages/queue/src/provider-caps.ts` runs one Lua
 script that checks and charges every window of a provider together: rolling minute and hour
@@ -1008,7 +1031,7 @@ coarse first layer against floods.
 | Transcript blocked | weaker notes and tutor for that video | `METADATA_ONLY` shown in the UI; optional outbound proxy |
 | Model provider outage | new generations and the tutor stall | retries with backoff; cache hits, roadmaps and existing notes and quizzes still work; switch `LLM_PROVIDER` |
 | Daily budget reached | no new spend | misses wait behind a "high demand" notice; alert at 80% |
-| Job keeps failing | repeated errors | 5 attempts, then the failed set, `generation_jobs` marked FAILED, `gen` token refunded, alert on failure rate |
+| Job keeps failing | repeated errors | 5 attempts, then the failed set, `generation_jobs` marked FAILED, course credit refunded, alert on failure rate |
 | Job and database disagree | request stuck on the progress screen | a `maintenance` job fails RUNNING jobs older than 15 minutes whose BullMQ job is gone, and SSE sends `failed` |
 | Bad deploy | errors from the new version | health-checked rollout, blue/green with alarms where the platform supports it, one-command rollback to the previous image |
 

@@ -10,12 +10,6 @@ import type {
   SkipReason,
 } from "../../lib/api.ts";
 import {
-  emptyRecord,
-  limitHits,
-  scopeKey,
-  useLocal,
-} from "../../lib/local-store.ts";
-import {
   useApiFailure,
   useSession,
   useSignIn,
@@ -110,15 +104,6 @@ export function useCourseVisit(courseId: string) {
       active = false;
     };
   }, [actor, courseId, refresh]);
-}
-function useScope(name: string) {
-  const { viewer } = useSession();
-  return scopeKey(viewer?.id ?? null, name);
-}
-export function useLimitHits(dailyGenerations: number) {
-  // A cooldown recorded under another cap should not block submissions after a config change.
-  const scope = useScope(`limits:${dailyGenerations.toString()}`);
-  return useLocal(scope, limitHits, emptyRecord as Record<string, string>);
 }
 export function useDeviceScope() {
   const { viewer } = useSession();

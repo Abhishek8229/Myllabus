@@ -2,7 +2,7 @@
 import { z } from "zod";
 import { accessConfig } from "@myllabus/config";
 import { getRedis, incrementWithExpiry, RateLimited } from "@myllabus/queue";
-import { accessUseCase, admit, AccessError } from "../courses/access.ts";
+import { accessUseCase, admit, AccessError, hasUnlimitedAccess } from "../courses/access.ts";
 import type { Intake } from "../intake/brief.ts";
 import { screenByRules } from "./rules.ts";
 import {
@@ -91,6 +91,7 @@ export const checkInput = accessUseCase(
 
 /** At most LIMIT_QUIZ_ATTEMPTS_PER_LESSON_PER_HOUR graded attempts per learner and lesson. */
 export async function admitQuizAttempt(actor: string, lessonId: string) {
+  if (await hasUnlimitedAccess(actor)) return;
   const key = "quiz:attempts:" + actor + ":" + lessonId;
   const count = await incrementWithExpiry(key, 3600);
   if (count > accessConfig().LIMIT_QUIZ_ATTEMPTS_PER_LESSON_PER_HOUR)

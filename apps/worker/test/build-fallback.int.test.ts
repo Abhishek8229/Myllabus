@@ -273,7 +273,7 @@ describe("persistent build queue", () => {
     await markProviderExhausted("youtube", "pacific-day", 3600000, "searches");
     expect(await dispatchBuildQueue()).toBe(0);
 
-    // Cy's build failed while the quota was spent; the queue starts a fresh one for free (promo).
+    // Cy's build failed while the provider quota was spent; the queue starts a fresh job.
     const cyRequest = requests.get("cy") ?? "";
     const failed = await db.courseRequest.findUniqueOrThrow({
       where: { id: cyRequest },
@@ -290,7 +290,7 @@ describe("persistent build queue", () => {
       where: { id: cyRequest },
       data: { resolution: "FAILED", resolvedAt: new Date() },
     });
-    const before = await getRedis().zcard("gen:user:cy");
+    const before = await db.user.findUniqueOrThrow({ where: { id: "cy" } });
 
     await resetProviderWindows();
     expect(await dispatchBuildQueue()).toBe(1);
@@ -320,8 +320,8 @@ describe("persistent build queue", () => {
       topicRaw: "Physics source coverage",
     });
     expect(fresh.generationJob?.status).toBe("QUEUED");
-    // The promo start does not use one of Cy's daily generations.
-    expect(await getRedis().zcard("gen:user:cy")).toBe(before);
+    expect(fresh.chargedCourseCredit).toBe(true);
+    expect(await db.user.findUniqueOrThrow({ where: { id: "cy" } })).toMatchObject({ courseCredits: before.courseCredits - 1 });
     expect((await banner("cy")).queue).toMatchObject({
       status: "STARTED",
       startedRequestId: fresh.id,

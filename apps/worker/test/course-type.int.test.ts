@@ -16,7 +16,6 @@ import {
 beforeAll(async () => {
   configureAuth();
   configureFixtureGeneration();
-  vi.stubEnv("LIMIT_COURSE_GENERATIONS_PER_DAY", "20");
   await getDatabase().user.createMany({
     data: ["crash", "essentials", "deep", "later"].map((id) => ({
       id,

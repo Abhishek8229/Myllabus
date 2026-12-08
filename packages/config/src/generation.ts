@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { defaultDailyCourseGenerations } from "./access.ts";
 
 export const llmCallTimeoutMs = 90000;
 
@@ -47,7 +46,6 @@ const config = z.object({
     }),
   FIRECRAWL_COST_MICRO_USD: z.coerce.number().int().nonnegative().default(1000),
   JINA_COST_MICRO_USD: z.coerce.number().int().nonnegative().default(1000),
-  LIMIT_COURSE_GENERATIONS_PER_DAY: count(defaultDailyCourseGenerations, 10000),
   THEATER_MIN_MS: z.coerce.number().int().min(15000).default(15000),
   SEMANTIC_CACHE_MAX_DISTANCE: z.coerce.number().min(0).max(1).default(0.12),
   SOURCE_DEDUP_MAX_DISTANCE: z.coerce.number().min(0).max(1).default(0.05),

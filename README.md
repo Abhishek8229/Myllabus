@@ -164,7 +164,18 @@ variable in `.env` produces a nonzero exit code.
 
 ### Limits and personalization
 
-Per-user and per-IP daily limits (`LIMIT_*`), the 15-second minimum progress screen
+Free accounts receive 2 lifetime course credits and 3 lifetime tutor messages. One credit starts
+one new course build. The Starter and Builder packs add permanent balances through Razorpay or through
+`PROMO_CODE_TESTER` and `PROMO_CODE_RECRUITER`. `PROMO_CODE_DEVELOPER` grants Unlimited
+learner access. Configure private values for these variables on a hosted instance.
+
+To enable Razorpay checkout, set `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` and
+`RAZORPAY_CURRENCY=INR`. If you set `NEXT_PUBLIC_RAZORPAY_KEY_ID`, use the same Key ID.
+In the Razorpay Dashboard, enable automatic capture and subscribe to `payment.captured` at
+`https://<your-host>/api/webhooks/razorpay` using the same secret as
+`RAZORPAY_WEBHOOK_SECRET`. Use Test Mode keys and webhook settings when testing checkout.
+
+Per-user and per-IP rate limits (`LIMIT_*`), the 15-second minimum progress screen
 (`THEATER_MIN_MS`) and the similarity thresholds (`SEMANTIC_CACHE_MAX_DISTANCE`,
 `PRIOR_KNOWLEDGE_SKIP_MAX_DISTANCE`) have working defaults. Distances depend on the embedding
 model, so tune the thresholds when you change it; `pnpm evals --live` prints a threshold sweep.

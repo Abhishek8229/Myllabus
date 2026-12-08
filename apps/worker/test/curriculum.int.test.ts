@@ -16,12 +16,12 @@ import { configureFixtureGeneration } from "./support/harness.ts";
 beforeAll(async () => {
   configureFixtureGeneration();
   vi.stubEnv("COURSE_MAX_TOPICS", "2");
-  vi.stubEnv("LIMIT_COURSE_GENERATIONS_PER_DAY", "12");
   await getDatabase().user.createMany({
     data: ["original", "new"].map((id) => ({
       id,
       name: id,
       email: id + "@fixture.test",
+      courseCredits: 12,
     })),
   });
 });

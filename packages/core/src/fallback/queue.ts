@@ -6,7 +6,7 @@ import { fallbackConfig, generationConfig } from "@myllabus/config";
 import { getDatabase } from "@myllabus/db";
 import type { Prisma } from "@myllabus/db";
 import { RateLimited } from "@myllabus/queue";
-import { AccessError, accessUseCase, admit } from "../courses/access.ts";
+import { AccessError, accessUseCase, admit, hasUnlimitedAccess } from "../courses/access.ts";
 import {
   requestProgressFields,
   requestSnapshot,
@@ -208,7 +208,7 @@ const promoHash = (code: string) =>
 
 /**
  * Option 3: redeem a promo code from the builder. A valid code moves the learner's queue entry
- * into the priority lane, and the queued build it starts does not use a daily generation.
+ * into the priority lane.
  * Each learner can use a code once; PROMO_CODES may cap total redemptions per code.
  */
 export const redeemPromo = accessUseCase(
@@ -357,7 +357,6 @@ export async function dispatchBuildQueue() {
 /** The request that now carries the build, null to drop the entry, undefined to keep waiting. */
 async function startQueued(entry: {
   userId: string;
-  priority: boolean;
   courseRequest: OwnRequest;
 }): Promise<string | null | undefined> {
   const request = entry.courseRequest;
@@ -365,7 +364,8 @@ async function startQueued(entry: {
   if (job && (job.status === "QUEUED" || job.status === "RUNNING"))
     return request.id;
   if (job?.status === "PAUSED" && job.build) {
-    if (!resumeState(job.build, new Date()).canResume) return undefined;
+    if (!resumeState(job.build, new Date(), await hasUnlimitedAccess(entry.userId)).canResume)
+      return undefined;
     const resumed = await resumeCourseBuild(
       entry.userId,
       job.build.courseId,
@@ -380,11 +380,11 @@ async function startQueued(entry: {
       entry.userId,
       intakeOf(request),
       "queue:" + entry.userId,
-      { chargeQuota: !entry.priority },
     );
     return result.ok ? result.requestId : null;
   } catch (error) {
-    if (error instanceof RateLimited) return undefined;
+    if (error instanceof RateLimited || (error instanceof AccessError && error.message === "NO_COURSE_CREDITS"))
+      return undefined;
     throw error;
   }
 }
