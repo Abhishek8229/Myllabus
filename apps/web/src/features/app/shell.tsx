@@ -90,7 +90,7 @@ export function SiteFooter({ fade = true }: { fade?: boolean }) {
           </div>
           <div className="mt-14 flex flex-col gap-3 border-t border-white/[0.07] pt-6 text-xs sm:flex-row sm:items-center sm:justify-between">
             <p>
-              © {new Date().getFullYear()} Myllabus contributors. Released under the {site.licenseName} license.
+              © {new Date().getFullYear()} {site.copyrightHolder}. Released under the {site.licenseName} license.
             </p>
             <p className="text-stone-400">Video plays on YouTube. Articles and READMEs belong to their authors.</p>
           </div>

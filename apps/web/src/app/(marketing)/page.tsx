@@ -150,7 +150,6 @@ export default function Home() {
                   See a course come together
                 </h2>
               </div>
-              {/* Stageshow product tour. The kit's browser chrome draws the myllabus.app frame. */}
               <div id="product-demo" data-slot="stageshow-demo" className="mt-10">
                 <CourseTour />
               </div>

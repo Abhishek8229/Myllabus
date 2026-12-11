@@ -9,6 +9,7 @@ import { cn } from "../../lib/cn.ts";
 import { courseTypeOptions } from "../../lib/course-types.ts";
 import type { CourseTypeId } from "../../lib/course-types.ts";
 import type { SourceKind } from "../../lib/course.ts";
+import { site } from "../../lib/site.ts";
 import { SourceIcon } from "../courses/course-card.client.tsx";
 import type { Act, Layout, Script } from "./stageshow/act.ts";
 import { Stage, useReducedMotion } from "./stageshow/stage.client.tsx";
@@ -189,7 +190,7 @@ export function CourseTour() {
           className="aspect-[16/9] max-sm:aspect-[18/29]"
         >
           {(s, layout) => (
-            <BrowserWindow url="myllabus.app">
+            <BrowserWindow url={site.domain}>
               <AppNav layout={layout} />
               <div className="absolute inset-x-0 top-11 bottom-0">
                 <IntakeScene s={s} layout={layout} />

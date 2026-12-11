@@ -1,10 +1,11 @@
-// Public links shown in the footer, legal pages and the open-source callouts.
-// Set these to your deployment's values before launch.
+// Public project details shared by the landing page, footer and legal pages.
 export const site = {
   name: "Myllabus",
   tagline: "Free courses. Built around you.",
-  repoUrl: "https://github.com/myllabus/myllabus",
-  contactEmail: "hello@myllabus.app",
+  domain: "myllabus.abhishekt.dev",
+  repoUrl: "https://github.com/Abhishek8229/Myllabus",
+  contactEmail: "abhishek.tiwari1339@gmail.com",
+  copyrightHolder: "Abhishek Kumar Tiwari",
   licenseName: "MIT",
   updated: "December 2, 2026",
 } as const;
