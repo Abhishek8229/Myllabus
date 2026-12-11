@@ -1,0 +1,13 @@
+# Prettier also skips everything in .gitignore.
+
+# Markdown is formatted by hand: prose wrapped at 100 columns, compact tables allowed.
+*.md
+
+# Written by pnpm.
+pnpm-lock.yaml
+
+# Vendored agent skills keep their upstream formatting (THIRD_PARTY_NOTICES.md).
+.agents/
+
+# Local, untracked working folders.
+.audit/
