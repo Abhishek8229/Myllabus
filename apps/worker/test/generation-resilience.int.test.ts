@@ -16,7 +16,7 @@ import {
 import { z } from "zod";
 import { closeDatabase, getDatabase } from "@myllabus/db";
 import { digest, request as providerTransport } from "@myllabus/ingest";
-import { closeRedis, queueFor, queueNames } from "@myllabus/queue";
+import { closeRedis, getRedis, queueFor, queueNames } from "@myllabus/queue";
 import type { QueueName } from "@myllabus/queue";
 import { GET as poll } from "../../web/src/app/api/requests/[id]/route.ts";
 import { GET as events } from "../../web/src/app/api/requests/[id]/events/route.ts";
@@ -359,6 +359,15 @@ describe("worker retry, timeout and failure paths", () => {
         topic: "Unfindable subject",
       });
       expect(await db.user.findUniqueOrThrow({ where: { id: "gamma" } })).toMatchObject({ courseCredits: 0 });
+      // Admission reserved one slot in the shared IP window and recorded that window for refunds.
+      const admitted = await db.courseRequest.findUniqueOrThrow({
+        where: { id: requestId },
+        select: { generationJobId: true },
+      });
+      const jobId = admitted.generationJobId ?? "";
+      const ipWindow = await getRedis().get("gen:refund:" + jobId);
+      expect(ipWindow).toMatch(/^gen:ip:[a-f0-9]{64}$/);
+      expect(await getRedis().zscore(ipWindow ?? "", jobId)).not.toBeNull();
       const job = await settledJob(requestId);
       expect(job).toMatchObject({
         status: "FAILED",
@@ -415,6 +424,11 @@ describe("worker retry, timeout and failure paths", () => {
       });
       expect(await db.course.count()).toBe(courses);
       expect(await db.user.findUniqueOrThrow({ where: { id: "gamma" } })).toMatchObject({ courseCredits: 1 });
+      // The refund released the IP slot and its record; no per-user generation window exists.
+      expect(job.id).toBe(jobId);
+      expect(await getRedis().exists("gen:refund:" + jobId)).toBe(0);
+      expect(await getRedis().zscore(ipWindow ?? "", jobId)).toBeNull();
+      expect(await getRedis().keys("gen:user:*")).toEqual([]);
       await resetProviderWindows();
       const retry = await generate(
         call("POST", "/api/courses/generate", {

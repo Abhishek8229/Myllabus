@@ -3,7 +3,7 @@
 #   checks       schema validation, migration guard, typecheck, lint, unit tests, offline evals
 #   integration  migrations, drift check and integration tests on PostgreSQL 17 + pgvector and Valkey 8
 #   audit        dependency advisories at high severity or above (blocking)
-#   live-evals   manual only: evals against the configured model providers
+#   live-evals   manual only: evals against the configured model providers (PostgreSQL + Valkey)
 #
 # No job needs provider keys except live-evals. Integration tests use deterministic fixture
 # providers and MSW, so CI never calls a paid API.
@@ -234,9 +234,20 @@ jobs:
           --health-interval 5s
           --health-timeout 3s
           --health-retries 20
+      valkey:
+        image: valkey/valkey:8
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "valkey-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
     env:
       # The usage ledger in this database enforces LLM_DAILY_BUDGET_USD for every call.
       DATABASE_URL: postgresql://myllabus:myllabus@localhost:5432/myllabus
+      # Live model calls pass the shared provider caps (LLM_RPM, EMBEDDING_RPM, ...) in Redis.
+      REDIS_URL: redis://localhost:6379
       GENERATION_MODE: live
       LLM_PROVIDER: ${{ vars.LLM_PROVIDER || 'openai' }}
       LLM_MODEL_FAST: ${{ vars.LLM_MODEL_FAST }}
@@ -270,6 +281,15 @@ jobs:
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+
+      - name: Require noeviction on Valkey
+        run: |
+          # The shared provider caps must never be evicted. Service containers cannot override the
+          # command, so set and check the policy here, as the integration job does.
+          container="${{ job.services.valkey.id }}"
+          docker exec "$container" valkey-cli config set maxmemory-policy noeviction
+          policy=$(docker exec "$container" valkey-cli config get maxmemory-policy | tail -n 1)
+          test "$policy" = "noeviction"
 
       - name: Generate the Prisma client
         run: pnpm db:generate

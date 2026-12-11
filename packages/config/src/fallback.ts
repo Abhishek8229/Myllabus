@@ -1,6 +1,7 @@
 import { z } from "zod";
+import { promoCodePattern } from "./promos.ts";
 
-const code = z.string().regex(/^[A-Za-z0-9_-]{4,64}$/);
+const code = z.string().regex(promoCodePattern);
 const promoCodes = z
   .string()
   .default("")

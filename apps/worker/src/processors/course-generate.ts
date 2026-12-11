@@ -1007,11 +1007,12 @@ export async function refundFailedGeneration(id: string) {
     select: { id: true, userId: true, chargedCourseCredit: true },
   });
   if (!owner) return;
-  // Release the IP rate-limit slot first. The unresolved owner lets maintenance retry this.
+  // Release the IP rate-limit slot first. admit("gen") reserves only the IP window (credits
+  // replaced the per-user limit) and records that window's key under gen:refund:<id>. The
+  // unresolved owner lets maintenance retry this.
   await getRedis().eval(
-    "local ip=redis.call('GET',KEYS[2]); if ip then redis.call('ZREM',ip,ARGV[1]);redis.call('DEL',KEYS[2]) end;return redis.call('ZREM',KEYS[1],ARGV[1])",
-    2,
-    "gen:user:" + owner.userId,
+    "local ip=redis.call('GET',KEYS[1]); if not ip then return 0 end; redis.call('ZREM',ip,ARGV[1]); redis.call('DEL',KEYS[1]); return 1",
+    1,
     "gen:refund:" + id,
     id,
   );

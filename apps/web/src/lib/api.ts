@@ -386,11 +386,13 @@ export function fetchNotes(lessonId: string) {
     personalNote,
   );
 }
-export function saveNotesRemote(lessonId: string, markdown: string) {
+export function saveNotesRemote(lessonId: string, markdown: string, options: { keepalive?: boolean } = {}) {
+  // keepalive lets a save started while the page unloads finish after it is gone.
+  const keepalive = options.keepalive ? { keepalive: true } : {};
   return request(
     `/api/lessons/${encodeURIComponent(lessonId)}/notes`,
     personalNote,
-    markdown ? { method: "PUT", json: { markdown } } : { method: "DELETE" },
+    markdown ? { method: "PUT", json: { markdown }, ...keepalive } : { method: "DELETE", ...keepalive },
   );
 }
 

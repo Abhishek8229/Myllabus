@@ -33,6 +33,7 @@ import {
 import { screenIntake } from "../guard/inputs.ts";
 import { assertNoAbuseCooldown } from "../guard/screen.ts";
 import { spendBalance } from "../progress/balances.ts";
+import { lockLearners } from "../progress/learner-lock.ts";
 export { cachedEmbedding } from "../cache/embeddings.ts";
 export { intakeSchema } from "./brief.ts";
 
@@ -219,6 +220,9 @@ export async function submitCourse(
       };
       const courseId = exact?.id ?? near?.id;
       if (courseId) {
+        // The enrollment insert updates the course row (enrollment_count trigger), so a learner
+        // whose prior knowledge may be applied is locked first (../progress/learner-lock.ts).
+        if (knowledge.length) await lockLearners(tx, [userId]);
         await tx.enrollment.upsert({
           where: { userId_courseId: { userId, courseId } },
           create: { userId, courseId },

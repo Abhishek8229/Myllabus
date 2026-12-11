@@ -252,6 +252,28 @@ describe("suites", () => {
 });
 
 describe("live mode", () => {
+  // The variables the manual live-evals CI job provides (.github/workflows/ci.yml).
+  const liveEnv = {
+    GENERATION_MODE: "live",
+    DATABASE_URL: "postgresql://myllabus:myllabus@localhost:5432/myllabus",
+    REDIS_URL: "redis://localhost:6379",
+    LLM_PROVIDER: "openai",
+    EMBEDDING_PROVIDER: "openai",
+    LLM_MODEL_FAST: "fast-model",
+    LLM_MODEL_SMART: "smart-model",
+    EMBEDDING_MODEL: "text-embedding-3-small",
+    OPENAI_API_KEY: "sk-test",
+    MODEL_PRICES_JSON: JSON.stringify({
+      "openai/fast-model": { input: 0.1, output: 0.4 },
+      "openai/smart-model": { input: 1, output: 4 },
+      "openai/text-embedding-3-small": { input: 0.02, output: 0 },
+    }),
+  } as const;
+  const stubLive = () => {
+    for (const [name, value] of Object.entries(liveEnv))
+      vi.stubEnv(name, value);
+  };
+
   it("lists missing prerequisites instead of calling providers", () => {
     vi.stubEnv("GENERATION_MODE", "fixture");
     vi.stubEnv("LLM_MODEL_FAST", "");
@@ -263,6 +285,45 @@ describe("live mode", () => {
     } finally {
       vi.unstubAllEnvs();
     }
+  });
+
+  it("is ready to run with the database, Redis, models and prices the CI job supplies", () => {
+    stubLive();
+    try {
+      expect(liveRequirements()).toEqual([]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("requires REDIS_URL, because live calls pass the shared provider caps", () => {
+    stubLive();
+    vi.stubEnv("REDIS_URL", undefined);
+    try {
+      expect(liveRequirements()).toEqual([
+        "REDIS_URL (live model calls pass the shared provider caps)",
+      ]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("provisions Valkey and REDIS_URL in the manual live-evals CI job", () => {
+    const workflow = readFileSync(
+      resolve(import.meta.dirname, "../../.github/workflows/ci.yml"),
+      "utf8",
+    ).replace(/\r\n/g, "\n");
+    const job = /\n {2}live-evals:\n([\s\S]*?)(?=\n {2}[a-z][\w-]*:\n|$)/.exec(
+      workflow,
+    )?.[1];
+    expect(job).toBeDefined();
+    const services = /\n {4}services:\n([\s\S]*?)\n {4}env:\n/.exec(
+      job ?? "",
+    )?.[1];
+    expect(services).toMatch(/\n {6}valkey:\n {8}image: valkey\/valkey:8\n/);
+    expect(services).toMatch(/- 6379:6379/);
+    expect(job).toMatch(/\n {6}REDIS_URL: redis:\/\/localhost:6379\n/);
+    expect(job).toMatch(/pnpm evals --live/);
   });
 });
 

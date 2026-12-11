@@ -90,9 +90,33 @@ export function allLessons(course: Pick<CourseDetail, "modules">) {
   return course.modules.flatMap((m) => m.lessons.map((l) => ({ ...l, moduleId: m.id, moduleTitle: m.title })));
 }
 
-/** Safe in-app redirect target: only same-origin relative paths are accepted. */
+const returnBase = "https://myllabus.invalid";
+
+/** ASCII controls and space (0x00-0x20), DEL (0x7f) and the backslash. */
+function hasUnsafeCharacter(value: string) {
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x20 || code === 0x7f || code === 0x5c) return true;
+  }
+  return false;
+}
+
+/**
+ * Safe in-app redirect target: only same-origin relative paths are accepted. Browsers strip tabs
+ * and newlines and treat `\` as `/` when they parse a Location header, so `/\t/evil.example`
+ * would become `//evil.example`. Any control character, whitespace or backslash is refused, and
+ * the value must resolve to a path on our own origin. Returns the normalized path, query and hash.
+ */
 export function safeReturnTo(value: string | string[] | undefined, fallback = "/") {
   const raw = Array.isArray(value) ? value[0] : value;
-  if (!raw || !raw.startsWith("/") || raw.startsWith("//") || raw.startsWith("/\\")) return fallback;
-  return raw;
+  if (!raw || !raw.startsWith("/") || raw.startsWith("//")) return fallback;
+  if (hasUnsafeCharacter(raw)) return fallback;
+  let url: URL;
+  try {
+    url = new URL(raw, returnBase);
+  } catch {
+    return fallback;
+  }
+  if (url.origin !== returnBase || !url.pathname.startsWith("/") || url.pathname.startsWith("//")) return fallback;
+  return url.pathname + url.search + url.hash;
 }

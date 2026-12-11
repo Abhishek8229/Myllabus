@@ -17,12 +17,14 @@ import {
   readable,
 } from "../courses/access.ts";
 import { recordActivity } from "../streaks/activity.ts";
+import { lockLearners } from "./learner-lock.ts";
 import { admitQuizAttempt } from "../guard/inputs.ts";
 import { curatedArtifactModel, quizzesEnabled } from "../courses/curated.ts";
 
 type Tx = Prisma.TransactionClient;
 async function guardCourse(tx: Tx, actor: string, id: string) {
-  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${actor},5))`;
+  // Learner lock first, then the course row (see ./learner-lock.ts).
+  await lockLearners(tx, [actor]);
   await tx.$queryRaw`SELECT id FROM courses WHERE id=${id}::uuid FOR SHARE`;
   if (
     !(await tx.course.findFirst({

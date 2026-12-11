@@ -10,6 +10,7 @@ import { vectorModelName } from "@myllabus/ai";
 import type { Context } from "@myllabus/ai";
 import { cachedEmbeddings, peekEmbeddings } from "../cache/embeddings.ts";
 import { enrollmentCompletion } from "./lessons.ts";
+import { lockLearners } from "./learner-lock.ts";
 import { matchPriorKnowledge, splitPriorKnowledge } from "./prior-knowledge.ts";
 
 /** Statement vectors for a prior-knowledge answer, embedded in one batch when not cached. */
@@ -41,8 +42,10 @@ export async function applyPriorKnowledgeSkips(
     generationConfig().PRIOR_KNOWLEDGE_SKIP_MAX_DISTANCE,
   );
   if (!matches.length) return [];
-  // Serialize with the learner's other progress and streak writes.
-  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${userId},5))`;
+  // Serialize with the learner's other progress and streak writes. Callers that touch the course
+  // row in the same transaction take this lock first (./learner-lock.ts); taking it again here
+  // is a no-op for them and keeps standalone callers safe.
+  await lockLearners(tx, [userId]);
   const now = new Date();
   const created = await tx.lessonProgress.createManyAndReturn({
     data: matches.map((m) => ({

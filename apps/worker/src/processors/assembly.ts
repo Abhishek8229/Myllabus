@@ -10,6 +10,7 @@ import type { Plan, Quiz, Syllabus } from "@myllabus/ai";
 import {
   applyPriorKnowledgeSkips,
   cachedPriorKnowledgeVectors,
+  lockLearners,
   planEdges,
   resumeAvailableAt,
   sessionWindow,
@@ -196,14 +197,17 @@ async function syncEdges(tx: Tx, courseId: string, plan: Plan) {
       });
 }
 
-/** Applies every enrolled requester's prior knowledge to the lessons built so far. */
-async function applySkips(tx: Tx, courseId: string) {
+/**
+ * Enrolled requesters whose prior-knowledge answers apply to this course. Read before the topic
+ * writes, so their learner locks can be taken ahead of the course row.
+ */
+async function skipRequesters(tx: Tx, courseId: string) {
   const requests = await tx.courseRequest.findMany({
     where: { courseId, priorKnowledge: { not: null } },
     select: { userId: true, priorKnowledge: true },
     distinct: ["userId", "priorKnowledge"],
   });
-  if (!requests.length) return;
+  if (!requests.length) return [];
   const enrolled = new Set(
     (
       await tx.enrollment.findMany({
@@ -212,8 +216,23 @@ async function applySkips(tx: Tx, courseId: string) {
       })
     ).map((e) => e.userId),
   );
-  for (const r of requests) {
-    if (!r.priorKnowledge || !enrolled.has(r.userId)) continue;
+  return requests.flatMap((r) =>
+    r.priorKnowledge && enrolled.has(r.userId)
+      ? [{ userId: r.userId, priorKnowledge: r.priorKnowledge }]
+      : [],
+  );
+}
+
+/**
+ * Applies the requesters' prior knowledge to the lessons built so far. The caller already holds
+ * their learner locks, so the lock re-taken inside applyPriorKnowledgeSkips never waits.
+ */
+async function applySkips(
+  tx: Tx,
+  courseId: string,
+  requesters: readonly { userId: string; priorKnowledge: string }[],
+) {
+  for (const r of requesters) {
     // Statement vectors were cached at intake and warmed before the topic loop.
     const statements = await cachedPriorKnowledgeVectors(r.priorKnowledge);
     if (statements)
@@ -243,6 +262,15 @@ export async function persistTopicLesson(
         where: { id: topicId },
       });
       if (current.status !== "BUILDING") return;
+      // Lock order (packages/core/src/progress/learner-lock.ts): learner advisory locks before
+      // anything below touches the courses row (the lesson insert, the estimatedMinutes update,
+      // the skips). Progress and note writes take the same locks in the same order. A learner who
+      // enrolls while this transaction runs is picked up with the next topic.
+      const requesters = await skipRequesters(tx, topic.courseId);
+      await lockLearners(
+        tx,
+        requesters.map((r) => r.userId),
+      );
       // A delayed attempt may re-enter after a different topic committed a canonical mirror.
       // Serialize the final resource checks and writes under the same course-build row lock.
       const ids = [built.primary.id, ...built.alternates.map((a) => a.id)];
@@ -343,7 +371,7 @@ export async function persistTopicLesson(
         data: { estimatedMinutes: { increment: s.metadata.minutes } },
       });
       await syncEdges(tx, topic.courseId, plan);
-      await applySkips(tx, topic.courseId);
+      await applySkips(tx, topic.courseId, requesters);
     },
     { isolationLevel: "ReadCommitted", timeout: 30000 },
   );

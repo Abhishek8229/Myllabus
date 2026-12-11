@@ -1,9 +1,13 @@
-import { createHash, timingSafeEqual } from "node:crypto";
 import { lifetimePacks, promoConfig } from "@myllabus/config";
 import { getDatabase } from "@myllabus/db";
 import type { Prisma } from "@myllabus/db";
-import { z } from "zod";
 import { AccessError, accessUseCase, admit } from "../courses/access.ts";
+import {
+  claimPromo,
+  lifetimeOffers,
+  matchPromo,
+  promoCodeInput,
+} from "../promos/redemption.ts";
 
 const balanceFields = {
   courseCredits: true,
@@ -43,37 +47,22 @@ export async function spendBalance(
   );
 }
 
-const codeInput = z.strictObject({
-  code: z
-    .string()
-    .trim()
-    .regex(/^[A-Za-z0-9_-]{4,64}$/),
-});
-const digest = (code: string) =>
-  createHash("sha256")
-    .update("lifetime-promo:v1:" + code.toUpperCase())
-    .digest();
-
+/**
+ * Matches an entered code against the configured lifetime packs through the shared redemption
+ * model (../promos/redemption.ts). Null when no pack uses that code.
+ */
 export function matchLifetimePromo(
   offer: string,
   config: ReturnType<typeof promoConfig>,
 ) {
-  const offered = digest(offer);
-  const codes = {
-    developer: config.PROMO_CODE_DEVELOPER,
-    starter: config.PROMO_CODE_TESTER,
-    builder: config.PROMO_CODE_RECRUITER,
-  } as const;
-  const pack = (["developer", "starter", "builder"] as const).find(
-    (key) => codes[key] && timingSafeEqual(digest(codes[key]), offered),
-  );
-  return pack ? { pack, codeHash: offered.toString("hex") } : null;
+  const match = matchPromo(offer, lifetimeOffers(config));
+  return match ? { pack: match.offer.pack, codeHash: match.codeHash } : null;
 }
 
 export const redeemLifetimePromo = accessUseCase(
   async (actor: string, input: unknown, ip: string) => {
     await admit("edit", actor, ip);
-    const parsed = codeInput.safeParse(input);
+    const parsed = promoCodeInput.safeParse(input);
     const match = parsed.success
       ? matchLifetimePromo(parsed.data.code, promoConfig())
       : null;
@@ -81,12 +70,15 @@ export const redeemLifetimePromo = accessUseCase(
     const { pack, codeHash } = match;
     return getDatabase().$transaction(
       async (tx) => {
-        const inserted = await tx.promoRedemption.createMany({
-          data: { userId: actor, codeHash, pack },
-          skipDuplicates: true,
+        const claim = await claimPromo(tx, {
+          userId: actor,
+          codeHash,
+          pack,
+          maxRedemptions: null,
         });
         const where = { id: actor };
-        if (!inserted.count) {
+        // Redeeming again, or a rotated code for a pack already held, is not an error.
+        if (claim !== "claimed") {
           const balances = await tx.user.findUniqueOrThrow({
             where,
             select: balanceFields,

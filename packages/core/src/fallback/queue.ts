@@ -1,7 +1,6 @@
 import { briefSchema } from "@myllabus/ai";
 // Recovery actions behind the fallback banner: the persistent FIFO build queue, promo codes and
 // the limited-source continuation. Everything is scoped to the learner's own course request.
-import { createHash, timingSafeEqual } from "node:crypto";
 import { fallbackConfig, generationConfig } from "@myllabus/config";
 import { getDatabase } from "@myllabus/db";
 import type { Prisma } from "@myllabus/db";
@@ -17,6 +16,12 @@ import { resumeState } from "../build/session.ts";
 import { serviceHealth } from "./health.ts";
 import { fallbackView } from "./view.ts";
 import type { ServiceStatus } from "./view.ts";
+import {
+  claimPromo,
+  matchPromo,
+  promoCodeInput,
+  queueOffers,
+} from "../promos/redemption.ts";
 import { z } from "zod";
 
 type Db = ReturnType<typeof getDatabase> | Prisma.TransactionClient;
@@ -200,46 +205,34 @@ export const leaveBuildQueue = accessUseCase(
   },
 );
 
-const codeInput = z.strictObject({ code: z.string().trim().min(1).max(64) });
-const promoHash = (code: string) =>
-  createHash("sha256")
-    .update("promo:v1:" + code.toUpperCase())
-    .digest("hex");
-
 /**
  * Option 3: redeem a promo code from the builder. A valid code moves the learner's queue entry
- * into the priority lane.
+ * into the priority lane. Codes go through the shared redemption model (../promos/redemption.ts).
  * Each learner can use a code once; PROMO_CODES may cap total redemptions per code.
  */
 export const redeemPromo = accessUseCase(
   async (actor: string, raw: string, input: unknown, ip: string) => {
     await admit("edit", actor, ip);
-    const parsed = codeInput.safeParse(input);
+    const parsed = promoCodeInput.safeParse(input);
     if (!parsed.success) throw new AccessError(422, "INVALID_PROMO");
     const row = await ownRequest(actor, raw);
-    const offered = promoHash(parsed.data.code);
-    // Compare digests in constant time so response timing reveals nothing about valid codes.
-    const match = fallbackConfig().PROMO_CODES.find((c) =>
-      timingSafeEqual(Buffer.from(promoHash(c.code)), Buffer.from(offered)),
+    const match = matchPromo(
+      parsed.data.code,
+      queueOffers(fallbackConfig().PROMO_CODES),
     );
     if (!match) throw new AccessError(422, "INVALID_PROMO");
     const db = getDatabase();
     const entry = await db.$transaction(
       async (tx) => {
-        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${offered},7))`;
-        const used = await tx.promoRedemption.findUnique({
-          where: { userId_codeHash: { userId: actor, codeHash: offered } },
+        const claim = await claimPromo(tx, {
+          userId: actor,
+          codeHash: match.codeHash,
+          pack: null,
+          maxRedemptions: match.offer.maxRedemptions,
         });
-        if (used) throw new AccessError(409, "PROMO_USED");
-        if (
-          match.maxRedemptions !== null &&
-          (await tx.promoRedemption.count({ where: { codeHash: offered } })) >=
-            match.maxRedemptions
-        )
+        if (claim === "used") throw new AccessError(409, "PROMO_USED");
+        if (claim === "exhausted")
           throw new AccessError(409, "PROMO_EXHAUSTED");
-        await tx.promoRedemption.create({
-          data: { userId: actor, codeHash: offered },
-        });
         const current = await tx.buildQueueEntry.findUnique({
           where: { courseRequestId: row.id },
         });

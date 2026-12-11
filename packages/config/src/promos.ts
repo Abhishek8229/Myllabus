@@ -6,10 +6,13 @@ export const lifetimePacks = {
   builder: { amountPaise: 26900, courseCredits: 10, tutorMessages: 100 },
 } as const;
 
+/** Every promo code, queue or lifetime: 4 to 64 letters, digits, `_` or `-`. */
+export const promoCodePattern = /^[A-Za-z0-9_-]{4,64}$/;
+
 const code = z
   .string()
   .trim()
-  .regex(/^(?:[A-Za-z0-9_-]{4,64})?$/)
+  .refine((value) => value === "" || promoCodePattern.test(value), "Invalid promo code")
   .default("");
 const schema = z
   .object({

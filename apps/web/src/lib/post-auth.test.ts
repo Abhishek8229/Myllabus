@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { safeReturnTo } from "./course.ts";
 import { authCallbackPath, landingSignInHref, landingSignUpHref, postAuthPath, topicSearchPath, welcomePath } from "./post-auth.ts";
 
 const brandNew = { enrolled: 0, built: 0 };
@@ -38,5 +39,52 @@ describe("post-auth destination", () => {
     expect(authCallbackPath(undefined)).toBe(welcomePath);
     expect(authCallbackPath("/explore")).toBe("/explore");
     expect(authCallbackPath("//evil.example")).toBe(welcomePath);
+  });
+});
+
+describe("return path validation", () => {
+  // Browsers drop tabs and newlines and read "\" as "/" when they parse a Location header, so
+  // each of these would turn into the protocol-relative //evil.example.
+  const offSite = [
+    "/\t/evil.example",
+    "/\n/evil.example",
+    "/\r/evil.example",
+    "/\\evil.example",
+    "/\\/evil.example",
+    "//evil.example",
+    "https://evil.example",
+    "/ /evil.example",
+    "/\x00/evil.example",
+    "/\x7f/evil.example",
+    "evil.example",
+    "",
+  ];
+
+  it.each(offSite)("refuses %j", (value) => {
+    expect(safeReturnTo(value)).toBe("/");
+    expect(safeReturnTo(value, "/fallback")).toBe("/fallback");
+    expect(authCallbackPath(value)).toBe(welcomePath);
+    expect(postAuthPath(value, brandNew)).toBe("/explore");
+  });
+
+  it("accepts the URL-decoded ?returnTo=/%09/evil.example without redirecting off-site", () => {
+    const decoded = new URLSearchParams("returnTo=/%09/evil.example").get("returnTo") ?? "";
+    expect(decoded).toBe("/\t/evil.example");
+    expect(authCallbackPath(decoded)).toBe(welcomePath);
+  });
+
+  it("keeps same-origin paths with their query and hash", () => {
+    expect(safeReturnTo("/courses/intro?tab=notes")).toBe("/courses/intro?tab=notes");
+    expect(safeReturnTo("/c/abc/learn/def#notes")).toBe("/c/abc/learn/def#notes");
+    expect(postAuthPath("/courses/intro?tab=notes", { enrolled: 1, built: 0 })).toBe("/courses/intro?tab=notes");
+    expect(authCallbackPath(topicSearchPath("Rust ownership & borrowing"))).toBe(
+      "/new?topic=Rust%20ownership%20%26%20borrowing",
+    );
+  });
+
+  it("uses the first value of a repeated parameter", () => {
+    expect(safeReturnTo(["/explore", "//evil.example"])).toBe("/explore");
+    expect(safeReturnTo(["/\t/evil.example", "/explore"])).toBe("/");
+    expect(safeReturnTo(undefined)).toBe("/");
   });
 });

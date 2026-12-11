@@ -63,14 +63,17 @@ export async function prepareTutor(
     classifier: false,
     submitted: true,
   });
-  await db.$transaction(
+  const charged = await db.$transaction(
     async (tx) => {
-      if (await spendBalance(tx, actor, "tutorMessages"))
-        await admit("tutor", actor, ip);
+      const spent = await spendBalance(tx, actor, "tutorMessages");
+      if (spent) await admit("tutor", actor, ip);
+      return spent;
     },
     { isolationLevel: "ReadCommitted" },
   );
-  return async () => {
+  // The message is already spent. A turn that fails before its reply is stored (context lookup,
+  // model call, or the final write) gives it back, as refundFailedGeneration does for courses.
+  return refundTutorOnFailure(db, actor, charged, async () => {
     const chunks = await lessonContext(
       id,
       message,
@@ -122,5 +125,36 @@ export async function prepareTutor(
       { isolationLevel: "ReadCommitted" },
     );
     return reply;
+  });
+}
+
+type Db = ReturnType<typeof getDatabase>;
+
+/**
+ * Wraps a paid tutor turn: when `turn` throws, the one tutor message spent for it is returned to
+ * the learner and the original error is rethrown. Nothing is refunded when the admission spent
+ * nothing (an Unlimited learner) or when the turn succeeds. The refund also skips learners who
+ * became Unlimited meanwhile, so it never adds to a balance they no longer use.
+ */
+export function refundTutorOnFailure<T>(
+  db: Pick<Db, "user">,
+  actor: string,
+  charged: boolean,
+  turn: () => Promise<T>,
+): () => Promise<T> {
+  let settled = false;
+  return async () => {
+    if (settled) throw new Error("A tutor turn runs once");
+    settled = true;
+    try {
+      return await turn();
+    } catch (error) {
+      if (charged)
+        await db.user.updateMany({
+          where: { id: actor, unlimited: false },
+          data: { tutorMessages: { increment: 1 } },
+        });
+      throw error;
+    }
   };
 }

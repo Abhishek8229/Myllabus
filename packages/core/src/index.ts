@@ -77,6 +77,7 @@ export {
   priorKnowledgeVectors,
   cachedPriorKnowledgeVectors,
 } from "./progress/personalize.ts";
+export { lockLearners } from "./progress/learner-lock.ts";
 export { planEdges } from "./skill-tree/plan.ts";
 export {
   splitPriorKnowledge,

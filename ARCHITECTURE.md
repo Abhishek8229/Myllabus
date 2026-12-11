@@ -507,6 +507,12 @@ flowchart TD
   lesson, each pause and the finish are separate transactions under the course's cache-key
   advisory lock or the build row lock. A finish with no lesson removes the empty course, fails
   the job and refunds the generation quota.
+- **One lock order for learner state.** Any transaction that writes a learner's progress next to
+  a course takes the learner advisory locks (`hashtextextended(userId, 5)`, sorted when there
+  are several) before it locks or updates the `courses` row (`lockLearners` in
+  `packages/core/src/progress/learner-lock.ts`). Progress, note and quiz writes, intake cache
+  hits that apply prior knowledge, and each topic's lesson transaction (which applies
+  prior-knowledge skips) all follow it, so they cannot deadlock on each other.
 - Flow children use `ignoreDependencyOnFailure`, so one dead link cannot fail the course.
 
 ### 5.3 Ingestion queue and Firecrawl key rotation
@@ -795,7 +801,11 @@ It offers three recovery options and one discouraged continuation:
    `BUILDER_LINKEDIN_URL`, and a promo-code field. Codes come from `PROMO_CODES`
    (`CODE` or `CODE:maxRedemptions`), are compared as SHA-256 digests in constant time, work
    once per learner, and move the learner's queue entry into the priority lane. A new queue
-   dispatch uses the same credit admission as intake.
+   dispatch uses the same credit admission as intake. These queue codes and the lifetime pack
+   codes share one redemption model (`packages/core/src/promos/redemption.ts`): the same input
+   rule, normalization, constant-time match and `promo_redemptions` claim. Each catalog keeps its
+   own digest namespace (`promo:v1:` and `lifetime-promo:v1:`), so redemptions recorded before
+   the model was shared still count.
 
 Below them, never numbered, sits **Continue with limited sources (not recommended)**. It warns
 that quality drops, then sets `generation_jobs.limited_sources` on a live job or starts a new
@@ -988,7 +998,15 @@ entitlement in the same transaction as the redemption. A unique learner and pack
 retries and code rotation safe. Tester adds the Starter pack (5 credits and 40 tutor
 messages), Recruiter adds the Builder pack (10 credits and 100 messages), and Developer
 enables Unlimited. Unlimited bypasses learner-specific admission limits while shared provider
-budgets, input checks and authorization still apply.
+budgets, input checks and authorization still apply. The codes come only from the runtime
+environment (`PROMO_CODE_DEVELOPER`, `PROMO_CODE_TESTER`, `PROMO_CODE_RECRUITER`);
+`.env.example` leaves them empty, as it does `PROMO_CODES`.
+
+**Tutor refunds.** A tutor turn spends its message when it is admitted, before the context
+lookup and the model call. If the turn then fails (embedding lookup, `tutorReply`, or the
+transaction that stores the reply), `refundTutorOnFailure` returns that one message, the way
+`refundFailedGeneration` returns a course credit. An Unlimited learner spent nothing, so nothing
+is returned, and a delivered reply keeps its charge.
 
 **Paid credit packs.** `POST /api/billing/razorpay/order` resolves Starter at ₹179 and Builder
 at ₹269 on the server, creates an INR order in Razorpay and stores its owner, pack and amount
@@ -1890,7 +1908,9 @@ health checks, confirms `noeviction`, applies the migrations, fails on schema dr
 SQL-owned `x_` objects and runs the integration tests. The `audit` job fails on any high or
 critical advisory. Transitive fixes are targeted ranges under `overrides` in `pnpm-workspace.yaml`.
 A manual run with `live-evals` enabled runs the evals against the providers configured in
-the repository variables and secrets.
+the repository variables and secrets. That job starts `pgvector/pgvector:pg17` for the usage
+ledger and `valkey/valkey:8` (with `noeviction`) for the shared provider caps, and passes
+`DATABASE_URL` and `REDIS_URL`, which `liveRequirements()` checks before any provider call.
 
 ## 15. Known limitations and next steps
 

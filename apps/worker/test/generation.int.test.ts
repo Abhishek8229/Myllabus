@@ -1,4 +1,3 @@
-import { setTimeout as delay } from "node:timers/promises";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { http, HttpResponse } from "msw";
 import { setupServer } from "msw/node";
@@ -390,7 +389,15 @@ it("fails uncovered plans atomically and refunds the generation quota", async ()
     },
     { timeout: 30000 },
   );
-  await delay(50);
+  // FAILED shows as soon as the job fails; the refund commits right after it, so wait for it
+  // instead of sleeping.
+  await vi.waitFor(
+    async () => {
+      expect(
+        await db.user.findUniqueOrThrow({ where: { id: "empty" } }),
+      ).toMatchObject({ courseCredits: 2 });
+    },
+    { timeout: 10000 },
+  );
   expect(await db.course.count()).toBe(1);
-  expect(await db.user.findUniqueOrThrow({ where: { id: "empty" } })).toMatchObject({ courseCredits: 2 });
 }, 40000);

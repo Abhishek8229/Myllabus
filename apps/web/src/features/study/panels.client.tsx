@@ -16,7 +16,6 @@ import {
   askTutor,
   fetchNotes,
   fetchQuiz,
-  saveNotesRemote,
   submitQuiz,
 } from "../../lib/api.ts";
 import type { GuardNotice as GuardNoticeData, LessonDetail, QuizResult, QuizView } from "../../lib/api.ts";
@@ -27,6 +26,14 @@ import { Countdown, useApiFailure, useNow, useSession, useSignIn } from "../app/
 import { EmptyState, StatusBanner } from "../app/states.tsx";
 import { GuardNotice } from "../guard/guard-notice.tsx";
 import { useBalances } from "../learner/balances.client.tsx";
+import {
+  flushNoteDraft,
+  noteDraftKey,
+  noteSavesSettled,
+  readNoteDraft,
+  saveNoteDraft,
+  writeNoteDraft,
+} from "./note-drafts.ts";
 
 // ---------------------------------------------------------------- Summary
 
@@ -98,9 +105,9 @@ export function NotesPanel({ lessonId }: { lessonId: string }) {
         Your notes are private to your account.
       </EmptyState>
     );
-  return <SignedInNotes key={viewer.id + ":" + lessonId} lessonId={lessonId} />;
+  return <SignedInNotes key={viewer.id + ":" + lessonId} draftKey={noteDraftKey(viewer.id, lessonId)} lessonId={lessonId} />;
 }
-function SignedInNotes({ lessonId }: { lessonId: string }) {
+function SignedInNotes({ lessonId, draftKey }: { lessonId: string; draftKey: string }) {
   const [saved, setSaved] = useState<{
     markdown: string;
     updatedAt: string | null;
@@ -113,23 +120,27 @@ function SignedInNotes({ lessonId }: { lessonId: string }) {
   const id = useId();
   useEffect(() => {
     let active = true;
-    void fetchNotes(lessonId).then((result) => {
-      if (!active) return;
-      if (result.ok) {
-        setSaved(result.data);
-        setText(result.data.markdown);
-        setError(null);
-      } else setError(describeError(result.error, result.status).title);
-    });
+    // A save started when this lesson's panel last closed must land before the note is read.
+    void noteSavesSettled(draftKey)
+      .then(() => fetchNotes(lessonId))
+      .then((result) => {
+        if (!active) return;
+        if (result.ok) {
+          setSaved(result.data);
+          // An unsaved draft from an earlier visit wins; the autosave below then retries it.
+          setText(readNoteDraft(draftKey) ?? result.data.markdown);
+          setError(null);
+        } else setError(describeError(result.error, result.status).title);
+      });
     return () => {
       active = false;
     };
-  }, [lessonId, loadVersion]);
+  }, [draftKey, lessonId, loadVersion]);
   useEffect(() => {
     if (!saved || saving || error || text === saved.markdown) return;
     const timer = window.setTimeout(() => {
       setSaving(true);
-      void saveNotesRemote(lessonId, text).then((result) => {
+      void saveNoteDraft(draftKey, lessonId, text).then((result) => {
         setSaving(false);
         if (result.ok) setSaved(result.data);
         else setError(describeError(result.error, result.status).title);
@@ -138,7 +149,19 @@ function SignedInNotes({ lessonId }: { lessonId: string }) {
     return () => {
       window.clearTimeout(timer);
     };
-  }, [error, lessonId, saved, saving, text]);
+  }, [draftKey, error, lessonId, saved, saving, text]);
+  // Switching study tabs unmounts this panel and cancels the timer above, and closing the page
+  // never lets it fire. Both save the draft instead of dropping it.
+  useEffect(() => {
+    const onPageHide = () => {
+      void flushNoteDraft(draftKey, lessonId, { unloading: true });
+    };
+    window.addEventListener("pagehide", onPageHide);
+    return () => {
+      window.removeEventListener("pagehide", onPageHide);
+      void flushNoteDraft(draftKey, lessonId);
+    };
+  }, [draftKey, lessonId]);
   if (!saved)
     return error ? (
       <EmptyState
@@ -189,6 +212,7 @@ function SignedInNotes({ lessonId }: { lessonId: string }) {
           maxLength={20000}
           onChange={(e) => {
             setText(e.target.value);
+            writeNoteDraft(draftKey, e.target.value, saved.markdown);
           }}
           placeholder={"Write in Markdown.\n\n- Key idea in your own words\n- A question to ask the tutor\n- `code` you want to remember"}
           className="mt-3 min-h-72 flex-1 font-mono text-[13.5px] leading-6"
