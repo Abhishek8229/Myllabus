@@ -1,0 +1,22 @@
+name: Documentation problem
+description: Something in the README, guides, AGENTS.md or ARCHITECTURE.md is missing, wrong or unclear.
+labels: ["documentation"]
+body:
+  - type: input
+    id: location
+    attributes:
+      label: Page or file
+      description: A link to the file and section, for example README.md#self-hosting.
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: What is wrong or missing?
+    validations:
+      required: true
+  - type: textarea
+    id: suggestion
+    attributes:
+      label: Suggested wording
+      description: Optional. If you know the fix, a pull request is welcome too.

@@ -1,0 +1,61 @@
+name: Feature request
+description: Suggest a change or a new capability.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        For a large or open-ended idea, start a thread in [Discussions: Ideas](https://github.com/Abhishek8229/Myllabus/discussions/categories/ideas) first. It is easier to shape an idea there before it becomes planned work.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What are you trying to do, and what gets in the way today? Describe the problem before the solution.
+      placeholder: As a learner who already knows SQL, I want to ... but ...
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: How would you like it to work? Mock-ups, examples and API sketches are welcome.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Other approaches or workarounds you thought about, and why they fall short.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Course intake and generation
+        - Sources and ingestion
+        - Roadmap and study room
+        - Tutor, notes and quizzes
+        - Library, forks and exports
+        - Accounts, credits and billing
+        - Self-hosting and deployment
+        - Developer experience
+        - Other
+    validations:
+      required: true
+  - type: dropdown
+    id: invariants
+    attributes:
+      label: Does this change a product invariant?
+      description: See [AGENTS.md section 1](https://github.com/Abhishek8229/Myllabus/blob/main/AGENTS.md#1-product-invariants), for example verified links only, cache first, or budgets on every model call.
+      options:
+        - "No"
+        - Yes, and I explain why below
+        - Not sure
+    validations:
+      required: true
+  - type: checkboxes
+    id: contribution
+    attributes:
+      label: Contribution
+      options:
+        - label: I would like to work on this myself.

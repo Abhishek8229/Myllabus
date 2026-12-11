@@ -1,0 +1,54 @@
+name: Course content report
+description: A broken link, a wrong source, or a mistake in a lesson, note or quiz.
+labels: ["content"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Use this form for problems with what learners see in a course. To ask for a source to be removed from Myllabus, email the maintainer instead (see [SUPPORT.md](https://github.com/Abhishek8229/Myllabus/blob/main/SUPPORT.md#where-to-go)).
+  - type: dropdown
+    id: course
+    attributes:
+      label: Course
+      options:
+        - Advanced DSA A–Z (C++)
+        - System Design & Distributed Systems A–Z
+        - "AI Engineering: RAG, Agents & MCP A–Z"
+        - Modern Full-Stack Web Development A–Z
+        - Core CS Fundamentals & Tech Interview Mastery A–Z
+        - Cloud, DevOps & Kubernetes Engineering A–Z
+        - A course generated on an instance
+    validations:
+      required: true
+  - type: input
+    id: lesson
+    attributes:
+      label: Lesson
+      description: The lesson title, or the lesson's URL on the instance where you saw it.
+    validations:
+      required: true
+  - type: dropdown
+    id: problem-type
+    attributes:
+      label: Problem
+      options:
+        - The source is broken, private or no longer available
+        - The source does not match the lesson
+        - Factual error in the study notes
+        - A quiz question or answer is wrong
+        - Missing or wrong attribution or license
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Details
+      description: What is wrong, and how do you know? Quote the sentence or question when you can.
+    validations:
+      required: true
+  - type: textarea
+    id: suggestion
+    attributes:
+      label: Suggested fix
+      description: A correction, or a replacement source with its URL. Maintainers check every suggested link before it is published, because Myllabus only shows verified links.

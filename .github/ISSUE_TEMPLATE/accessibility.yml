@@ -1,0 +1,46 @@
+name: Accessibility report
+description: Something is hard or impossible to use with a keyboard, screen reader, magnifier or other assistive technology.
+labels: ["accessibility"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for telling us. [ACCESSIBILITY.md](https://github.com/Abhishek8229/Myllabus/blob/main/ACCESSIBILITY.md) describes the project's goal and known gaps.
+  - type: input
+    id: page
+    attributes:
+      label: Page or feature
+      description: For example the roadmap, the study room, the tutor or the sign-in page.
+    validations:
+      required: true
+  - type: textarea
+    id: task
+    attributes:
+      label: What were you trying to do, and what happened?
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+  - type: dropdown
+    id: impact
+    attributes:
+      label: Impact
+      options:
+        - It blocks me from completing the task
+        - It makes the task much harder
+        - It is a minor annoyance
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Browser, operating system and assistive technology
+      description: Include versions where you can.
+      placeholder: |
+        Browser: Firefox 140
+        OS: Windows 11
+        Assistive technology: NVDA 2026.1
+    validations:
+      required: true

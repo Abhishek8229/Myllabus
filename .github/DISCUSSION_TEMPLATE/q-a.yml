@@ -1,0 +1,27 @@
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Ask anything about installing, configuring, self-hosting or extending Myllabus. If you found a reproducible bug, [open a bug report](https://github.com/Abhishek8229/Myllabus/issues/new?template=bug_report.yml) instead.
+  - type: textarea
+    id: question
+    attributes:
+      label: Question
+      description: What are you trying to do, and where are you stuck?
+    validations:
+      required: true
+  - type: textarea
+    id: tried
+    attributes:
+      label: What have you tried?
+      description: Commands you ran, settings you changed, and what happened. Remove secrets first.
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Optional, but it often speeds up the answer.
+      placeholder: |
+        OS, Node.js and pnpm versions
+        Commit (git rev-parse --short HEAD)
+        GENERATION_MODE, LLM_PROVIDER and EMBEDDING_PROVIDER
+        Where PostgreSQL and Redis run

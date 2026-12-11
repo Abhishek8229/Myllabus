@@ -1,0 +1,12 @@
+# Code owners are requested for review automatically on pull requests that touch these paths.
+# The last matching pattern wins. GOVERNANCE.md lists the maintainers.
+
+*                       @Abhishek8229
+
+# Security-sensitive areas: changes here need a maintainer's review even when they look small.
+/.github/               @Abhishek8229
+/prisma/migrations/     @Abhishek8229
+/packages/config/       @Abhishek8229
+/packages/ingest/       @Abhishek8229
+/AGENTS.md              @Abhishek8229
+/SECURITY.md            @Abhishek8229

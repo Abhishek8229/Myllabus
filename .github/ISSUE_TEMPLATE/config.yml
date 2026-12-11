@@ -1,0 +1,14 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Ask a question or get help self-hosting
+    url: https://github.com/Abhishek8229/Myllabus/discussions/categories/q-a
+    about: Use Discussions for questions. Issues are for bugs and agreed work.
+  - name: Discuss a larger idea
+    url: https://github.com/Abhishek8229/Myllabus/discussions/categories/ideas
+    about: Talk through a bigger feature or design change before opening a feature request.
+  - name: Report a security vulnerability
+    url: https://github.com/Abhishek8229/Myllabus/security/advisories/new
+    about: Report vulnerabilities privately. Never open a public issue for one.
+  - name: Request removal of a source from courses
+    url: https://github.com/Abhishek8229/Myllabus/blob/main/SUPPORT.md#where-to-go
+    about: Content takedown requests go by email so they stay private.
