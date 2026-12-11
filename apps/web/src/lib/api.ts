@@ -215,7 +215,7 @@ export const courseCard = z.object({
   upvoteCount: z.number(),
   forkCount: z.number(),
   enrollmentCount: z.number(),
-  sourceMix: z.array(z.enum(["video", "article", "paper", "qa", "wiki", "repo"])),
+  sourceMix: z.array(z.enum(["video", "article", "paper", "qa", "wiki", "repo", "other"])),
   kind: z.enum(["CANONICAL", "FORK"]),
   /** An official Powered by Myllabus (Ultimate) course from the starter catalog. */
   platform: z.boolean(),

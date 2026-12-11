@@ -1,30 +1,29 @@
-// Idempotent starter catalog. Each course is identified by its slug: an existing slug is never
-// rewritten, so re-running the seed cannot clobber learner progress or a course a real
-// generation produced. A course is also skipped when a live canonical course already serves its
-// cache key. Running the seed again only refreshes vectors that belong to a different embedding
-// model, for example after switching GENERATION_MODE from fixture to live.
-import { generationConfig } from "@myllabus/config";
+// Offline catalog. Published curricula stay pinned by slug and can gain verified supplements.
+import { courseLessonLimit, generationConfig } from "@myllabus/config";
 import type { Quiz } from "@myllabus/ai";
 import {
-  embedTexts,
+  boundedText,
+  coursePrerequisitesSchema,
   quizSchema,
   rejectLinks,
-  vectorModelName,
   verifyQuiz,
 } from "@myllabus/ai";
-import { courseCacheKey, topicText } from "@myllabus/core";
-import { getDatabase, indexCourse, indexLesson } from "@myllabus/db";
+import { courseCacheKey, curatedArtifactModel } from "@myllabus/core";
+import type { getDatabase, Prisma } from "@myllabus/db";
 import { contentIdentity, normalizeUrl, repoName } from "@myllabus/ingest";
-import type { SeedCourse, SeedLesson, SeedQuestion } from "./courses.ts";
-import { retrievedAt, seedCourses } from "./courses.ts";
+import type {
+  SeedAlternate,
+  SeedCourse,
+  SeedLesson,
+  SeedQuestion,
+} from "./courses.ts";
 
 type Database = ReturnType<typeof getDatabase>;
-export type SeedAction = "created" | "reindexed" | "unchanged" | "taken";
+export type SeedAction =
+  "created" | "supplemented" | "promoted" | "unchanged" | "taken";
 export interface SeedResult {
   slug: string;
   action: SeedAction;
-  /** Why vectors are missing, when they could not be computed. */
-  warning?: string;
 }
 
 const choiceIds = ["a", "b", "c", "d"] as const;
@@ -49,7 +48,27 @@ export function buildQuiz(questions: readonly SeedQuestion[]): Quiz {
   });
 }
 
-export const lessonText = (lesson: SeedLesson) => lesson.excerpt.join("\n\n");
+export const lessonText = (lesson: SeedLesson) =>
+  lesson.studyNotes ?? lesson.excerpt.join("\n\n");
+
+function studyChunks(text: string, quiz: Quiz) {
+  // QuizV1 expects evidence at ordinal zero. Store the review as a single evidence chunk.
+  const chunks = [quiz.questions.map(({ evidence }) => evidence).join("\n")];
+  for (let remaining = text; remaining;) {
+    const snippet = boundedText(remaining, 420);
+    const separator = Math.max(
+      snippet.lastIndexOf("\n"),
+      snippet.lastIndexOf(" "),
+    );
+    const chunk =
+      snippet.length < remaining.length && separator > snippet.length / 2
+        ? snippet.slice(0, separator)
+        : snippet;
+    chunks.push(chunk);
+    remaining = remaining.slice(chunk.length).trimStart();
+  }
+  return chunks;
+}
 
 function kahnOrdered(keys: string[], edges: readonly [string, string][]) {
   const indegree = new Map(keys.map((k) => [k, 0]));
@@ -77,10 +96,18 @@ export function validateSeedCourse(course: SeedCourse) {
   const fail = (message: string) => {
     throw new Error(course.slug + ": " + message);
   };
-  const lessons = course.modules.flatMap((m) => m.lessons);
-  const keys = lessons.map((l) => l.key);
-  if (lessons.length < 5 || lessons.length > 40) fail("needs 5 to 40 lessons");
-  if (new Set(keys).size !== keys.length) fail("duplicate lesson key");
+  const main = course.modules.flatMap((m) => m.lessons);
+  const lessons = [
+    ...main,
+    ...(course.readings ?? []).map(({ lesson }) => lesson),
+  ];
+  const keys = main.map((l) => l.key);
+  if (main.length < 5) fail("needs at least five main lessons");
+  const maxLessons = courseLessonLimit();
+  if (lessons.length > maxLessons)
+    fail(`exceeds the configured limit of ${maxLessons} lessons`);
+  if (new Set(lessons.map((l) => l.key)).size !== lessons.length)
+    fail("duplicate lesson key");
   if (new Set(lessons.map((l) => l.source.url)).size !== lessons.length)
     fail("a source is used twice");
   for (const [from, to] of course.edges)
@@ -90,151 +117,315 @@ export function validateSeedCourse(course: SeedCourse) {
   rejectLinks({
     title: course.title,
     summary: course.summary,
+    prerequisites: coursePrerequisitesSchema.parse(course.prerequisites),
     modules: course.modules.map((m) => m.title),
   });
   for (const lesson of lessons) {
     const where = lesson.key + ": ";
     if (!/^[a-z0-9-]{1,50}$/.test(lesson.key)) fail(where + "invalid key");
-    const { url, type, externalId } = lesson.source;
-    if (normalizeUrl(url) !== url) fail(where + "URL is not canonical https");
-    if (type === "YOUTUBE_VIDEO") {
-      if (
-        !externalId ||
-        !/^[a-zA-Z0-9_-]{11}$/.test(externalId) ||
-        url !== "https://www.youtube.com/watch?v=" + externalId
+    for (const { url, type, externalId } of [
+      lesson.source,
+      ...(lesson.alternates ?? []),
+    ]) {
+      if (normalizeUrl(url) !== url) fail(where + "URL is not canonical https");
+      if (type === "YOUTUBE_VIDEO") {
+        if (
+          !externalId ||
+          !/^[a-zA-Z0-9_-]{11}$/.test(externalId) ||
+          url !== "https://www.youtube.com/watch?v=" + externalId
+        )
+          fail(where + "video URL and id disagree");
+      } else if (type === "GITHUB_README") {
+        if (
+          !externalId ||
+          !repoName.test(externalId) ||
+          url !== "https://github.com/" + externalId
+        )
+          fail(where + "repository URL and owner/repo disagree");
+      } else if (
+        /(^|\.)(youtube\.com|youtu\.be|github\.com)$/.test(
+          new URL(url).hostname,
+        )
       )
-        fail(where + "video URL and id disagree");
-    } else if (type === "GITHUB_README") {
-      if (
-        !externalId ||
-        !repoName.test(externalId) ||
-        url !== "https://github.com/" + externalId
-      )
-        fail(where + "repository URL and owner/repo disagree");
-    } else if (
-      /(^|\.)(youtube\.com|youtu\.be|github\.com)$/.test(new URL(url).hostname)
-    )
-      fail(where + "article points at a video or repository host");
-    if (
-      lesson.minutes < 1 ||
-      (type === "YOUTUBE_VIDEO" && (lesson.minutes < 3 || lesson.minutes > 60))
-    )
-      fail(where + "implausible duration");
+        fail(where + "article points at a video or repository host");
+    }
+    if (lesson.minutes < 1) fail(where + "implausible duration");
     rejectLinks({
       title: lesson.title,
       summary: lesson.summary,
       objectives: lesson.objectives,
     });
-    if (lesson.completeness === "FULL_TEXT") {
-      if (!lesson.quiz) fail(where + "full-text lessons need a quiz");
-      // The same verifier that guards generated quizzes before the study room serves them.
-      const quiz = buildQuiz(lesson.quiz ?? []);
-      verifyQuiz(quiz, lessonText(lesson));
-      rejectLinks(quiz);
-    } else if (lesson.quiz)
-      fail(where + "metadata-only lessons cannot have a quiz");
+    if (!lesson.quiz) fail(where + "lesson needs a quiz");
+    // The same verifier that guards generated quizzes before the study room serves them.
+    const quiz = buildQuiz(lesson.quiz ?? []);
+    verifyQuiz(quiz, lessonText(lesson));
+    rejectLinks(quiz);
   }
 }
 
-/** The text each vector is computed from, matching the worker's choices. */
-function embeddingInputs(course: SeedCourse) {
-  const lessons = course.modules.flatMap((m) => m.lessons);
-  return [
-    topicText(course.topic, course.level, null),
-    ...lessons.map((l) => [l.title, ...l.objectives].join("\n")),
-    ...lessons.map(lessonText),
-  ];
+function alternateData(
+  alternate: SeedAlternate,
+  rank: number,
+): Prisma.LessonAlternateCreateWithoutLessonInput {
+  return {
+    rank,
+    sourceType: alternate.type,
+    sourceUrl: alternate.url,
+    sourceTitle: alternate.title,
+    sourceAuthor: alternate.author,
+    sourceLicense: alternate.license,
+    sourceVerifiedAt: new Date(alternate.verifiedAt),
+    youtubeVideoId:
+      alternate.type === "YOUTUBE_VIDEO"
+        ? (alternate.externalId ?? null)
+        : null,
+    contentCompleteness: "METADATA_ONLY",
+    estimatedMinutes: alternate.minutes,
+  };
 }
 
-async function embedCourse(course: SeedCourse) {
-  const inputs = embeddingInputs(course);
-  try {
-    const vectors: number[][] = [];
-    for (let i = 0; i < inputs.length; i += 96)
-      vectors.push(...(await embedTexts(inputs.slice(i, i + 96), {})));
-    const count = course.modules.flatMap((m) => m.lessons).length;
-    const [topic] = vectors;
-    if (!topic) throw new Error("MISSING_EMBEDDING");
-    return {
-      topic,
-      lessons: vectors.slice(1, 1 + count),
-      chunks: vectors.slice(1 + count),
-    };
-  } catch (error) {
-    return error instanceof Error ? error.message : "EMBEDDING_FAILED";
-  }
-}
-type Vectors = Exclude<Awaited<ReturnType<typeof embedCourse>>, string>;
-
-async function writeVectors(
-  tx: Parameters<Parameters<Database["$transaction"]>[0]>[0],
+async function createSeedLesson(
+  tx: Prisma.TransactionClient,
   courseId: string,
-  vectors: Vectors,
-  course: SeedCourse,
+  moduleId: string,
+  position: number,
+  lesson: SeedLesson,
+  publishedAt: Date,
 ) {
-  const model = vectorModelName();
-  await indexCourse(tx, courseId, vectors.topic, model);
-  const rows = await tx.lesson.findMany({
-    where: { courseId },
-    select: { id: true, slug: true },
+  const text = lessonText(lesson);
+  const { source } = lesson;
+  const quiz = lesson.quiz ? buildQuiz(lesson.quiz) : null;
+  const chunks = quiz ? studyChunks(text, quiz) : [text];
+  return tx.lesson.create({
+    data: {
+      courseId,
+      moduleId,
+      position,
+      slug: lesson.key,
+      title: lesson.title,
+      summary: lesson.summary,
+      objectives: lesson.objectives,
+      estimatedMinutes: lesson.minutes,
+      sourceType: source.type,
+      sourceUrl: source.url,
+      sourceTitle: source.title,
+      sourceAuthor: source.author,
+      sourceLicense: source.license,
+      sourceVerifiedAt: new Date(source.verifiedAt),
+      youtubeVideoId:
+        source.type === "YOUTUBE_VIDEO" ? (source.externalId ?? null) : null,
+      githubRepoFullName:
+        source.type === "GITHUB_README" ? (source.externalId ?? null) : null,
+      transcriptOrMarkdown: text,
+      contentCompleteness: lesson.completeness,
+      contentHash: contentIdentity({
+        text,
+        completeness: lesson.completeness,
+      }).hash,
+      contentTokenCount: Math.ceil(Buffer.byteLength(text) / 4),
+      ...(lesson.studyNotes
+        ? {
+            aiNotesMarkdown: lesson.studyNotes,
+            aiNotesModel: curatedArtifactModel,
+            aiNotesGeneratedAt: publishedAt,
+          }
+        : {}),
+      ...(quiz
+        ? {
+            cachedQuizJson: quiz,
+            quizSchemaVersion: 1,
+            quizModel: curatedArtifactModel,
+            quizGeneratedAt: publishedAt,
+          }
+        : {}),
+      chunks: {
+        create: chunks.map((chunk, ordinal) => ({
+          ordinal,
+          text: chunk,
+          tokenCount: Math.ceil(Buffer.byteLength(chunk) / 4),
+        })),
+      },
+      alternates: {
+        create: (lesson.alternates ?? []).map((alternate, index) =>
+          alternateData(alternate, index + 1),
+        ),
+      },
+    },
+    select: { id: true },
   });
-  const lessons = course.modules.flatMap((m) => m.lessons);
-  for (const [i, lesson] of lessons.entries()) {
-    const row = rows.find((r) => r.slug === lesson.key);
-    const embedding = vectors.lessons[i];
-    const chunk = vectors.chunks[i];
-    if (!row || !embedding || !chunk) throw new Error("Seed lesson mismatch");
-    await indexLesson(tx, row.id, embedding, model, [chunk]);
-  }
 }
 
-async function seedCourse(
+async function appendFlagshipAlternates(
+  tx: Prisma.TransactionClient,
+  courseId: string,
+  lessons: SeedLesson[],
+): Promise<SeedAction> {
+  const targets = lessons.filter((lesson) => lesson.alternates?.length);
+  const rows = await tx.lesson.findMany({
+    where: { courseId, slug: { in: targets.map(({ key }) => key) } },
+    select: {
+      id: true,
+      slug: true,
+      sourceUrl: true,
+      sourceType: true,
+      quizModel: true,
+      alternates: { select: { rank: true, sourceUrl: true } },
+    },
+  });
+  const bySlug = new Map(rows.map((row) => [row.slug, row]));
+  const additions: Prisma.LessonAlternateCreateManyInput[] = [];
+  for (const lesson of targets) {
+    const row = bySlug.get(lesson.key);
+    if (
+      row?.quizModel !== curatedArtifactModel ||
+      row.sourceUrl !== lesson.source.url ||
+      row.sourceType !== lesson.source.type
+    )
+      throw new Error(
+        `Flagship supplement target differs from the published lesson: ${lesson.key}`,
+      );
+    const urls = new Set([
+      row.sourceUrl,
+      ...row.alternates.map((source) => source.sourceUrl),
+    ]);
+    const ranks = new Set(row.alternates.map((source) => source.rank));
+    for (const alternate of lesson.alternates ?? []) {
+      if (urls.has(alternate.url)) continue;
+      const rank = [1, 2].find((slot) => !ranks.has(slot));
+      if (rank === undefined)
+        throw new Error(`No supplemental source slot available: ${lesson.key}`);
+      if (alternate.type === "YOUTUBE_VIDEO")
+        throw new Error(`Expected a non-video supplement: ${lesson.key}`);
+      additions.push({ lessonId: row.id, ...alternateData(alternate, rank) });
+      ranks.add(rank);
+      urls.add(alternate.url);
+    }
+  }
+  if (!additions.length) return "unchanged";
+  await tx.lessonAlternate.createMany({ data: additions });
+  return "supplemented";
+}
+
+async function publishFlagshipReadings(
+  tx: Prisma.TransactionClient,
+  courseId: string,
+  course: SeedCourse,
+  publishedAt: Date,
+) {
+  const readings = course.readings ?? [];
+  if (!readings.length) return false;
+  const expected = new Map(
+    course.modules.flatMap((module) =>
+      module.lessons.map((lesson) => [lesson.key, lesson.source] as const),
+    ),
+  );
+  const rows = await tx.lesson.findMany({
+    where: {
+      courseId,
+      slug: {
+        in: readings.flatMap(({ anchor, lesson }) => [anchor, lesson.key]),
+      },
+    },
+    select: {
+      id: true,
+      slug: true,
+      moduleId: true,
+      position: true,
+      sourceType: true,
+      sourceUrl: true,
+      quizModel: true,
+    },
+  });
+  const bySlug = new Map(rows.map((row) => [row.slug, row]));
+  const newEdges: Prisma.SkillTreeEdgeCreateManyInput[] = [];
+  let previousReading: string | undefined;
+  let removedAlternates = 0;
+
+  for (const { anchor, lesson } of readings) {
+    const video = bySlug.get(anchor);
+    const source = expected.get(anchor);
+    if (
+      video?.quizModel !== curatedArtifactModel ||
+      video.sourceType !== "YOUTUBE_VIDEO" ||
+      video.sourceUrl !== source?.url
+    )
+      throw new Error(
+        `Reading anchor differs from the published lesson: ${anchor}`,
+      );
+    // Seeded lessons are spaced by 1024. Use the gap without moving any published row.
+    const position = video.position + 512;
+    const existing = bySlug.get(lesson.key);
+    if (
+      existing &&
+      (existing.quizModel !== curatedArtifactModel ||
+        existing.moduleId !== video.moduleId ||
+        existing.position !== position ||
+        existing.sourceType !== lesson.source.type ||
+        existing.sourceUrl !== lesson.source.url)
+    )
+      throw new Error(
+        `Reading conflicts with a published lesson: ${lesson.key}`,
+      );
+
+    const reading =
+      existing ??
+      (await createSeedLesson(
+        tx,
+        courseId,
+        video.moduleId,
+        position,
+        lesson,
+        publishedAt,
+      ));
+    if (!existing) {
+      newEdges.push({
+        courseId,
+        fromLessonId: video.id,
+        toLessonId: reading.id,
+      });
+      if (previousReading)
+        newEdges.push({
+          courseId,
+          fromLessonId: previousReading,
+          toLessonId: reading.id,
+        });
+    }
+    previousReading = reading.id;
+    const removed = await tx.lessonAlternate.deleteMany({
+      where: {
+        lessonId: video.id,
+        sourceType: lesson.source.type,
+        sourceUrl: lesson.source.url,
+      },
+    });
+    removedAlternates += removed.count;
+  }
+
+  if (newEdges.length) {
+    await tx.skillTreeEdge.createMany({ data: newEdges });
+    const { _sum, _count } = await tx.lesson.aggregate({
+      where: { courseId },
+      _sum: { estimatedMinutes: true },
+      _count: { _all: true },
+    });
+    const maxLessons = courseLessonLimit();
+    if (_count._all > maxLessons)
+      throw new Error(
+        `${course.slug}: exceeds the configured limit of ${maxLessons} lessons`,
+      );
+    await tx.course.update({
+      where: { id: courseId },
+      data: { estimatedMinutes: _sum.estimatedMinutes ?? 0 },
+    });
+  }
+  return newEdges.length > 0 || removedAlternates > 0;
+}
+
+export async function seedCourse(
   db: Database,
   course: SeedCourse,
   publishedAt: Date,
 ): Promise<SeedResult> {
-  const model = vectorModelName();
-  const existing = await db.course.findUnique({
-    where: { slug: course.slug },
-    select: { id: true, embeddingModel: true },
-  });
-  if (existing?.embeddingModel === model)
-    return { slug: course.slug, action: "unchanged" };
-  const vectors = await embedCourse(course);
-  const warning = typeof vectors === "string" ? vectors : undefined;
-  if (existing) {
-    if (typeof vectors === "string")
-      return { slug: course.slug, action: "unchanged", warning: vectors };
-    // The cache key depends on GENERATION_MODE, so move it with the vectors when it is free.
-    const key = courseCacheKey(
-      generationConfig().GENERATION_MODE,
-      course.topic,
-      course.level,
-      "",
-    );
-    await db.$transaction(
-      async (tx) => {
-        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${key},0))`;
-        const holder = await tx.course.findFirst({
-          where: {
-            cacheKey: key,
-            kind: "CANONICAL",
-            status: { not: "ARCHIVED" },
-            deletedAt: null,
-          },
-          select: { id: true },
-        });
-        if (!holder)
-          await tx.course.update({
-            where: { id: existing.id },
-            data: { cacheKey: key },
-          });
-        await writeVectors(tx, existing.id, vectors, course);
-      },
-      { isolationLevel: "ReadCommitted", timeout: 30_000 },
-    );
-    return { slug: course.slug, action: "reindexed" };
-  }
   const cacheKey = courseCacheKey(
     generationConfig().GENERATION_MODE,
     course.topic,
@@ -246,13 +437,39 @@ async function seedCourse(
     async (tx): Promise<SeedAction> => {
       // The same lock intake and assembly take, so a seed never races a generation.
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${cacheKey},0))`;
-      if (
-        await tx.course.findUnique({
-          where: { slug: course.slug },
-          select: { id: true },
-        })
-      )
-        return "unchanged";
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${course.slug},6))`;
+      const pinned = await tx.course.findUnique({
+        where: { slug: course.slug },
+        select: {
+          id: true,
+          kind: true,
+          status: true,
+          visibility: true,
+          deletedAt: true,
+        },
+      });
+      if (pinned) {
+        if (
+          pinned.kind !== "CANONICAL" ||
+          pinned.status !== "PUBLISHED" ||
+          pinned.visibility !== "PUBLIC" ||
+          pinned.deletedAt
+        )
+          return "taken";
+        const supplements = await appendFlagshipAlternates(
+          tx,
+          pinned.id,
+          lessons,
+        );
+        return (await publishFlagshipReadings(
+          tx,
+          pinned.id,
+          course,
+          publishedAt,
+        ))
+          ? "promoted"
+          : supplements;
+      }
       const live = await tx.course.findFirst({
         where: {
           cacheKey,
@@ -272,6 +489,7 @@ async function seedCourse(
           publishedAt,
           title: course.title,
           summary: course.summary,
+          prerequisites: coursePrerequisitesSchema.parse(course.prerequisites),
           topic: course.topic,
           level: course.level,
           tags: course.tags,
@@ -291,58 +509,14 @@ async function seedCourse(
           select: { id: true },
         });
         for (const [li, lesson] of module.lessons.entries()) {
-          const text = lessonText(lesson);
-          const { source } = lesson;
-          const quiz = lesson.quiz ? buildQuiz(lesson.quiz) : null;
-          const row = await tx.lesson.create({
-            data: {
-              courseId: created.id,
-              moduleId,
-              position: 1024 * (li + 1),
-              slug: lesson.key,
-              title: lesson.title,
-              summary: lesson.summary,
-              objectives: lesson.objectives,
-              estimatedMinutes: lesson.minutes,
-              sourceType: source.type,
-              sourceUrl: source.url,
-              sourceTitle: source.title,
-              sourceAuthor: source.author,
-              sourceLicense: source.license,
-              sourceVerifiedAt: new Date(retrievedAt),
-              youtubeVideoId:
-                source.type === "YOUTUBE_VIDEO"
-                  ? (source.externalId ?? null)
-                  : null,
-              githubRepoFullName:
-                source.type === "GITHUB_README"
-                  ? (source.externalId ?? null)
-                  : null,
-              transcriptOrMarkdown: text,
-              contentCompleteness: lesson.completeness,
-              contentHash: contentIdentity({
-                text,
-                completeness: lesson.completeness,
-              }).hash,
-              contentTokenCount: Math.ceil(Buffer.byteLength(text) / 4),
-              ...(quiz
-                ? {
-                    cachedQuizJson: quiz,
-                    quizSchemaVersion: 1,
-                    quizModel: "seed-v1",
-                    quizGeneratedAt: new Date(retrievedAt),
-                  }
-                : {}),
-              chunks: {
-                create: {
-                  ordinal: 0,
-                  text,
-                  tokenCount: Math.ceil(Buffer.byteLength(text) / 4),
-                },
-              },
-            },
-            select: { id: true },
-          });
+          const row = await createSeedLesson(
+            tx,
+            created.id,
+            moduleId,
+            1024 * (li + 1),
+            lesson,
+            publishedAt,
+          );
           ids.set(lesson.key, row.id);
         }
       }
@@ -354,30 +528,10 @@ async function seedCourse(
           toLessonId: ids.get(to) ?? "",
         })),
       });
-      if (typeof vectors !== "string")
-        await writeVectors(tx, created.id, vectors, course);
+      await publishFlagshipReadings(tx, created.id, course, publishedAt);
       return "created";
     },
     { isolationLevel: "ReadCommitted", timeout: 30_000 },
   );
-  return {
-    slug: course.slug,
-    action,
-    ...(warning && action === "created" ? { warning } : {}),
-  };
-}
-
-/** Seeds the starter catalog. Safe to run any number of times. */
-export async function seedDatabase(
-  db: Database = getDatabase(),
-  now = new Date(),
-) {
-  for (const course of seedCourses) validateSeedCourse(course);
-  const results: SeedResult[] = [];
-  for (const [i, course] of seedCourses.entries())
-    // One hour apart, newest first, so the trending and new orderings are stable.
-    results.push(
-      await seedCourse(db, course, new Date(now.getTime() - i * 3_600_000)),
-    );
-  return results;
+  return { slug: course.slug, action };
 }

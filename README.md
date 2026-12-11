@@ -65,12 +65,21 @@ cp .env.example .env
 pnpm install
 pnpm compose:up            # PostgreSQL 17 + pgvector on :5432, Valkey 8 on :6379
 pnpm db:migrate:deploy
-pnpm db:seed               # starter catalog: four courses across four subjects
+pnpm db:seed               # publish the offline flagship catalog
 pnpm dev                   # web on http://localhost:3000, worker on :3001
 ```
 
 The seed is safe to run again; it only adds what is missing. Browsing `/` and `/explore` works
 right away. Signing in, generating a course and the tutor need the configuration below.
+
+The official Deep Mastery catalog includes six courses.
+
+- **Advanced DSA A–Z (C++)**
+- **System Design & Distributed Systems A–Z**
+- **AI Engineering: RAG, Agents & MCP A–Z**
+- **Modern Full-Stack Web Development A–Z**
+- **Core CS Fundamentals & Tech Interview Mastery A–Z**
+- **Cloud, DevOps & Kubernetes Engineering A–Z**
 
 **Try it without any API keys.** Set `GENERATION_MODE=fixture` in `.env` (on both processes,
 which share the file). Generation then uses deterministic model outputs and recorded provider
@@ -234,7 +243,7 @@ AWS reference setup.
 | `pnpm test`                           | Unit tests                                                                                |
 | `pnpm test:int`                       | Integration tests on throwaway PostgreSQL + pgvector and Valkey containers (needs Docker) |
 | `pnpm evals`                          | Offline quality evals: prerequisite graphs, attribution, skip precision, quiz grounding   |
-| `pnpm db:seed`                        | Idempotent starter catalog                                                                |
+| `pnpm db:seed`                        | Idempotent offline flagship catalog                                                       |
 | `pnpm db:migrate:new --name <change>` | Create a migration to review before applying                                              |
 
 ```text
@@ -256,5 +265,5 @@ Contributions are welcome. Read [`CONTRIBUTING.md`](CONTRIBUTING.md) for the wor
 
 ## License
 
-[MIT](LICENSE) © 2026 Abhishek Kumar Tiwari. The starter catalog quotes short excerpts of
-openly licensed documentation; each lesson records its source, author and license.
+[MIT](LICENSE) © 2026 Abhishek Kumar Tiwari. Flagship lessons record their sources, authors,
+and license information.

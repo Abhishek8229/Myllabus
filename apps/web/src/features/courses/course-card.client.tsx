@@ -32,6 +32,8 @@ export function SourceIcon({ kind, className }: { kind: SourceKind; className?: 
       return <MessagesSquare className={cn("size-4 text-amber-600", className)} />;
     case "wiki":
       return <Library className={cn("size-4 text-stone-700", className)} />;
+    case "other":
+      return <Layers className={cn("size-4 text-stone-700", className)} />;
     default: {
       const unreachable: never = kind;
       return unreachable;
@@ -47,6 +49,7 @@ export const sourceKindLabels: Record<SourceKind, { one: string; many: string }>
   qa: { one: "Q&A answer", many: "Q&A" },
   wiki: { one: "Wiki article", many: "Wiki" },
   repo: { one: "Repository", many: "Repos" },
+  other: { one: "Interactive resource", many: "Other" },
 };
 
 export function sourceLabel(kind: SourceKind) {

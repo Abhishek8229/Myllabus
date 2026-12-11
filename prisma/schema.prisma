@@ -83,6 +83,7 @@ enum SourceType {
   OPENALEX_ABSTRACT
   ARXIV_ABSTRACT
   WIKIPEDIA_ARTICLE
+  INTERACTIVE_RESOURCE
 
   @@map("source_type")
 }
@@ -367,6 +368,7 @@ model Course {
   visibility       CourseVisibility @default(PUBLIC)
   title            String           @db.VarChar(200)
   summary          String
+  prerequisites    String[]         @default([])
   /// Normalized topic label, e.g. "Rust for embedded systems".
   topic            String           @db.VarChar(200)
   level            CourseLevel

@@ -33,7 +33,7 @@ beforeAll(async () => {
   vi.stubEnv("PROMO_CODE_DEVELOPER", codes.developer);
   vi.stubEnv("PROMO_CODE_TESTER", codes.starter);
   vi.stubEnv("PROMO_CODE_RECRUITER", codes.builder);
-  vi.stubEnv("COURSE_MAX_TOPICS", "8");
+  vi.stubEnv("MAX_COURSE_LESSONS", "8");
   const seed = await db().course.create({
     data: {
       slug: "seed-sql-joins",

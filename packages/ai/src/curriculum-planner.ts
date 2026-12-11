@@ -7,7 +7,13 @@ import {
 } from "./gateway.ts";
 import type { Context } from "./gateway.ts";
 import { fixturePlan } from "./fixtures.ts";
-import { blueprintSchema, moduleDraftSchema, issueSchema } from "./syllabus.ts";
+import { moduleDraftLessonLimit } from "./schemas.ts";
+import {
+  blueprintSchema,
+  coursePrerequisitesSchema,
+  moduleDraftSchema,
+  issueSchema,
+} from "./syllabus.ts";
 import type {
   Brief,
   Blueprint,
@@ -20,35 +26,42 @@ import { auditPrompt } from "./prompts/course-plan.backward-audit.v4.ts";
 import { reconcileDesign } from "./prompts/course-plan.backward-repair.v1.ts";
 import { reinforceEarlierCapabilities } from "./prompts/course-plan.backward-repair.v2.ts";
 import {
-  deepDesignPrompt,
   deepDraftPrompt,
-  timeBoxedDesignPrompt,
   timeBoxedDraftPrompt,
 } from "./prompts/course-plan.backward.v7.ts";
+import {
+  deepDesignPrompt,
+  timeBoxedDesignPrompt,
+} from "./prompts/course-plan.backward.v8.ts";
+
+const designOutputSchema = blueprintSchema.extend({
+  prerequisites: coursePrerequisitesSchema,
+});
 
 /**
  * Prompt and ledger version for a planning pass. A time-boxed brief (Crash Course, Essentials)
- * carries a soft study window and uses `backward-design.v3` and `backward-module.v7`. A brief
- * without a study budget (Deep Mastery and every pre-tier brief) has no upper or lower limit and
- * uses `backward-design.v4` and `backward-module.v8`, which ask for the depth the subject
+ * carries a soft study window and uses `backward-design.v7` and `backward-module.v9`. A brief
+ * without a study budget (Deep Mastery and every pre-tier brief) has no study window and
+ * uses `backward-design.v8` and `backward-module.v10`, which ask for the depth the subject
  * warrants without filler. Every draft prompt keeps module scoping and the integration stage.
  */
 export function planningPrompt(pass: "design" | "module", brief: Brief) {
   const budgeted = Boolean(brief.studyBudget);
   if (pass === "design")
     return budgeted
-      ? { system: timeBoxedDesignPrompt, version: "backward-design.v3" }
-      : { system: deepDesignPrompt, version: "backward-design.v4" };
+      ? { system: timeBoxedDesignPrompt, version: "backward-design.v7" }
+      : { system: deepDesignPrompt, version: "backward-design.v8" };
   return budgeted
-    ? { system: timeBoxedDraftPrompt, version: "backward-module.v7" }
-    : { system: deepDraftPrompt, version: "backward-module.v8" };
+    ? { system: timeBoxedDraftPrompt, version: "backward-module.v9" }
+    : { system: deepDraftPrompt, version: "backward-module.v10" };
 }
-function fixtureDesign(subject: string): Blueprint {
+function fixtureDesign(subject: string): z.infer<typeof designOutputSchema> {
   const plan = fixturePlan(subject);
   const lessons = plan.modules.flatMap((m) => m.lessons);
   return {
     title: plan.title,
     summary: plan.summary,
+    prerequisites: ["Basic SQL"],
     capabilities: lessons.map((l) => ({
       id: l.key,
       performance: l.title,
@@ -163,12 +176,16 @@ export function designCurriculum(
   const system = repair ? prompt.system + reconcileDesign : prompt.system;
   const data = (issues: CurriculumIssue[]) => ({
     brief,
+    moduleLessonLimit: Math.min(brief.maxTopics, moduleDraftLessonLimit),
     evidence: passages(evidence),
     repair: repair && { ...repair, issues },
   });
   return generate(
     "COURSE_PLAN",
-    { schema: blueprintSchema, salvage: clipOverlongProse(blueprintSchema) },
+    {
+      schema: designOutputSchema,
+      salvage: clipOverlongProse(designOutputSchema),
+    },
     system,
     data(repair ? fitRepairIssues(system, data, repair.issues) : []),
     () => fixtureDesign(brief.subject),
@@ -234,6 +251,7 @@ export function draftModule(
     : prompt.system;
   const data = (issues: CurriculumIssue[]) => ({
     brief,
+    moduleLessonLimit: Math.min(brief.maxTopics, moduleDraftLessonLimit),
     design,
     moduleId,
     earlierTopics,

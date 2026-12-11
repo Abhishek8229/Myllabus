@@ -2,6 +2,7 @@
 
 import {
   ArrowDown,
+  BookOpen,
   CalendarDays,
   Check,
   ChevronDown,
@@ -44,6 +45,7 @@ import { cn } from "../../lib/cn.ts";
 import type { CourseDetail } from "../../lib/course.ts";
 import {
   allLessons,
+  coursePath,
   formatMinutes,
   lessonPath,
   levelLabel,
@@ -52,7 +54,7 @@ import {
 import { shortDeepMasteryNotice } from "../../lib/course-types.ts";
 import { trackLabels } from "../../lib/explore-filters.ts";
 
-import { editCourseAction } from "../forks/actions.ts";
+import { editCourseAction, forkCourseAction } from "../forks/actions.ts";
 import {
   useApiFailure,
   useSession,
@@ -65,7 +67,7 @@ import { useProgress, useCourseVisit } from "../learner/learner-state.ts";
 import { useDashboard } from "../learner/dashboard-state.client.tsx";
 import { CurriculumEditor } from "./editor.client.tsx";
 import type { EditCommand } from "./editor.client.tsx";
-import { courseCalendar, courseMarkdown, download } from "./export.ts";
+import { courseCalendar, courseMarkdown } from "./export.ts";
 import { computeStates, isDone, summarize } from "./node-state.ts";
 import {
   LessonDrawer,
@@ -79,6 +81,19 @@ import { consumeRoadmapArrival } from "./roadmap-arrival.ts";
 import { roadmapModules } from "./roadmap.ts";
 
 type View = "tree" | "outline" | "edit";
+
+function download(filename: string, contents: string, type: string) {
+  const url = URL.createObjectURL(new Blob([contents], { type }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => {
+    URL.revokeObjectURL(url);
+  }, 1000);
+}
 
 export function CourseView({ course }: { course: CourseDetail }) {
   const router = useRouter();
@@ -101,6 +116,8 @@ export function CourseView({ course }: { course: CourseDetail }) {
     setVersion(course.version);
   }
   const [busy, setBusy] = useState<string | null>(null);
+  const [postBuild, setPostBuild] = useState(false);
+  const [forkOpen, setForkOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
 
@@ -139,9 +156,16 @@ export function CourseView({ course }: { course: CourseDetail }) {
   }, []);
 
   useEffect(() => {
-    if (!consumeRoadmapArrival(course.id)) return;
-    toast({ tone: "success", title: "Your roadmap is ready" });
-    scrollToSyllabus();
+    const frame = window.requestAnimationFrame(() => {
+      const arrival = consumeRoadmapArrival(course.id);
+      if (!arrival) return;
+      if (arrival.postBuild) setPostBuild(true);
+      toast({ tone: "success", title: "Your roadmap is ready" });
+      scrollToSyllabus();
+    });
+    return () => {
+      window.cancelAnimationFrame(frame);
+    };
   }, [course.id, scrollToSyllabus, toast]);
 
   async function edit(cmd: EditCommand, label: string) {
@@ -183,6 +207,30 @@ export function CourseView({ course }: { course: CourseDetail }) {
     toast({ tone: "success", title: label });
     router.refresh();
     return true;
+  }
+
+  async function fork() {
+    if (!viewer) {
+      openSignIn({
+        reason: "Sign in to fork this course into a private copy you can edit.",
+      });
+      return;
+    }
+    setBusy("fork");
+    const result = await forkCourseAction(course.id);
+    setBusy(null);
+    setForkOpen(false);
+    if (!result.ok) {
+      handle(result, { action: "fork" });
+      return;
+    }
+    refresh();
+    toast({
+      tone: "success",
+      title: "Fork created",
+      body: "It's a private draft. Edit it, then publish when you're ready.",
+    });
+    router.push(coursePath(result.value.id, course.title));
   }
 
   async function remove() {
@@ -279,6 +327,29 @@ export function CourseView({ course }: { course: CourseDetail }) {
                 {shortDeepMasteryNotice.body}
               </StatusBanner>
             ) : null}
+            {course.prerequisites.length > 0 ? (
+              <section
+                aria-label="Prerequisites"
+                className="mt-3 flex max-w-3xl flex-wrap items-center gap-x-3 gap-y-1.5 rounded-xl bg-ember-50 px-2.5 py-1.5 ring-1 ring-ember-200 ring-inset sm:px-3"
+              >
+                <h2 className="flex shrink-0 items-center gap-1.5 text-xs font-semibold text-ember-800">
+                  <BookOpen aria-hidden="true" className="size-3.5" />
+                  Prerequisites
+                </h2>
+                <ul
+                  role="list"
+                  className="flex min-w-0 max-w-full flex-wrap gap-1 sm:gap-1.5"
+                >
+                  {[...new Set(course.prerequisites)].map((prerequisite) => (
+                    <li key={prerequisite} className="flex min-w-0 max-w-full">
+                      <Badge className="bg-white px-2 whitespace-normal wrap-anywhere ring-ember-200">
+                        {prerequisite}
+                      </Badge>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            ) : null}
             {course.parentCourseId ? (
               <p className="mt-3 inline-flex items-center gap-1.5 text-sm text-stone-500">
                 <GitFork className="size-4" /> Forked from{" "}
@@ -353,9 +424,23 @@ export function CourseView({ course }: { course: CourseDetail }) {
                 <Settings /> Settings
               </Button>
             </>
-          ) : (
+          ) : postBuild ? (
             <Button variant="outline" onClick={scrollToSyllabus}>
               <ArrowDown /> Check out syllabus
+            </Button>
+          ) : (
+            <Button
+              variant="outline"
+              onClick={() => {
+                if (!viewer)
+                  openSignIn({
+                    reason:
+                      "Sign in to fork this course into a private copy you can edit.",
+                  });
+                else setForkOpen(true);
+              }}
+            >
+              <GitFork /> Fork &amp; improve
             </Button>
           )}
           <UpvoteButton
@@ -426,7 +511,7 @@ export function CourseView({ course }: { course: CourseDetail }) {
             <p className="text-sm text-stone-500">
               Changes apply to your fork right away.
             </p>
-          ) : lessons.length ? <TreeLegend /> : null}
+          ) : lessons.length ? <TreeLegend showLimited={lessons.some((lesson) => lesson.contentCompleteness === "METADATA_ONLY" && !lesson.curatedQuiz)} /> : null}
         </div>
         <div className="mt-6">
           {view === "edit" ? (
@@ -475,6 +560,30 @@ export function CourseView({ course }: { course: CourseDetail }) {
         onClose={() => {
           setSelected(null);
         }}
+      />
+
+      <Dialog
+        open={forkOpen}
+        onClose={() => {
+          setForkOpen(false);
+        }}
+        title="Fork this course?"
+        description="You'll get a private draft copy with every module, lesson and quiz. Rename, reorder or trim it, then publish it as your own version."
+        footer={
+          <>
+            <Button
+              variant="outline"
+              onClick={() => {
+                setForkOpen(false);
+              }}
+            >
+              Cancel
+            </Button>
+            <Button onClick={() => void fork()} disabled={busy === "fork"}>
+              {busy === "fork" ? <Spinner /> : <GitFork />} Create my fork
+            </Button>
+          </>
+        }
       />
 
       {owner ? (

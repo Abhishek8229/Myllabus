@@ -28,6 +28,7 @@ const codes: Record<string, StatusCopy> = {
   INVALID_MESSAGE: { title: "Message too long or empty", body: "Ask the tutor something between 1 and 1,500 characters." },
   SOURCE_TEXT_REQUIRED: { title: "No source text to work from", body: "This lesson's source has no transcript or article text, so its summary can't be regenerated." },
   TOO_MANY_LESSONS: { title: "Too many lessons at once", body: "Regenerate a smaller module, or one lesson at a time." },
+  FORK_LESSON_LIMIT: { title: "Course exceeds the fork limit", body: "This course has more lessons than the current course limit allows for a new fork." },
   TOO_LARGE: { title: "That's too much text", body: "Shorten what you wrote and try again." },
   CONTENT_TYPE: { title: "Request rejected", body: "Reload the page and try again." },
   INVALID_JSON: { title: "Request rejected", body: "Reload the page and try again." },

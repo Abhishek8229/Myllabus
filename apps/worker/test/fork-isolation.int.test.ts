@@ -106,6 +106,7 @@ async function curriculum(courseId: string) {
   return {
     title: course.title,
     summary: course.summary,
+    prerequisites: course.prerequisites,
     topic: course.topic,
     level: course.level,
     estimatedMinutes: course.estimatedMinutes,

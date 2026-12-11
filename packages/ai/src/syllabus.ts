@@ -1,12 +1,19 @@
 import { z } from "zod";
-import { planSchema } from "./schemas.ts";
+import { supportedCourseLessonLimit } from "@myllabus/config";
+import {
+  moduleDraftLessonLimit,
+  planSchema,
+  plannedCourseModuleLimit,
+} from "./schemas.ts";
 import type { Plan } from "./schemas.ts";
 
 export const contractVersion = "backward-design.v1";
 const id = z.string().regex(/^[a-z0-9-]{1,50}$/);
 const line = z.string().trim().min(1).max(300);
-const ids = z.array(id).max(80);
+const ids = z.array(id).max(supportedCourseLessonLimit);
 const phrases = z.array(line).max(12);
+const lessonBudget = z.int().min(1).max(supportedCourseLessonLimit);
+const maxDraftTopics = plannedCourseModuleLimit * moduleDraftLessonLimit;
 /** Course types offered on /new. Crash Course is the default. */
 export const courseTypes = [
   "CRASH_COURSE",
@@ -42,7 +49,7 @@ export const briefSchema = z.strictObject({
   requestedEdition: line.nullable(),
   entryCapabilityIds: ids,
   asOf: z.iso.date(),
-  maxTopics: z.int().min(1).max(40),
+  maxTopics: lessonBudget,
   studyBudget: studyBudgetSchema.optional(),
 });
 export type Brief = z.infer<typeof briefSchema>;
@@ -100,13 +107,21 @@ export const moduleSchema = z.strictObject({
   query: line.max(180),
   outcomeIds: ids.min(1),
 });
+export const coursePrerequisitesSchema = z
+  .array(z.string().trim().min(1).max(48))
+  .max(4);
 export const blueprintSchema = z.strictObject({
   title: line.max(180),
   summary: z.string().min(1).max(800),
+  // Older approved snapshots and cached designs predate this course metadata.
+  prerequisites: coursePrerequisitesSchema.optional(),
   courseOutcomes: z.array(outcome).min(1).max(12),
-  capabilities: z.array(capability).min(1).max(80),
-  assessmentSpecs: z.array(assessmentSchema).min(1).max(40),
-  modules: z.array(moduleSchema).min(1).max(8),
+  capabilities: z.array(capability).min(1).max(supportedCourseLessonLimit),
+  assessmentSpecs: z
+    .array(assessmentSchema)
+    .min(1)
+    .max(supportedCourseLessonLimit),
+  modules: z.array(moduleSchema).min(1).max(plannedCourseModuleLimit),
 });
 export const retrievalSchema = z.strictObject({
   canonicalTerms: phrases.min(1),
@@ -149,7 +164,7 @@ export const claimSchema = z.strictObject({
   rationale: line,
 });
 export const moduleDraftSchema = z.strictObject({
-  topics: z.array(topicSchema).min(1).max(12),
+  topics: z.array(topicSchema).min(1).max(moduleDraftLessonLimit),
   prerequisiteClaims: z.array(claimSchema).max(60),
 });
 export const syllabusSchema = blueprintSchema.extend({
@@ -158,13 +173,16 @@ export const syllabusSchema = blueprintSchema.extend({
   intent: briefSchema,
   asOf: z.iso.date(),
   validUntil: z.iso.datetime(),
-  maxTopics: z.int().min(1).max(40),
+  // A draft may exceed its frozen brief while scope fitting drops or merges topics.
+  maxTopics: lessonBudget,
   entryCapabilityIds: ids,
   evidenceRefs: z.array(evidenceSchema).max(12),
-  deferredScope: z.array(line).max(96),
-  topics: z.array(topicSchema).min(1).max(96),
+  deferredScope: z.array(line).max(maxDraftTopics),
+  topics: z.array(topicSchema).min(1).max(maxDraftTopics),
   prerequisiteClaims: z.array(claimSchema).max(480),
-  reducedHardEdges: z.array(z.strictObject({ from: id, to: id })).max(780),
+  reducedHardEdges: z
+    .array(z.strictObject({ from: id, to: id }))
+    .max((maxDraftTopics * (maxDraftTopics - 1)) / 2),
 });
 export type Syllabus = z.infer<typeof syllabusSchema>;
 export type Blueprint = z.infer<typeof blueprintSchema>;
@@ -183,7 +201,12 @@ export const issueSchema = z.strictObject({
   detail: line,
 });
 export type CurriculumIssue = z.infer<typeof issueSchema>;
-export const snapshotSchema = z.union([syllabusSchema, planSchema]);
+// Saved snapshots use their original budget so lowering the environment limit can keep resumes readable.
+export const approvedSyllabusSchema = syllabusSchema.refine(
+  ({ topics, maxTopics }) => topics.length <= maxTopics,
+  { path: ["topics"], error: "Approved syllabus exceeds its lesson budget" },
+);
+export const snapshotSchema = z.union([approvedSyllabusSchema, planSchema]);
 export function projectPlan(snapshot: Syllabus | Plan): Plan {
   if (!("schemaVersion" in snapshot)) return snapshot;
   return {

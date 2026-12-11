@@ -2,7 +2,7 @@
 
 > "Free courses. Built around you."
 
-**Status:** Stage 7 packages Myllabus for open source and self-hosting: the idempotent starter
+**Status:** Stage 7 packages Myllabus for open source and self-hosting: the idempotent offline flagship
 catalog (`pnpm db:seed`, [section 14](#14-local-development)), `README.md` and `CONTRIBUTING.md`.
 It also applies prior-knowledge skips at enrollment ([section 5.1](#51-intake-cache-lookup-and-the-progress-screen))
 and keeps transcript-less videos out of content deduplication ([section 5.2](#52-generation-pipeline)).
@@ -180,10 +180,13 @@ enrollment, intake request or fork to `/explore` and everyone else to `/me`.
 **Course types.** Each type sets a whole-course study window (`studyWindows` in
 `packages/core/src/build/session.ts`): Crash Course 60 to 180 minutes (1 to 3 hours), Essentials
 240 to 420 (4 to 7 hours), Deep Mastery none. No type caps the topic count;
-`COURSE_MAX_TOPICS` (40) applies to all.
+`MAX_COURSE_LESSONS` (100 by default, configurable from 1 to 100) applies to all. New
+generation requests freeze this ceiling in their brief, and new forks and catalog writes check
+the current setting. Published courses and in-progress plans remain readable after a reduction.
+Existing deployments can transfer their `COURSE_MAX_TOPICS` override to `MAX_COURSE_LESSONS`.
 
 - Crash Course and Essentials put `studyBudget` (type and window) in the planning brief. The
-  planner then uses the `backward-design.v3` and `backward-module.v7` prompts, which treat the
+  planner then uses the `backward-design.v7` and `backward-module.v9` prompts, which treat the
   window as a soft target and ask for lighter depth per topic (tighter objectives and
   activities, concise resources) instead of fewer topics. Both bounds are soft: a course under
   `minMinutes` is never padded or rejected, and after approval `fitStudyTime` leaves a total up
@@ -191,7 +194,7 @@ enrollment, intake request or fork to `/explore` and everyone else to `/me`.
   dropping, merging or reordering topics. Lesson durations shown to learners still come from
   the verified sources' own lengths.
 - A Deep Mastery brief has no `studyBudget`: no upper limit and no minimum. It uses the
-  `backward-design.v4` and `backward-module.v8` prompts, which ask for the depth the subject
+  `backward-design.v8` and `backward-module.v10` prompts, which ask for the depth the subject
   warrants and forbid filler, and builds in 20-minute sessions and resumes after 24 hours. A
   finished Deep Mastery course under 240 minutes (the Essentials floor,
   `deepMasteryShortMinutes`) is flagged by `readCourse` as `shortForTrack`, and the course page
@@ -208,7 +211,7 @@ enrollment, intake request or fork to `/explore` and everyone else to `/me`.
   Essentials course and a Deep Mastery course on one subject never share a cache entry, an
   in-flight job or a revision family. Deep Mastery omits the field from both, so it keeps the
   pre-tier keys and still reaches canonical courses the same engine built earlier. Seeded
-  starter courses stay reachable from every type.
+  flagships stay reachable from every type.
 
 **Normalization.** `INTAKE_NORMALIZE` (FAST model, 300 output tokens) turns free text into a
 canonical topic label, a level and a short steer phrase, and rejects topics that break the content
@@ -288,7 +291,7 @@ client never reveals the course before it, whatever the cache outcome.
 
 **Prior-knowledge skips.** On enrollment, "What Have You Learned So Far?" is split into up to 20
 statements (`splitPriorKnowledge`) and embedded in one batch call, reusing cached vectors. Each
-lesson embedding is compared against them with an exact scan (a course has at most 40 lessons).
+lesson embedding is compared against them with an exact scan over the course's lessons.
 Lessons within `PRIOR_KNOWLEDGE_SKIP_MAX_DISTANCE` get `lesson_progress.status = SKIPPED` with
 `skip_reason = PRIOR_KNOWLEDGE_MATCH` and show on the roadmap as "Looks like you know this", with
 undo. No chat model is involved.
@@ -385,6 +388,9 @@ flowchart TD
   keep only the capabilities its source teaches and its target needs. The audit also derives
   dependencies from topic requirements and practice, and flags cycles and backwards dependencies
   in that graph. The snapshot retains recommendations and supported redundant claims.
+- The course design records up to four short phrases for background knowledge learners need
+  before the first lesson. The worker saves them with the course when it publishes the syllabus,
+  and forks copy the list. The roadmap shows it in the hero when the list has entries.
 - Planning evidence is optional. The grounding searches (publisher documentation, OpenAlex,
   Wikipedia) supply passages for the planner when they find any; an empty, failing or capped
   search is recorded as a diagnostic and planning continues without it. Lesson sources are
@@ -493,10 +499,10 @@ flowchart TD
 - **One embedding call per lesson.** The lesson text (title and objectives) and the primary
   source's chunks go into one batched call, trimmed to fit `EMBEDDING_TPM`. Source deduplication
   still embeds each newly fetched document once at ingestion.
-- **Quizzes are paused.** With `QUIZ_GENERATION_ENABLED=false` (the default) the worker skips
-  `LESSON_QUIZ` and the Study Room hides the quiz tab; the quiz columns, attempts table and
-  grading routes are unchanged. When enabled, quiz evidence references select verbatim passages
-  from chunk zero, and a lesson whose enrichment fails publishes without a quiz.
+- **Generated quizzes are paused by default.** With `QUIZ_GENERATION_ENABLED=false`, the worker
+  skips `LESSON_QUIZ` and the Study Room shows the quiz tab only for curated quizzes. When
+  generation is enabled, quiz evidence references select verbatim passages from chunk zero. A
+  lesson whose enrichment fails publishes without a quiz.
 - **Every write is short.** No provider call runs inside a transaction. The syllabus, each
   lesson, each pause and the finish are separate transactions under the course's cache-key
   advisory lock or the build row lock. A finish with no lesson removes the empty course, fails
@@ -582,10 +588,10 @@ Split screen on desktop, stacked on mobile.
   `https://www.youtube-nocookie.com/embed/{id}?start=…&end=…`, or a clean Markdown reader
   (sanitized, images lazy-loaded) for articles and READMEs. An **Open Original Source** button is
   always visible, with title, author and license.
-- **Right pane, tabs:** Summary, Notes, Practice, Tutor, plus Quiz when
-  `QUIZ_GENERATION_ENABLED=true` (quizzes are paused by default; the tables and grading routes
-  below are kept). Under the source, the two verified alternates from `lesson_alternates` open on
-  their original sites.
+- **Right pane, tabs:** Summary, Notes, Practice, Tutor, and Quiz for lessons with a curated
+  quiz or when `QUIZ_GENERATION_ENABLED=true`. Both quiz API routes enforce the same policy.
+  Up to two verified alternates open on their original sites and contribute to the course's
+  Explore source filters.
 
 **Generate-once notes and quiz.**
 
@@ -682,6 +688,10 @@ from the pinned source, preserving the original quiz and its answer key. `DELETE
 `{"version":1}` and soft-deletes the fork. Versions advance on successful edits. Mutations
 return 401 for a missing session, 403 for a non-owner and 409 for a stale version.
 Server Actions for fork and edit use the same session verification and core permissions.
+
+On a regular visit to a course the learner does not own, the roadmap offers **Fork & Improve**.
+The progress screen passes a one-time arrival marker when it opens a roadmap. Arrivals from a
+build offer **Check out syllabus** for that visit. Cache hits use the regular course controls.
 
 Valkey atomically admits an operation against all applicable rolling windows. Daily limits
 are configurable separately for a user and an IP. Tutor messages and anonymous reads also
@@ -1769,13 +1779,41 @@ pnpm db:seed
 pnpm dev
 ```
 
-`pnpm db:seed` (the `migrations.seed` command in `prisma.config.ts`) writes the starter catalog in
-`prisma/seed/courses.ts`: four published canonical courses across four subjects, built from short
-verbatim excerpts of openly licensed documentation and two oEmbed-verified videos, with quizzes
-checked by the production verifier. It is idempotent: a course whose slug exists is never
-rewritten, a course whose cache key a real generation already holds is skipped, and later runs
-only refresh vectors after an embedding-model change. Embeddings go through the metered gateway;
-without a configured provider the courses are seeded without vectors and the command says so.
+#### Offline flagship catalog
+
+`pnpm db:seed` and `pnpm db:publish:flagships` run the same Prisma seed entry point. The
+[flagship registry](prisma/publish-flagships.ts) lists the official Deep Mastery courses.
+The publisher writes to the database selected by `DATABASE_URL`. It creates public canonical courses,
+lessons, prerequisite edges, alternates, study notes, quiz artifacts, and tutor chunks in one
+transaction per course. The `seed-flagship-` slug prefix makes each course an official listing.
+Each course opens with its full roadmap. It does not need a course request or a worker job.
+
+1. Lock each new course's ordered syllabus in `prisma/flagships/` before authoring.
+2. Verify candidate URLs and check public metadata separately. Record title, creator, date,
+   language evidence, and video embed availability. Rank relevant candidates by reach and
+   instructional fit. Keep the evidence snapshot with the course. Use source metadata and
+   original explanations in the lesson. Keep third-party text out of the pinned notes.
+3. Pair each lesson with original practice and five grounded questions. DSA practice uses C++.
+   System design practice uses architecture diagrams, contracts, capacity estimates and failure
+   traces. In a new syllabus, include standalone readings in the same prerequisite chain as the
+   video lessons. Review resource fit, evidence, ordering and capstone acceptance criteria before
+   adding the course to the registry in `prisma/publish-flagships.ts`.
+4. Run `pnpm db:publish:flagships --check` for a database-free validation pass. After applying the
+   target database migrations, run `pnpm db:publish:flagships` for the full registry or append one
+   or more `--course <slug>` options for a batch. Run a batch again to resume after an error.
+   For an existing flagship, the seed can append verified non-video sources to unused alternate
+   slots on matching lessons. A listed standalone reading takes an unused position after its
+   video anchor, links to that video and the previous reading, and removes the matching alternate
+   from the anchor. The transaction recalculates the course duration. Existing lesson rows,
+   prerequisite edges, other supplements, and learner progress stay pinned. Repeat the command
+   to check that the import is idempotent.
+
+Flagship publication uses no language-model, embedding, or discovery calls. Learners browse,
+fork, and export these courses through the standard flows. The quiz marker travels with the
+copied artifacts when a learner forks. The tutor ranks the course's original study text with
+PostgreSQL full-text search and uses the usual tutor gateway for a learner's subsequent replies.
+Flagships participate in exact cache lookup. Semantic matching and automatic prior-knowledge
+skips depend on provider vectors, which the offline seed leaves empty.
 
 The root Compose file includes `deploy/compose/docker-compose.yml`. PostgreSQL 17 with pgvector
 and Valkey 8 expose local ports 5432 and 6379. Valkey uses `maxmemory-policy noeviction`. Both
@@ -1867,7 +1905,7 @@ the repository variables and secrets.
 | Single region | Cross-region read replica and snapshot copies when usage justifies it |
 | Forks cannot propose changes back to their parent | A "suggest improvement" flow (diff and review) is a candidate feature; the lineage columns already support it |
 | The reader view stores article text | Attribution, `robots.txt`, the `BLOCKED` takedown path; a per-domain excerpt-only policy can be added |
-| The starter catalog stores excerpts, not full pages | Its lessons are short verbatim excerpts with attribution; generating the same topic live produces full snapshots through ingestion |
+| The offline flagship catalog uses source metadata and authored lessons | Verified links and attribution accompany the pinned study notes. Live generation uses ingestion for source snapshots |
 | No container images yet | `apps/web/Dockerfile`, `apps/worker/Dockerfile` and `deploy/compose/compose.prod.yml` are described in section 11 but not written; the README documents running the built processes directly |
 | The offline evals use a lexical embedder | `fixture/hash-v1` has its own operating threshold (0.6), so offline skip metrics check the matcher, not a neural model; `pnpm evals --live` measures the configured model at `PRIOR_KNOWLEDGE_SKIP_MAX_DISTANCE` |
 

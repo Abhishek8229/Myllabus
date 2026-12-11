@@ -114,7 +114,7 @@ export async function submitCourse(
       )?.[1] ??
       null,
     asOf: data.asOf ?? new Date().toISOString().slice(0, 10),
-    maxTopics: c.COURSE_MAX_TOPICS,
+    maxTopics: c.MAX_COURSE_LESSONS,
     entryCapabilityIds: [...new Set(data.entryCapabilityIds)].sort(),
     ...(studyBudget ? { studyBudget } : {}),
   });

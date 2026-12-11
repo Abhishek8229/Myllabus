@@ -147,6 +147,7 @@ export function ProgressTheater({ requestId, initial }: { requestId: string; ini
     };
   }, [progress.status, progress.pct, revealPending, requestId]);
 
+  const cacheHit = progress.stage === null && progress.pct >= 100;
   const { courseId, slug } = progress;
   const target = courseId && slug ? `/c/${courseId}/${slug}` : null;
   useEffect(() => {
@@ -155,15 +156,14 @@ export function ProgressTheater({ requestId, initial }: { requestId: string; ini
     const t = window.setTimeout(() => {
       if (navigationStarted.current) return;
       navigationStarted.current = true;
-      markRoadmapArrival(courseId);
+      markRoadmapArrival(courseId, !cacheHit);
       router.push(target, { scroll: false });
     }, 1400);
     return () => {
       window.clearTimeout(t);
     };
-  }, [courseId, progress.status, router, target]);
+  }, [cacheHit, courseId, progress.status, router, target]);
 
-  const cacheHit = progress.stage === null && progress.pct >= 100;
   const ready = progress.status === "READY";
   const stageIndex = ready || cacheHit ? stages.length - 1 : syllabusStage(progress);
   const current = stages[stageIndex] ?? null;
@@ -280,7 +280,7 @@ export function ProgressTheater({ requestId, initial }: { requestId: string; ini
                   return;
                 }
                 navigationStarted.current = true;
-                markRoadmapArrival(courseId);
+                markRoadmapArrival(courseId, !cacheHit);
               }}
             >
               {cacheHit ? "Open your course" : "Open your roadmap"} <ArrowRight />

@@ -1,27 +1,32 @@
 import { describe, expect, it } from "vitest";
 import { verifyQuiz } from "@myllabus/ai";
+import { advancedDsaCpp } from "../flagships/advanced-dsa-cpp/course.ts";
 import type { SeedCourse } from "./courses.ts";
-import { seedCourses } from "./courses.ts";
 import { buildQuiz, lessonText, validateSeedCourse } from "./seed.ts";
 
-const lessons = seedCourses.flatMap((c) => c.modules.flatMap((m) => m.lessons));
+const lessons = [
+  ...advancedDsaCpp.modules.flatMap((module) => module.lessons),
+  ...(advancedDsaCpp.readings ?? []).map(({ lesson }) => lesson),
+];
 
 describe("seed catalog", () => {
   it("passes the invariants every generated course meets", () => {
-    for (const course of seedCourses)
-      expect(() => {
-        validateSeedCourse(course);
-      }).not.toThrow();
+    expect(() => {
+      validateSeedCourse(advancedDsaCpp);
+    }).not.toThrow();
   });
 
-  it("spans several domains, levels and all three source types", () => {
-    expect(seedCourses.length).toBeGreaterThanOrEqual(4);
-    expect(new Set(seedCourses.map((c) => c.slug)).size).toBe(
-      seedCourses.length,
-    );
-    expect(new Set(seedCourses.map((c) => c.level)).size).toBeGreaterThan(1);
+  it("covers all seven source categories with distinct primary resources", () => {
     expect(new Set(lessons.map((l) => l.source.type))).toEqual(
-      new Set(["WEB_ARTICLE", "YOUTUBE_VIDEO", "GITHUB_README"]),
+      new Set([
+        "YOUTUBE_VIDEO",
+        "WEB_ARTICLE",
+        "ARXIV_ABSTRACT",
+        "STACKEXCHANGE_ANSWER",
+        "WIKIPEDIA_ARTICLE",
+        "GITHUB_README",
+        "INTERACTIVE_RESOURCE",
+      ]),
     );
     expect(new Set(lessons.map((l) => l.source.url)).size).toBe(lessons.length);
   });
@@ -41,8 +46,7 @@ describe("seed catalog", () => {
   });
 
   it("rejects a course with a cycle, an invented quote or a non-canonical link", () => {
-    const base = seedCourses[0];
-    if (!base) throw new Error("No seed courses");
+    const base = advancedDsaCpp;
     const broken = (edit: (c: SeedCourse) => void) => {
       const copy = structuredClone(base);
       edit(copy);

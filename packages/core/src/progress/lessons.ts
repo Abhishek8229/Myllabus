@@ -1,3 +1,4 @@
+import { randomInt } from "node:crypto";
 import { z } from "zod";
 import {
   getDatabase,
@@ -17,6 +18,7 @@ import {
 } from "../courses/access.ts";
 import { recordActivity } from "../streaks/activity.ts";
 import { admitQuizAttempt } from "../guard/inputs.ts";
+import { curatedArtifactModel, quizzesEnabled } from "../courses/curated.ts";
 
 type Tx = Prisma.TransactionClient;
 async function guardCourse(tx: Tx, actor: string, id: string) {
@@ -279,15 +281,18 @@ async function lockedQuiz(tx: Tx, actor: string | null, id: string) {
     select: {
       cachedQuizJson: true,
       quizSchemaVersion: true,
+      quizModel: true,
       contentCompleteness: true,
       transcriptOrMarkdown: true,
       estimatedMinutes: true,
     },
   });
   if (!row) throw new AccessError(404, "NOT_FOUND");
+  const curated = row.quizModel === curatedArtifactModel;
   const parsed = quizSchema.safeParse(row.cachedQuizJson);
   if (
-    row.contentCompleteness !== "FULL_TEXT" ||
+    !quizzesEnabled(curated) ||
+    (!curated && row.contentCompleteness !== "FULL_TEXT") ||
     !parsed.success ||
     parsed.data.version !== row.quizSchemaVersion
   )
@@ -296,6 +301,7 @@ async function lockedQuiz(tx: Tx, actor: string | null, id: string) {
     return {
       quiz: verifyQuiz(parsed.data, row.transcriptOrMarkdown),
       minutes: row.estimatedMinutes,
+      curated,
     };
   } catch {
     throw new AccessError(404, "QUIZ_UNAVAILABLE");
@@ -304,14 +310,13 @@ async function lockedQuiz(tx: Tx, actor: string | null, id: string) {
 export const getLessonQuiz = accessUseCase(
   async (actor: string | null, id: string, ip: string) => {
     await admit("read", actor, ip);
-    const { quiz } = await lockedQuiz(getDatabase(), actor, id);
+    const { quiz, curated } = await lockedQuiz(getDatabase(), actor, id);
     return {
       version: quiz.version,
-      questions: quiz.questions.map(({ id, prompt, choices }) => ({
-        id,
-        prompt,
-        choices,
-      })),
+      questions: quiz.questions.map(({ id, prompt, choices }) => {
+        const offset = curated ? randomInt(choices.length) : 0;
+        return { id, prompt, choices: [...choices.slice(offset), ...choices.slice(0, offset)] };
+      }),
     };
   },
 );

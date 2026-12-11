@@ -11,7 +11,7 @@ export default defineConfig({
   schema: "prisma/schema.prisma",
   migrations: {
     path: "prisma/migrations",
-    // `pnpm db:seed`: the idempotent starter catalog. Node 24 runs TypeScript directly.
+    // `pnpm db:seed`: the idempotent offline flagship catalog. Node 24 runs TypeScript directly.
     seed: "node prisma/seed.ts",
   },
   ...(url === undefined ? {} : { datasource: { url } }),

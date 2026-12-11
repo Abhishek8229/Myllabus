@@ -117,7 +117,7 @@ it("keeps each course type in its own cache entry while defaulting to Crash Cour
     undefined,
   ]);
   // No course type caps the topic count.
-  expect(briefs.map((b) => b.maxTopics)).toEqual([40, 40, 40]);
+  expect(briefs.map((b) => b.maxTopics)).toEqual([100, 100, 100]);
 
   // An intake without a course type is a Crash Course and joins that build, not the others.
   const fallback = await intake("later");
@@ -176,7 +176,7 @@ it("plans Deep Mastery with the unchanged engine and time-boxed types with the b
   );
 
   expect(deepSyllabus.intent.studyBudget).toBeUndefined();
-  expect(deepSyllabus.maxTopics).toBe(40);
+  expect(deepSyllabus.maxTopics).toBe(100);
   expect(deepSyllabus.topics.map((t) => t.key)).toEqual(
     fixture.map((l) => l.key),
   );
@@ -199,11 +199,11 @@ it("plans Deep Mastery with the unchanged engine and time-boxed types with the b
       .map((u) => u.promptVersion)
       .filter((v) => v !== "backward-audit.v4");
   expect(new Set(await versions(deep))).toEqual(
-    new Set(["backward-design.v4", "backward-module.v8"]),
+    new Set(["backward-design.v8", "backward-module.v10"]),
   );
   for (const id of [crash, essentials])
     expect(new Set(await versions(id))).toEqual(
-      new Set(["backward-design.v3", "backward-module.v7"]),
+      new Set(["backward-design.v7", "backward-module.v9"]),
     );
 
   // Deep Mastery publishes into the same 20-minute long-course session as before.

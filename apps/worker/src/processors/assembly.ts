@@ -3,7 +3,7 @@
 // a pause or a finish at the end of each session.
 import { getDatabase, indexCourse, indexLesson } from "@myllabus/db";
 import type { Prisma } from "@myllabus/db";
-import { generationConfig } from "@myllabus/config";
+import { generationConfig, supportedCourseLessonLimit } from "@myllabus/config";
 import type { BuildDiagnostic } from "@myllabus/config";
 import { projectPlan, snapshotSchema, vectorModelName } from "@myllabus/ai";
 import type { Plan, Quiz, Syllabus } from "@myllabus/ai";
@@ -59,6 +59,11 @@ export async function persistSyllabus(
       });
       if (existing) return existing;
       if (job.status !== "RUNNING") return null;
+      const topics = syllabusTopics(plan);
+      const lessonLimit = "schemaVersion" in snapshot
+        ? Math.min(snapshot.maxTopics, supportedCourseLessonLimit)
+        : c.MAX_COURSE_LESSONS;
+      if (!topics.length || topics.length > lessonLimit) throw new Error("INVALID_PLAN");
       const slug =
         plan.title
           .toLowerCase()
@@ -83,6 +88,7 @@ export async function persistSyllabus(
             ? {
                 language: snapshot.intent.language,
                 validUntil: new Date(snapshot.validUntil),
+                prerequisites: snapshot.prerequisites ?? [],
               }
             : {}),
           estimatedMinutes: 0,
@@ -115,7 +121,7 @@ export async function persistSyllabus(
         },
       });
       await tx.courseBuildTopic.createMany({
-        data: syllabusTopics(plan).map((t) => ({
+        data: topics.map((t) => ({
           courseId: course.id,
           moduleId: modules[t.moduleIndex] ?? "",
           moduleIndex: t.moduleIndex,

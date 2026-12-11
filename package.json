@@ -24,7 +24,8 @@
     "dev": "turbo run dev",
     "lint": "turbo run lint && eslint eslint.config.mjs packages/eslint-config prisma.config.ts vitest.config.ts test prisma scripts --max-warnings=0",
     "evals": "pnpm db:generate && node evals/src/run.ts",
-    "db:seed": "prisma db seed"
+    "db:seed": "prisma db seed",
+    "db:publish:flagships": "prisma db seed -- --flagships"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",

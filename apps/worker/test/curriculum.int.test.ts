@@ -3,6 +3,8 @@ import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import {
   fixtureEmbedding,
   fixturePlan,
+  moduleDraftLessonLimit,
+  plannedCourseModuleLimit,
   projectPlan,
   snapshotSchema,
 } from "@myllabus/ai";
@@ -15,7 +17,7 @@ import { configureFixtureGeneration } from "./support/harness.ts";
 
 beforeAll(async () => {
   configureFixtureGeneration();
-  vi.stubEnv("COURSE_MAX_TOPICS", "2");
+  vi.stubEnv("MAX_COURSE_LESSONS", "2");
   await getDatabase().user.createMany({
     data: ["original", "new"].map((id) => ({
       id,
@@ -50,9 +52,10 @@ it("starts the full session at commit after slow planning, rolls stale versions 
     where: { id },
     data: { status: "RUNNING", startedAt: new Date(Date.now() - 3600000) },
   });
-  vi.stubEnv("COURSE_MAX_TOPICS", "4");
+  vi.stubEnv("MAX_COURSE_LESSONS", "4");
   const syllabus = await approvedSnapshot(id);
   expect(syllabus.maxTopics).toBe(2);
+  expect(syllabus.prerequisites).toEqual(["Basic SQL"]);
   expect(syllabus.evidenceRefs[0]?.sourceUrl).toMatch(/^https:/);
   expect(syllabus.reducedHardEdges).toHaveLength(1);
   expect(await db.course.count()).toBe(0);
@@ -81,6 +84,9 @@ it("starts the full session at commit after slow planning, rolls stale versions 
   );
   const build = await publishing;
   if (!build) throw new Error("Missing published syllabus");
+  expect(
+    await db.course.findUniqueOrThrow({ where: { id: build.courseId } }),
+  ).toMatchObject({ prerequisites: ["Basic SQL"] });
   expect(build.sessionStartedAt.getTime()).toBeGreaterThanOrEqual(
     releaseTime.getTime(),
   );
@@ -95,7 +101,7 @@ it("starts the full session at commit after slow planning, rolls stale versions 
       where: { courseId: build.courseId, status: "PENDING" },
     }),
   ).toBe(2);
-  vi.stubEnv("COURSE_MAX_TOPICS", "2");
+  vi.stubEnv("MAX_COURSE_LESSONS", "2");
   expect((await intake("original")).courseId).toBe(build.courseId);
   for (const mismatch of [
     { language: "fr" },
@@ -180,4 +186,53 @@ it("grounds a pinned point release in the matching official passage and rejects 
       where: { generationJobId: mismatch.generationJobId },
     }),
   ).toBe(0);
+});
+
+it("publishes a 100-lesson plan and rejects a longer plan before creating course rows", async () => {
+  vi.stubEnv("MAX_COURSE_LESSONS", "100");
+  const db = getDatabase();
+  const request = await intake("original", {
+    topic: "Database index engineering",
+  });
+  const id = request.generationJobId;
+  if (!id) throw new Error("Expected a new generation");
+  await db.generationJob.update({ where: { id }, data: { status: "RUNNING" } });
+  const plan = (lessonCount: number) => ({
+    title: "Database index engineering",
+    summary: "Index engineering",
+    modules: Array.from({ length: plannedCourseModuleLimit }, (_, module) => ({
+      title: `Module ${module}`,
+      query: `Indexes ${module}`,
+      lessons: Array.from(
+        {
+          length: Math.min(
+            moduleDraftLessonLimit,
+            lessonCount - module * moduleDraftLessonLimit,
+          ),
+        },
+        (_, lesson) => ({
+          key: `m-${module}-lesson-${lesson}`,
+          title: `Lesson ${lesson}`,
+          objectives: ["Evaluate the index"],
+        }),
+      ),
+    })),
+    edges: [],
+  });
+  const vector = fixtureEmbedding("Database index engineering");
+  await expect(persistSyllabus(id, plan(101), vector)).rejects.toThrow(
+    "INVALID_PLAN",
+  );
+  expect(await db.courseBuild.count({ where: { generationJobId: id } })).toBe(
+    0,
+  );
+  const build = await persistSyllabus(
+    id,
+    snapshotSchema.parse(plan(100)),
+    vector,
+  );
+  if (!build) throw new Error("Expected the 100-lesson syllabus to publish");
+  expect(
+    await db.courseBuildTopic.count({ where: { courseId: build.courseId } }),
+  ).toBe(100);
 });

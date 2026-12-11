@@ -6,7 +6,8 @@ export type CourseModule = CourseDetail["modules"][number];
 export type CourseLesson = CourseModule["lessons"][number];
 export type ProgressSnapshot = NonNullable<Awaited<ReturnType<typeof readProgress>>>;
 
-export type SourceKind = "video" | "article" | "paper" | "qa" | "wiki" | "repo";
+export type { SourceKind } from "@myllabus/core";
+import type { SourceKind } from "@myllabus/core";
 export type CourseLevel = CourseDetail["level"];
 export type CourseBuild = NonNullable<CourseDetail["build"]>;
 export type LessonAlternate = CourseLesson["alternates"][number];
@@ -43,6 +44,8 @@ export function sourceKind(lesson: Pick<CourseLesson, "sourceType">): SourceKind
       return "qa";
     case "WIKIPEDIA_ARTICLE":
       return "wiki";
+    case "INTERACTIVE_RESOURCE":
+      return "other";
     case "WEB_ARTICLE":
     case "DEV_ARTICLE":
       return "article";

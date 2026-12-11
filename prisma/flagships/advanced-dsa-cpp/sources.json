@@ -1,0 +1,852 @@
+{
+  "complexity": {
+    "primary": {
+      "type": "YOUTUBE_VIDEO",
+      "url": "https://www.youtube.com/watch?v=MTl8djZFWE0",
+      "externalId": "MTl8djZFWE0",
+      "title": "What is Amortized Time Complexity? - Dynamic Array",
+      "author": "Gaurav Sen",
+      "license": null,
+      "verifiedAt": "2026-12-10T13:34:21.683Z",
+      "language": "en",
+      "languageEvidence": "YouTube watch metadata default audio caption track a.en",
+      "views": 152353,
+      "durationSeconds": 710,
+      "embeddable": true
+    },
+    "alternates": []
+  },
+  "math": {
+    "primary": {
+      "type": "YOUTUBE_VIDEO",
+      "url": "https://www.youtube.com/watch?v=-OPohCQqi_E",
+      "externalId": "-OPohCQqi_E",
+      "title": "Computations Modulo P in Competitive Programming",
+      "author": "Errichto Algorithms",
+      "license": null,
+      "verifiedAt": "2026-12-10T13:43:26.444Z",
+      "language": "en",
+      "languageEvidence": "YouTube watch metadata default audio caption track a.en",
+      "views": 147077,
+      "durationSeconds": 1095,
+      "embeddable": true
+    },
+    "alternates": []
+  },
+  "cpp-stl": {
+    "primary": {
+      "type": "YOUTUBE_VIDEO",
+      "url": "https://www.youtube.com/watch?v=RRVYpIET_RU",
+      "externalId": "RRVYpIET_RU",
+      "title": "Complete C++ STL in 1 Video | Time Complexity and Notes",
+      "author": "take U forward",
+      "license": null,
+      "verifiedAt": "2026-12-10T13:34:28.286Z",
+      "language": "en",
+      "languageEvidence": "YouTube watch metadata default audio caption track a.en",
+      "views": 2629134,
+      "durationSeconds": 4056,
+      "embeddable": true
+    },
+    "alternates": [
+      {
+        "type": "WEB_ARTICLE",
+        "url": "https://en.cppreference.com/cpp/container/vector",
+        "title": "std::vector",
+        "author": "cppreference contributors",
+        "license": null,
+        "verifiedAt": "2026-12-10T13:48:21.676Z",
+        "language": "en",
+        "minutes": 8,
+        "evidence": "cppreference C++ page metadata and HTTP availability"
+      },
+      {
+        "type": "STACKEXCHANGE_ANSWER",
+        "url": "https://stackoverflow.com/questions/7397768/choice-between-vectorresize-and-vectorreserve/7397849",
+        "title": "Choice between vector::resize() and vector::reserve()",
+        "author": "Sarfaraz Nawaz",
+        "license": "CC BY-SA 3.0",
+        "verifiedAt": "2026-12-10T13:48:22.363Z",
+        "language": "en",
+        "minutes": 5,
+        "evidence": "Stack Exchange answer API (50 votes) and live public page check"
+      }
+    ]
+  },
+  "sorting": {
+    "primary": {
+      "type": "YOUTUBE_VIDEO",
+      "url": "https://www.youtube.com/watch?v=ZSuGYtSPBZU",
+      "externalId": "ZSuGYtSPBZU",
+      "title": "C++ STL algorithm - stable_sort, sort | Modern Cpp Series Ep. 164",
+      "author": "Mike Shah",
+      "license": null,
+      "verifiedAt": "2026-12-10T13:43:26.704Z",
+      "language": "en",
+      "languageEvidence": "YouTube watch metadata default audio caption track a.en",
+      "views": 1571,
+      "durationSeconds": 1242,
+      "embeddable": true
+    },
+    "alternates": [
+      {
+        "type": "WEB_ARTICLE",
+        "url": "https://en.cppreference.com/cpp/algorithm/ranges/sort",
+        "title": "std::ranges::sort",
+        "author": "cppreference contributors",
+        "license": null,
+        "verifiedAt": "2026-12-10T13:48:24.669Z",
+        "language": "en",
+        "minutes": 8,
+        "evidence": "cppreference C++ page metadata and HTTP availability"
+      }
+    ]
+  },
+  "arrays": {
+    "primary": {
+      "type": "YOUTUBE_VIDEO",
+      "url": "https://www.youtube.com/watch?v=DSQyjutKbfk",
+      "externalId": "DSQyjutKbfk",
+      "title": "Prefix Sums and Difference Array: 20 minutes of EVERYTHING you need to know",
+      "author": "Repovive TV",
+      "license": null,
+      "verifiedAt": "2026-12-10T13:34:31.942Z",
+      "language": "en",
+      "languageEvidence": "YouTube watch metadata default audio caption track a.en",
+      "views": 13106,
+      "durationSeconds": 1199,
+      "embeddable": true
+    },
+    "alternates": []
+  },
+  "windows": {
+    "primary": {
+      "type": "YOUTUBE_VIDEO",
+      "url": "https://www.youtube.com/watch?v=9kdHxplyl5I",
+      "externalId": "9kdHxplyl5I",
+      "title": "L1. Introduction to Sliding Window and 2 Pointers | Templates | Patterns",
+      "author": "take U forward",
+      "license": null,
+      "verifiedAt": "2026-12-10T13:34:29.648Z",
+      "language": "en",
+      "languageEvidence": "YouTube watch metadata default audio caption track a.en",
+      "views": 1346192,
+      "durationSeconds": 2214,
+      "embeddable": true
+    },
+    "alternates": []
+  },
+  "hashing": {
+    "primary": {
+      "type": "YOUTUBE_VIDEO",
+      "url": "https://www.youtube.com/watch?v=KiB0vRi2wlc",
+      "externalId": "KiB0vRi2wlc",
+      "title": "Maps in C++ (std::map and std::unordered_map)",
+      "author": "The Cherno",
+      "license": null,
+      "verifiedAt": "2026-12-10T13:34:32.770Z",
+      "language": "en",
+      "languageEvidence": "YouTube watch metadata default audio caption track a.en",
+      "views": 303803,
+      "durationSeconds": 1800,
+      "embeddable": true
+    },
+    "alternates": []
+  },
+  "binary-search": {
+    "primary": {
+      "type": "YOUTUBE_VIDEO",
+      "url": "https://www.youtube.com/watch?v=Bsv3FPUX_BA",
+      "externalId": "Bsv3FPUX_BA",
+      "title": "BS-10. Finding Sqrt of a number using Binary Search",
+      "author": "take U forward",
+      "license": null,
+      "verifiedAt": "2026-12-10T13:43:27.356Z",
+      "language": "en",
+      "languageEvidence": "YouTube watch metadata default audio caption track a.en",
+      "views": 377627,
+      "durationSeconds": 1030,
+      "embeddable": true
+    },
+    "alternates": [
+      {
+        "type": "WEB_ARTICLE",
+        "url": "https://en.cppreference.com/cpp/algorithm/lower_bound",
+        "title": "std::lower_bound",
+        "author": "cppreference contributors",
+        "license": "CC BY-SA 3.0",
+        "verifiedAt": "2026-12-10T14:13:15.056Z",
+        "language": "en",
+        "minutes": 8,
+        "evidence": "English C++ reference verified by public page metadata and HTTP 200. Covers boundary semantics and iterator complexity."
+      }
+    ]
+  },
+  "recursion": {
+    "primary": {
+      "type": "YOUTUBE_VIDEO",
+      "url": "https://www.youtube.com/watch?v=RZK6KVpaT3I",
+      "externalId": "RZK6KVpaT3I",
+      "title": "mergeSort(): A Graphical, Recursive, C++ Explanation",
+      "author": "Dylan Sallee",
+      "license": null,
+      "verifiedAt": "2026-12-10T13:34:32.651Z",
+      "language": "en",
+      "languageEvidence": "YouTube watch metadata default audio caption track .en",
+      "views": 107928,
+      "durationSeconds": 295,
+      "embeddable": true
+    },
+    "alternates": []
+  },
+  "backtracking": {
+    "primary": {
+      "type": "YOUTUBE_VIDEO",
+      "url": "https://www.youtube.com/watch?v=lRiMGoSLCgM",
+      "externalId": "lRiMGoSLCgM",
+      "title": "Backtracking Crash Course Subsets II Permutations II Combinations II N-Queens II Combinations Sums",
+      "author": "Aryan Mittal",
+      "license": null,
+      "verifiedAt": "2026-12-10T13:34:34.034Z",
+      "language": "en",
+      "languageEvidence": "YouTube watch metadata default audio caption track a.en",
+      "views": 10433,
+      "durationSeconds": 4010,
+      "embeddable": true
+    },
+    "alternates": []
+  },
+  "linked-lists": {
+    "primary": {
+      "type": "YOUTUBE_VIDEO",
+      "url": "https://www.youtube.com/watch?v=PQIHq0vfADI",
+      "externalId": "PQIHq0vfADI",
+      "title": "Reverse a Linked List using C++",
+      "author": "CodeWhoop",
+      "license": null,
+      "verifiedAt": "2026-12-10T13:34:33.884Z",
+      "language": "en",
+      "languageEvidence": "YouTube watch metadata default audio caption track a.en",
+      "views": 45707,
+      "durationSeconds": 343,
+      "embeddable": true
+    },
+    "alternates": []
+  },
+  "stacks-queues": {
+    "primary": {
+      "type": "YOUTUBE_VIDEO",
+      "url": "https://www.youtube.com/watch?v=NwBvene4Imo",
+      "externalId": "NwBvene4Imo",
+      "title": "L16. Sliding Window Maximum | Stack and Queue Playlist",
+      "author": "take U forward",
+      "license": null,
+      "verifiedAt": "2026-12-10T13:43:30.102Z",
+      "language": "en",
+      "languageEvidence": "YouTube watch metadata default audio caption track a.en",
+      "views": 291538,
+      "durationSeconds": 1198,
+      "embeddable": true
+    },
+    "alternates": [
+      {
+        "type": "STACKEXCHANGE_ANSWER",
+        "url": "https://cs.stackexchange.com/questions/120915/interview-question-with-arrays-and-consecutive-subintervals/120936",
+        "title": "Sliding-window extrema with monotonic deques",
+        "author": "orlp",
+        "license": "CC BY-SA 4.0",
+        "verifiedAt": "2026-12-10T14:13:15.056Z",
+        "language": "en",
+        "minutes": 8,
+        "evidence": "Computer Science Stack Exchange accepted answer 120936 (8 votes), verified in the answer API and the public answer page."
+      }
+    ]
+  },
+  "tree-traversal": {
+    "primary": {
+      "type": "YOUTUBE_VIDEO",
+      "url": "https://www.youtube.com/watch?v=QAEI6yksD6M",
+      "externalId": "QAEI6yksD6M",
+      "title": "C++ Program binary tree traversal preorder inorder postorder",
+      "author": "MicroNG",
+      "license": null,
+      "verifiedAt": "2026-12-10T13:34:35.961Z",
+      "language": "en",
+      "languageEvidence": "YouTube watch metadata default audio caption track a.en",
+      "views": 21225,
+      "durationSeconds": 682,
+      "embeddable": true
+    },
+    "alternates": []
+  },
+  "bst": {
+    "primary": {
+      "type": "YOUTUBE_VIDEO",
+      "url": "https://www.youtube.com/watch?v=0g23HgEJOaw",
+      "externalId": "0g23HgEJOaw",
+      "title": "BINARY SEARCH TREES - C++ Implementation",
+      "author": "Robot Maze",
+      "license": null,
+      "verifiedAt": "2026-12-10T13:49:31.529Z",
+      "language": "en",
+      "languageEvidence": "YouTube watch metadata default audio caption track a.en",
+      "views": 879,
+      "durationSeconds": 1015,
+      "embeddable": true
+    },
+    "alternates": []
+  },
+  "heaps": {
+    "primary": {
+      "type": "YOUTUBE_VIDEO",
+      "url": "https://www.youtube.com/watch?v=dxHx7EYehAQ",
+      "externalId": "dxHx7EYehAQ",
+      "title": "C++ STL std::priority_queue (a container adaptor)  | Modern Cpp Series Ep. 133",
+      "author": "Mike Shah",
+      "license": null,
+      "verifiedAt": "2026-12-10T13:34:35.945Z",
+      "language": "en",
+      "languageEvidence": "YouTube watch metadata default audio caption track a.en",
+      "views": 5788,
+      "durationSeconds": 1280,
+      "embeddable": true
+    },
+    "alternates": [
+      {
+        "type": "WIKIPEDIA_ARTICLE",
+        "url": "https://en.wikipedia.org/wiki/Binary_heap",
+        "title": "Binary heap",
+        "author": "Wikipedia contributors",
+        "license": "CC BY-SA 4.0",
+        "verifiedAt": "2026-12-10T14:13:15.056Z",
+        "language": "en",
+        "minutes": 9,
+        "evidence": "English MediaWiki summary API returned the canonical article URL. HTTP 200. Covers array layout, sift operations, and bottom-up heap construction."
+      }
+    ]
+  },
+  "greedy": {
+    "primary": {
+      "type": "YOUTUBE_VIDEO",
+      "url": "https://www.youtube.com/watch?v=gkAUZaw1E_U",
+      "externalId": "gkAUZaw1E_U",
+      "title": "CPP-313: Activity Selection / Maximum Non-Overlapping Activities | C++ DSA & Competitive Programming",
+      "author": "EDUCATA",
+      "license": null,
+      "verifiedAt": "2026-12-10T13:34:37.140Z",
+      "language": "en",
+      "languageEvidence": "YouTube watch metadata default audio caption track a.en",
+      "views": 7,
+      "durationSeconds": 778,
+      "embeddable": true
+    },
+    "alternates": []
+  },
+  "graph-traversal": {
+    "primary": {
+      "type": "YOUTUBE_VIDEO",
+      "url": "https://www.youtube.com/watch?v=N4WX5KKF7F8",
+      "externalId": "N4WX5KKF7F8",
+      "title": "Competitive Programming Guide - Graphs #1",
+      "author": "Jonathan Paulson",
+      "license": null,
+      "verifiedAt": "2026-12-10T13:43:40.030Z",
+      "language": "en",
+      "languageEvidence": "YouTube watch metadata default audio caption track a.en",
+      "views": 836,
+      "durationSeconds": 809,
+      "embeddable": true
+    },
+    "alternates": []
+  },
+  "topological": {
+    "primary": {
+      "type": "YOUTUBE_VIDEO",
+      "url": "https://www.youtube.com/watch?v=eJEpWBieUy4",
+      "externalId": "eJEpWBieUy4",
+      "title": "L15 : Kahn's algorithm for Topological Sorting | Graph Theory Part 1 | CodeNCode",
+      "author": "CodeNCode",
+      "license": null,
+      "verifiedAt": "2026-12-10T13:34:38.553Z",
+      "language": "en",
+      "languageEvidence": "YouTube watch metadata default audio caption track a.en",
+      "views": 4140,
+      "durationSeconds": 561,
+      "embeddable": true
+    },
+    "alternates": []
+  },
+  "shortest-path": {
+    "primary": {
+      "type": "YOUTUBE_VIDEO",
+      "url": "https://www.youtube.com/watch?v=1ouqAi9ioZg",
+      "externalId": "1ouqAi9ioZg",
+      "title": "Dijkstra's Algorithm Explained With Animations & C++ Code | Shortest Paths, Min-Heap (LeetCode 743)",
+      "author": "Tech For Geeks",
+      "license": null,
+      "verifiedAt": "2026-12-10T13:34:39.244Z",
+      "language": "en",
+      "languageEvidence": "YouTube watch metadata default audio caption track a.en",
+      "views": 200,
+      "durationSeconds": 292,
+      "embeddable": true
+    },
+    "alternates": [
+      {
+        "type": "ARXIV_ABSTRACT",
+        "url": "https://arxiv.org/abs/2602.07868",
+        "title": "A Faster Directed Single-Source Shortest Path Algorithm",
+        "author": "Ran Duan, Xiao Mao, Xinkai Shu, Longhui Yin",
+        "license": null,
+        "verifiedAt": "2026-12-10T13:48:26.242Z",
+        "language": "en",
+        "minutes": 12,
+        "evidence": "arXiv abstract metadata and HTTP availability"
+      }
+    ]
+  },
+  "dsu": {
+    "primary": {
+      "type": "YOUTUBE_VIDEO",
+      "url": "https://www.youtube.com/watch?v=aBxjDBC4M1U",
+      "externalId": "aBxjDBC4M1U",
+      "title": "G-46. Disjoint Set | Union by Rank | Union by Size | Path Compression",
+      "author": "take U forward",
+      "license": null,
+      "verifiedAt": "2026-12-10T13:43:41.053Z",
+      "language": "en",
+      "languageEvidence": "YouTube watch metadata default audio caption track a.en",
+      "views": 740826,
+      "durationSeconds": 2535,
+      "embeddable": true
+    },
+    "alternates": []
+  },
+  "dp-foundations": {
+    "primary": {
+      "type": "YOUTUBE_VIDEO",
+      "url": "https://www.youtube.com/watch?v=tyB0ztf0DNY",
+      "externalId": "tyB0ztf0DNY",
+      "title": "DP 1. Introduction to Dynamic Programming | Memoization | Tabulation | Space Optimization Techniques",
+      "author": "take U forward",
+      "license": null,
+      "verifiedAt": "2026-12-10T13:34:41.897Z",
+      "language": "en",
+      "languageEvidence": "YouTube watch metadata default audio caption track a.en",
+      "views": 2198578,
+      "durationSeconds": 2031,
+      "embeddable": true
+    },
+    "alternates": []
+  },
+  "knapsack": {
+    "primary": {
+      "type": "YOUTUBE_VIDEO",
+      "url": "https://www.youtube.com/watch?v=GqOmJHQZivw",
+      "externalId": "GqOmJHQZivw",
+      "title": "DP 19. 0/1 Knapsack | Recursion to Single Array Space Optimised Approach | DP on Subsequences",
+      "author": "take U forward",
+      "license": null,
+      "verifiedAt": "2026-12-10T13:34:42.884Z",
+      "language": "en",
+      "languageEvidence": "YouTube watch metadata default audio caption track a.en",
+      "views": 575333,
+      "durationSeconds": 2478,
+      "embeddable": true
+    },
+    "alternates": [
+      {
+        "type": "INTERACTIVE_RESOURCE",
+        "url": "https://cpp-academy.com/dynamic-programming-lab/knapsack/",
+        "title": "0/1 Knapsack Visualizer",
+        "author": "cppAcademy",
+        "license": null,
+        "verifiedAt": "2026-12-10T14:13:15.056Z",
+        "language": "en",
+        "minutes": 12,
+        "evidence": "English interactive 0/1 knapsack DP table with a C++ reference, verified by public page metadata and HTTP 200."
+      }
+    ]
+  },
+  "sequence-dp": {
+    "primary": {
+      "type": "YOUTUBE_VIDEO",
+      "url": "https://www.youtube.com/watch?v=on2hvxBXJH4",
+      "externalId": "on2hvxBXJH4",
+      "title": "DP 43. Longest Increasing Subsequence | Binary Search | Intuition",
+      "author": "take U forward",
+      "license": null,
+      "verifiedAt": "2026-12-10T13:34:42.499Z",
+      "language": "en",
+      "languageEvidence": "YouTube watch metadata default audio caption track a.en",
+      "views": 426820,
+      "durationSeconds": 986,
+      "embeddable": true
+    },
+    "alternates": []
+  },
+  "advanced-dp": {
+    "primary": {
+      "type": "YOUTUBE_VIDEO",
+      "url": "https://www.youtube.com/watch?v=7_huTWwl5jM",
+      "externalId": "7_huTWwl5jM",
+      "title": "Rerooting DP on Trees Tutorial",
+      "author": "Prince Gupta",
+      "license": null,
+      "verifiedAt": "2026-12-10T13:34:47.493Z",
+      "language": "en",
+      "languageEvidence": "YouTube watch metadata default audio caption track a.en",
+      "views": 21931,
+      "durationSeconds": 2380,
+      "embeddable": true
+    },
+    "alternates": []
+  },
+  "trie": {
+    "primary": {
+      "type": "YOUTUBE_VIDEO",
+      "url": "https://www.youtube.com/watch?v=dBGUmUQhjaM",
+      "externalId": "dBGUmUQhjaM",
+      "title": "L1. Implement TRIE | INSERT | SEARCH | STARTSWITH",
+      "author": "take U forward",
+      "license": null,
+      "verifiedAt": "2026-12-10T13:34:48.360Z",
+      "language": "en",
+      "languageEvidence": "YouTube watch metadata default audio caption track a.en",
+      "views": 588191,
+      "durationSeconds": 1884,
+      "embeddable": true
+    },
+    "alternates": []
+  },
+  "fenwick": {
+    "primary": {
+      "type": "YOUTUBE_VIDEO",
+      "url": "https://www.youtube.com/watch?v=9uaXG62Y8Uw",
+      "externalId": "9uaXG62Y8Uw",
+      "title": "Fenwick Tree Tutorial | Foolw-up problem from Codeforces | Check first comment before starting",
+      "author": "take U forward",
+      "license": null,
+      "verifiedAt": "2026-12-10T13:34:48.531Z",
+      "language": "en",
+      "languageEvidence": "YouTube watch metadata default audio caption track a.en",
+      "views": 161872,
+      "durationSeconds": 1071,
+      "embeddable": true
+    },
+    "alternates": [
+      {
+        "type": "WIKIPEDIA_ARTICLE",
+        "url": "https://en.wikipedia.org/wiki/Fenwick_tree",
+        "title": "Fenwick tree",
+        "author": "Wikipedia contributors",
+        "license": null,
+        "verifiedAt": "2026-12-10T13:48:26.966Z",
+        "language": "en",
+        "minutes": 8,
+        "evidence": "English Wikipedia article metadata and HTTP availability"
+      }
+    ]
+  },
+  "segment": {
+    "primary": {
+      "type": "YOUTUBE_VIDEO",
+      "url": "https://www.youtube.com/watch?v=NofRIGE7oWU",
+      "externalId": "NofRIGE7oWU",
+      "title": "Segment Tree Crash Course | Lazy Propagation | Generic Segment Tree Code + Problems",
+      "author": "codeWithAryan",
+      "license": null,
+      "verifiedAt": "2026-12-10T13:34:48.538Z",
+      "language": "en",
+      "languageEvidence": "YouTube watch metadata default audio caption track a.en",
+      "views": 26614,
+      "durationSeconds": 7464,
+      "embeddable": true
+    },
+    "alternates": [
+      {
+        "type": "INTERACTIVE_RESOURCE",
+        "url": "https://visualgo.net/en/segmenttree",
+        "title": "Segment Tree",
+        "author": "VisuAlgo",
+        "license": null,
+        "verifiedAt": "2026-12-10T13:48:28.104Z",
+        "language": "en",
+        "minutes": 10,
+        "evidence": "English VisuAlgo segment tree visualization metadata and HTTP availability"
+      }
+    ]
+  },
+  "sparse-table": {
+    "primary": {
+      "type": "YOUTUBE_VIDEO",
+      "url": "https://www.youtube.com/watch?v=0jWeUdxrGm4",
+      "externalId": "0jWeUdxrGm4",
+      "title": "Sparse Table & RMQ (Range Minimum Query)",
+      "author": "Errichto Algorithms",
+      "license": null,
+      "verifiedAt": "2026-12-10T13:35:04.218Z",
+      "language": "en",
+      "languageEvidence": "YouTube watch metadata default audio caption track a.en",
+      "views": 114090,
+      "durationSeconds": 1122,
+      "embeddable": true
+    },
+    "alternates": []
+  },
+  "scc": {
+    "primary": {
+      "type": "YOUTUBE_VIDEO",
+      "url": "https://www.youtube.com/watch?v=R6uoSjZ2imo",
+      "externalId": "R6uoSjZ2imo",
+      "title": "G-54. Strongly Connected Components - Kosaraju's Algorithm",
+      "author": "take U forward",
+      "license": null,
+      "verifiedAt": "2026-12-10T13:35:01.612Z",
+      "language": "en",
+      "languageEvidence": "YouTube watch metadata default audio caption track a.en",
+      "views": 328073,
+      "durationSeconds": 1364,
+      "embeddable": true
+    },
+    "alternates": []
+  },
+  "bridges": {
+    "primary": {
+      "type": "YOUTUBE_VIDEO",
+      "url": "https://www.youtube.com/watch?v=qrAub5z8FeA",
+      "externalId": "qrAub5z8FeA",
+      "title": "G-55. Bridges in Graph - Using Tarjan's Algorithm of time in and low time",
+      "author": "take U forward",
+      "license": null,
+      "verifiedAt": "2026-12-10T13:35:01.987Z",
+      "language": "en",
+      "languageEvidence": "YouTube watch metadata default audio caption track a.en",
+      "views": 350995,
+      "durationSeconds": 1404,
+      "embeddable": true
+    },
+    "alternates": []
+  },
+  "lca": {
+    "primary": {
+      "type": "YOUTUBE_VIDEO",
+      "url": "https://www.youtube.com/watch?v=dOAxrhAUIhA",
+      "externalId": "dOAxrhAUIhA",
+      "title": "LCA – Lowest Common Ancestor",
+      "author": "Errichto Algorithms",
+      "license": null,
+      "verifiedAt": "2026-12-10T13:35:05.333Z",
+      "language": "en",
+      "languageEvidence": "YouTube watch metadata default audio caption track a.en",
+      "views": 80931,
+      "durationSeconds": 955,
+      "embeddable": true
+    },
+    "alternates": []
+  },
+  "flow": {
+    "primary": {
+      "type": "YOUTUBE_VIDEO",
+      "url": "https://www.youtube.com/watch?v=duKIzgJQ1w8",
+      "externalId": "duKIzgJQ1w8",
+      "title": "Dinic algorithm | Maximum Flow Problem | Network Flow | Graphs | Data Structure",
+      "author": "Fit Coder",
+      "license": null,
+      "verifiedAt": "2026-12-10T13:43:30.391Z",
+      "language": "en",
+      "languageEvidence": "YouTube watch metadata default audio caption track a.en",
+      "views": 19547,
+      "durationSeconds": 1193,
+      "embeddable": true
+    },
+    "alternates": [
+      {
+        "type": "GITHUB_README",
+        "url": "https://github.com/atcoder/ac-library",
+        "title": "AtCoder Library",
+        "author": "atcoder",
+        "license": "CC0-1.0",
+        "verifiedAt": "2026-12-10T14:13:15.056Z",
+        "language": "en",
+        "minutes": 12,
+        "evidence": "GitHub REST returned the canonical public C++ repository (2,383 stars). HTTP 200. Contains the maxflow implementation and English documentation.",
+        "externalId": "atcoder/ac-library"
+      }
+    ]
+  },
+  "kmp": {
+    "primary": {
+      "type": "YOUTUBE_VIDEO",
+      "url": "https://www.youtube.com/watch?v=ZSTlj2wp2Nk",
+      "externalId": "ZSTlj2wp2Nk",
+      "title": "CPP-418: KMP: Prefix Function / LPS Array | C++ DSA & Competitive Programming",
+      "author": "EDUCATA",
+      "license": null,
+      "verifiedAt": "2026-12-10T13:35:05.167Z",
+      "language": "en",
+      "languageEvidence": "YouTube watch metadata default audio caption track a.en",
+      "views": 14,
+      "durationSeconds": 822,
+      "embeddable": true
+    },
+    "alternates": []
+  },
+  "z-function": {
+    "primary": {
+      "type": "YOUTUBE_VIDEO",
+      "url": "https://www.youtube.com/watch?v=6mzNnEGimPA",
+      "externalId": "6mzNnEGimPA",
+      "title": "L08 : Z Algorithm and its applications | String Algorithms | CodeNCode",
+      "author": "CodeNCode",
+      "license": null,
+      "verifiedAt": "2026-12-10T13:35:07.928Z",
+      "language": "en",
+      "languageEvidence": "YouTube watch metadata default audio caption track a.en",
+      "views": 13835,
+      "durationSeconds": 1104,
+      "embeddable": true
+    },
+    "alternates": []
+  },
+  "rolling-hash": {
+    "primary": {
+      "type": "YOUTUBE_VIDEO",
+      "url": "https://www.youtube.com/watch?v=io9yJ-KelgE",
+      "externalId": "io9yJ-KelgE",
+      "title": "Rabin Karp Algorithm - Single Hash & Double Hash (Worst Case O(n)) -  String Matching Algorithm",
+      "author": "Aryan Mittal",
+      "license": null,
+      "verifiedAt": "2026-12-10T13:35:09.151Z",
+      "language": "en",
+      "languageEvidence": "YouTube watch metadata default audio caption track a.en",
+      "views": 34888,
+      "durationSeconds": 2601,
+      "embeddable": true
+    },
+    "alternates": []
+  },
+  "suffix-array": {
+    "primary": {
+      "type": "YOUTUBE_VIDEO",
+      "url": "https://www.youtube.com/watch?v=lsZDehwMGGw",
+      "externalId": "lsZDehwMGGw",
+      "title": "Substring Distribution CSES | Suffix Array + LCP + Difference Array Trick Explained (O(n log n))",
+      "author": "Yatish Garg",
+      "license": null,
+      "verifiedAt": "2026-12-10T13:35:07.698Z",
+      "language": "en",
+      "languageEvidence": "YouTube watch metadata default audio caption track a.en",
+      "views": 222,
+      "durationSeconds": 1350,
+      "embeddable": true
+    },
+    "alternates": [
+      {
+        "type": "ARXIV_ABSTRACT",
+        "url": "https://arxiv.org/abs/1101.3448",
+        "title": "Inducing the LCP-Array",
+        "author": "Johannes Fischer",
+        "license": null,
+        "verifiedAt": "2026-12-10T14:13:15.056Z",
+        "language": "en",
+        "minutes": 15,
+        "evidence": "arXiv API verified author and abstract metadata. HTTP 200. Extends induced suffix sorting to compute the LCP array."
+      }
+    ]
+  },
+  "capstone-architecture": {
+    "primary": {
+      "type": "YOUTUBE_VIDEO",
+      "url": "https://www.youtube.com/watch?v=rUxZ5N77M5E",
+      "externalId": "rUxZ5N77M5E",
+      "title": "C++ Application Architecture - A Mini-Series",
+      "author": "The Cherno",
+      "license": null,
+      "verifiedAt": "2026-12-10T13:35:09.891Z",
+      "language": "en",
+      "languageEvidence": "YouTube watch metadata default audio caption track a.en",
+      "views": 100142,
+      "durationSeconds": 991,
+      "embeddable": true
+    },
+    "alternates": []
+  },
+  "capstone-routing": {
+    "primary": {
+      "type": "YOUTUBE_VIDEO",
+      "url": "https://www.youtube.com/watch?v=icZj67PTFhc",
+      "externalId": "icZj67PTFhc",
+      "title": "Path Planning - A* (A-Star)",
+      "author": "javidx9",
+      "license": null,
+      "verifiedAt": "2026-12-10T13:35:09.905Z",
+      "language": "en",
+      "languageEvidence": "YouTube watch metadata default audio caption track a.en",
+      "views": 173731,
+      "durationSeconds": 1877,
+      "embeddable": true
+    },
+    "alternates": []
+  },
+  "capstone-indexes": {
+    "primary": {
+      "type": "YOUTUBE_VIDEO",
+      "url": "https://www.youtube.com/watch?v=rX0ItVEVjHc",
+      "externalId": "rX0ItVEVjHc",
+      "title": "CppCon 2014: Mike Acton \"Data-Oriented Design and C++\"",
+      "author": "CppCon",
+      "license": null,
+      "verifiedAt": "2026-12-10T13:35:09.898Z",
+      "language": "en",
+      "languageEvidence": "YouTube watch metadata default audio caption track .en",
+      "views": 870547,
+      "durationSeconds": 5266,
+      "embeddable": true
+    },
+    "alternates": [
+      {
+        "type": "GITHUB_README",
+        "url": "https://github.com/kth-competitive-programming/kactl",
+        "title": "KTH Algorithm Competition Template Library",
+        "author": "kth-competitive-programming",
+        "license": null,
+        "verifiedAt": "2026-12-10T13:48:32.572Z",
+        "language": "en",
+        "minutes": 12,
+        "evidence": "GitHub REST C++ repository (3,662 stars) and HTTP availability",
+        "externalId": "kth-competitive-programming/kactl"
+      }
+    ]
+  },
+  "capstone-verification": {
+    "primary": {
+      "type": "YOUTUBE_VIDEO",
+      "url": "https://www.youtube.com/watch?v=nXaxk27zwlk",
+      "externalId": "nXaxk27zwlk",
+      "title": "CppCon 2015: Chandler Carruth \"Tuning C++: Benchmarks, and CPUs, and Compilers! Oh My!\"",
+      "author": "CppCon",
+      "license": null,
+      "verifiedAt": "2026-12-10T13:35:13.467Z",
+      "language": "en",
+      "languageEvidence": "YouTube watch metadata default audio caption track .en",
+      "views": 188658,
+      "durationSeconds": 5393,
+      "embeddable": true
+    },
+    "alternates": [
+      {
+        "type": "GITHUB_README",
+        "url": "https://github.com/google/benchmark",
+        "title": "Google Benchmark",
+        "author": "google",
+        "license": "Apache-2.0",
+        "verifiedAt": "2026-12-10T13:48:30.037Z",
+        "language": "en",
+        "minutes": 12,
+        "evidence": "GitHub REST C++ repository (10,561 stars) and HTTP availability",
+        "externalId": "google/benchmark"
+      }
+    ]
+  }
+}

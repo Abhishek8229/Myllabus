@@ -12,7 +12,7 @@ in the same pull request and explain why (see [Changing these conventions](#16-c
 course, progress, quiz, notes and dashboard APIs. Verified source discovery and syllabus assembly
 run through the web app and worker, and prior-knowledge skips apply at enrollment. Stage 6 added
 the verification suite (critical-path integration tests, the `evals/` harness and GitHub Actions
-CI); Stage 7 adds the starter catalog (`pnpm db:seed`), `README.md` and `CONTRIBUTING.md`.
+CI); Stage 7 adds the offline flagship catalog (`pnpm db:seed`), `README.md` and `CONTRIBUTING.md`.
 Courses are built as long courses: the worker saves the whole syllabus first, builds it topic by
 topic in 20-minute sessions and pauses with a 24-hour "Resume Course Build"; every provider call
 passes shared Redis caps, and a fallback banner beside the build tracker offers recovery options
@@ -42,9 +42,10 @@ design.
 4. **Canonical courses are shared and read-only.** Personalization (skipped nodes, prior
    knowledge) lives per learner in `lesson_progress`. Only the worker writes canonical content and
    its generate-once artifacts (notes, quiz, embeddings). The one exception is the operator's
-   `pnpm db:seed`, which inserts starter courses whose slug does not exist yet. On later runs it
-   only refreshes a starter course's vectors and cache key after an embedding-model change, and
-   never touches its content. Users change a course only by forking it (**Fork & Improve**).
+   offline publisher (`pnpm db:seed` or `pnpm db:publish:flagships`). It inserts reviewed
+   flagships and can append verified supplemental links or publish standalone readings while
+   preserving existing lessons and their prerequisites. Users change a course only by forking it
+   (**Fork & Improve**).
 5. **Generate once.** AI notes and quizzes are generated at most once per lesson and stored in
    `lessons`. The quiz answer key never leaves the server; grading happens server-side.
 6. **Bring your own keys.** Every external credential comes from the environment: `.env` locally,
@@ -142,7 +143,8 @@ myllabus/
 │   ├── schema.prisma             # data model (source of truth)
 │   ├── migrations/               # generated and reviewed SQL, plus x_* invariants
 │   ├── seed.ts                   # `pnpm db:seed` entry (prisma.config.ts migrations.seed)
-│   └── seed/                     # starter catalog: verbatim licensed excerpts, validated quizzes
+│   ├── seed/                     # Offline validation and persistence
+│   └── flagships/                # Authored courses and verified source metadata
 ├── deploy/
 │   ├── compose/                  # docker-compose.yml (development) and compose.prod.yml (single host)
 │   ├── platforms/                # fly.toml, render.yaml, railway.json templates
@@ -464,7 +466,8 @@ prompt version.
   bumps its version, which is recorded in `llm_usage.prompt_version`.
 - Source content is untrusted. Prompts wrap it in delimiters and label it as data. The tutor has no
   tools, so injected instructions can only affect text, which is still link-filtered.
-- Fan-out is capped: at most 10 modules, 40 lessons and 8 candidates per lesson. No model call sits
+- Fan-out is capped: at most 10 modules, `MAX_COURSE_LESSONS` lessons (100 by default), and
+  8 candidates per lesson. No model call sits
   inside an unbounded loop.
 - When the daily budget runs out: new cache misses wait in the queue behind a "high demand" notice,
   cache hits keep working, the tutor shows a limit message, and an alert fires. A build already
@@ -607,7 +610,8 @@ Available now:
 | `pnpm test:int` | Integration tests, each file on its own PostgreSQL 17 + pgvector and Valkey 8 stores |
 | `pnpm evals` | Offline quality evals over `evals/fixtures`; `--json <path>` writes the full report |
 | `pnpm evals --live` | The same suites against the configured providers (needs keys, prices and `DATABASE_URL`) |
-| `pnpm db:seed` | Idempotent starter catalog (`prisma db seed`); embeds through the metered gateway, or seeds without vectors and says so |
+| `pnpm db:seed` | Idempotent offline flagship catalog (`prisma db seed`) |
+| `pnpm db:publish:flagships` | Publish the same offline catalog with optional batch selection and preflight |
 
 The workspace also provides `pnpm dev`, `pnpm build`, `pnpm typecheck`, `pnpm lint`, `pnpm test`
 and `pnpm compose:up`. Add `pnpm e2e` when the learner flows are implemented.

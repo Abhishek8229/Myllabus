@@ -2,6 +2,18 @@ import { describe, expect, it } from "vitest";
 import { scopeModuleDraft } from "./curriculum-planner.ts";
 import type { ModuleDraft } from "./curriculum-planner.ts";
 import type { Topic } from "./syllabus.ts";
+import {
+  contractVersion,
+  moduleDraftSchema,
+  projectPlan,
+  snapshotSchema,
+  syllabusSchema,
+} from "./syllabus.ts";
+import {
+  moduleDraftLessonLimit,
+  plannedCourseModuleLimit,
+  planSchema,
+} from "./schemas.ts";
 
 const topic = (key: string, moduleId: string, teaches: string[]): Topic => ({
   key,
@@ -64,6 +76,94 @@ const wholeCourse: ModuleDraft = {
 };
 
 describe("module draft scoping", () => {
+  it("drafts and reads a 100-lesson syllabus while rejecting an over-budget approved snapshot", () => {
+    const modules = Array.from(
+      { length: plannedCourseModuleLimit },
+      (_, i) => ({
+        id: `module-${i}`,
+        title: `Module ${i}`,
+        query: `Query ${i}`,
+        outcomeIds: ["goal"],
+      }),
+    );
+    const topics = modules.flatMap(
+      (module) =>
+        moduleDraftSchema.parse({
+          topics: Array.from({ length: moduleDraftLessonLimit }, (_, i) =>
+            topic(`${module.id}-lesson-${i}`, module.id, ["cap"]),
+          ),
+          prerequisiteClaims: [],
+        }).topics,
+    );
+    const initial = {
+      title: "Boundary course",
+      summary: "Boundary course",
+      courseOutcomes: [
+        {
+          id: "goal",
+          performance: "Perform the exercise",
+          capabilityIds: ["cap"],
+        },
+      ],
+      capabilities: [
+        {
+          id: "cap",
+          performance: "Work from an example",
+          cognitiveProcess: "apply",
+          knowledgeType: "procedural",
+        },
+      ],
+      assessmentSpecs: [
+        {
+          id: "exercise",
+          task: "Complete the exercise",
+          criteria: ["Show the process"],
+          outcomeIds: ["goal"],
+          capabilityIds: ["cap"],
+        },
+      ],
+      modules,
+      schemaVersion: 2,
+      contractVersion,
+      intent: {
+        subject: "Boundary course",
+        audience: "Intermediate learners",
+        intendedUse: "General study",
+        scope: "Survey",
+        language: "en",
+        jurisdiction: null,
+        requestedEdition: null,
+        entryCapabilityIds: [],
+        asOf: "2026-12-10",
+        maxTopics: 100,
+      },
+      asOf: "2026-12-10",
+      validUntil: "2027-01-10T00:00:00.000Z",
+      maxTopics: 100,
+      entryCapabilityIds: [],
+      evidenceRefs: [],
+      deferredScope: [],
+      prerequisiteClaims: [],
+      reducedHardEdges: [],
+    };
+    const approved = snapshotSchema.parse({
+      ...initial,
+      topics: topics.slice(0, 100),
+    });
+    const legacy = planSchema.parse(projectPlan(approved));
+    expect(legacy.modules.flatMap((module) => module.lessons)).toHaveLength(
+      100,
+    );
+    expect(
+      syllabusSchema.safeParse({ ...initial, topics: topics.slice(0, 101) })
+        .success,
+    ).toBe(true);
+    expect(
+      snapshotSchema.safeParse({ ...initial, topics: topics.slice(0, 101) })
+        .success,
+    ).toBe(false);
+  });
+
   it("turns three whole-course drafts into one distinct set of topics per module", () => {
     // The worker drafts modules in order and passes the earlier topics as the inventory.
     const drafts: ModuleDraft[] = [];

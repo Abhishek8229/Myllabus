@@ -73,8 +73,10 @@ export function getGoogleAuthConfig() {
   };
 }
 export {
+  courseLessonLimit,
   generationConfig,
   llmCallTimeoutMs,
+  supportedCourseLessonLimit,
   type GenerationConfig,
 } from "./generation.ts";
 export * from "./provider-caps.ts";

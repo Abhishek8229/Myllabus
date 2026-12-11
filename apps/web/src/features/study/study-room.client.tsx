@@ -45,7 +45,7 @@ export function StudyRoom({ course, lessonId, freeTutorMessages, quizzes = false
 
   const status = progress[lessonId]?.status ?? "NOT_STARTED";
   const done = status === "COMPLETED" || status === "SKIPPED";
-  const metadataOnly = lesson?.contentCompleteness === "METADATA_ONLY";
+  const metadataOnly = lesson?.contentCompleteness === "METADATA_ONLY" && !lesson.curatedQuiz;
 
   // The page keys this component by lesson, so "loading" is the fresh initial state.
   useEffect(() => {
@@ -252,7 +252,9 @@ export function StudyRoom({ course, lessonId, freeTutorMessages, quizzes = false
 }
 
 function ReaderPane({ lesson, detail }: { lesson: CourseLesson; detail: LessonDetail | null | "loading" }) {
-  if (detail === "loading")
+  const curatedReading = lesson.curatedQuiz && lesson.contentCompleteness === "METADATA_ONLY";
+  const sourceDetail = curatedReading ? null : detail;
+  if (sourceDetail === "loading")
     return (
       <div className="space-y-3 p-6 sm:p-10">
         <Skeleton className="h-7 w-3/4" />
@@ -262,10 +264,10 @@ function ReaderPane({ lesson, detail }: { lesson: CourseLesson; detail: LessonDe
         <Skeleton className="mt-6 h-40 w-full" />
       </div>
     );
-  if (detail?.transcriptOrMarkdown)
+  if (sourceDetail?.transcriptOrMarkdown)
     return (
       <div className="max-h-[calc(100dvh-14rem)] overflow-y-auto px-6 py-8 sm:px-10">
-        <Markdown>{detail.transcriptOrMarkdown}</Markdown>
+        <Markdown>{sourceDetail.transcriptOrMarkdown}</Markdown>
       </div>
     );
   const kind = sourceKind(lesson);
@@ -278,11 +280,13 @@ function ReaderPane({ lesson, detail }: { lesson: CourseLesson; detail: LessonDe
         </span>
         <p className="mt-5 text-sm text-stone-600">{sourceLabel(kind)}, {sourceHost(lesson.sourceUrl)}</p>
         <h2 className="mt-2 font-display text-xl font-semibold text-stone-900">{lesson.sourceTitle}</h2>
-        <p className="mt-3 text-[15px] leading-7 text-stone-600">This {kind === "repo" ? "README" : sourceLabel(kind).toLowerCase()} opens on its original site. Read it there, then come back to take notes and ask the tutor.</p>
+        <p className="mt-3 text-[15px] leading-7 text-stone-600">{curatedReading
+          ? "Open this resource, then work through the study notes and quiz."
+          : `This ${kind === "repo" ? "README" : sourceLabel(kind).toLowerCase()} opens on its original site. Read it there, then come back to take notes and ask the tutor.`}</p>
         <LinkButton href={lesson.sourceUrl} target="_blank" rel="noopener noreferrer nofollow" size="lg" className="mt-6">
           Open original source <ExternalLink />
         </LinkButton>
-        <p className="mt-3 text-xs text-stone-500">About {formatMinutes(lesson.estimatedMinutes)}</p>
+        <p className="mt-3 text-xs text-stone-500">{curatedReading ? "Study time" : "About"} {formatMinutes(lesson.estimatedMinutes)}</p>
       </div>
     </div>
   );
@@ -314,7 +318,7 @@ function SourceAttribution({ lesson }: { lesson: CourseLesson }) {
   );
 }
 
-/** The two verified alternates locked with this lesson's primary source at build time. */
+/** Verified resources alongside the lesson's primary source. */
 function AlternateSources({ alternates }: { alternates: CourseLesson["alternates"] }) {
   if (!alternates.length) return null;
   return (

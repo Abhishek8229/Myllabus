@@ -110,6 +110,7 @@ export {
   admitQuizAttempt,
 } from "./guard/inputs.ts";
 export { offTopicReply } from "./courses/tutor.ts";
+export { curatedArtifactModel, quizzesEnabled } from "./courses/curated.ts";
 export * from "./courses/access.ts";
 import { accessUseCase } from "./courses/access.ts";
 import * as courses from "./forks/manage.ts";

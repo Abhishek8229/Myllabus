@@ -1,4 +1,5 @@
 import type { Plan } from "@myllabus/ai";
+import { supportedCourseLessonLimit } from "@myllabus/config";
 type Edge = Plan["edges"][number];
 function reachable(edges: Edge[], from: string, to: string): boolean {
   const pending = [from],
@@ -15,7 +16,12 @@ function reachable(edges: Edge[], from: string, to: string): boolean {
 export function planEdges(plan: Plan, retained?: Set<string>) {
   const keys = plan.modules.flatMap((m) => m.lessons.map((l) => l.key));
   const all = new Set(keys);
-  if (keys.length < 1 || keys.length > 40 || all.size !== keys.length)
+  // Reconstruct saved graphs even if the operator lowered the limit for new courses.
+  if (
+    keys.length < 1 ||
+    keys.length > supportedCourseLessonLimit ||
+    all.size !== keys.length
+  )
     throw new Error("INVALID_PLAN");
   const edges: Edge[] = [];
   for (const e of [...plan.edges].sort((a, b) => b.confidence - a.confidence)) {
@@ -28,19 +34,16 @@ export function planEdges(plan: Plan, retained?: Set<string>) {
       edges.push(e);
   }
   const nodes = retained ?? all;
-  const connected: Edge[] = [];
+  const closure = compileGraph(keys, edges).closure;
+  const connected: Link[] = [];
   for (const from of nodes)
     for (const to of nodes)
-      if (from !== to && reachable(edges, from, to))
-        connected.push({ from, to, confidence: 1 });
-  return connected.filter(
-    (e) =>
-      !reachable(
-        connected.filter((other) => other !== e),
-        e.from,
-        e.to,
-      ),
-  );
+      if (from !== to && closure.get(from)?.has(to))
+        connected.push({ from, to });
+  return compileGraph([...nodes], connected).reducedHardEdges.map((edge) => ({
+    ...edge,
+    confidence: 1,
+  }));
 }
 
 export interface Link {

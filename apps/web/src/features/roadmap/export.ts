@@ -16,7 +16,10 @@ export function courseMarkdown(course: CourseDetail, states: Map<string, NodeSta
       const done = s === "completed" || s === "known" || s === "prior-match";
       lines.push(`- [${done ? "x" : " "}] **${l.title}** (${l.estimatedMinutes} min)`);
       if (l.summary) lines.push(`  ${l.summary.replace(/\s+/g, " ")}`);
-      lines.push(`  Source: [${l.sourceTitle}](${l.sourceUrl})`, `  Study: ${origin}${lessonPath(course.id, l.id)}`, "");
+      lines.push(`  Source: [${l.sourceTitle}](${l.sourceUrl})`);
+      for (const source of l.alternates)
+        lines.push(`  Supplement: [${source.sourceTitle}](${source.sourceUrl})`);
+      lines.push(`  Study: ${origin}${lessonPath(course.id, l.id)}`, "");
     }
   }
   lines.push(`---`, `Exported from Myllabus: ${origin}/c/${course.id}/${slugify(course.title)}`);
@@ -80,17 +83,4 @@ export function courseCalendar(course: CourseDetail, states: Map<string, NodeSta
     cursor.setDate(cursor.getDate() + 1);
   }
   return ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Myllabus//Study plan//EN", "CALSCALE:GREGORIAN", ...events, "END:VCALENDAR"].join("\r\n");
-}
-
-export function download(filename: string, contents: string, type: string) {
-  const url = URL.createObjectURL(new Blob([contents], { type }));
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = filename;
-  document.body.append(a);
-  a.click();
-  a.remove();
-  window.setTimeout(() => {
-    URL.revokeObjectURL(url);
-  }, 1000);
 }

@@ -61,7 +61,8 @@ export function computeStates(
         continue;
       }
       const locked = course.edges.length ? (prereqs.get(l.id) ?? []).some((p) => !doneIds.has(p)) : mi > openThrough;
-      states.set(l.id, locked ? "locked" : l.contentCompleteness === "METADATA_ONLY" ? "metadata-only" : "available");
+      const limited = l.contentCompleteness === "METADATA_ONLY" && !l.curatedQuiz;
+      states.set(l.id, locked ? "locked" : limited ? "metadata-only" : "available");
     }
   });
   return { states, prereqs, doneIds };

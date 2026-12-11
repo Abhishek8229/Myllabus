@@ -7,11 +7,15 @@ export const fixtureSubjects = [
   "Write ahead logging",
   "Table statistics",
 ];
-export function fixturePlan(topic: string): Plan {
+export function fixturePlan(
+  topic: string,
+  maxLessons = fixtureSubjects.length,
+): Plan {
+  const subjects = fixtureSubjects.slice(0, maxLessons);
   const modules = [0, 1].map((n) => ({
     title: topic + " " + (n + 1).toString(),
     query: topic + " module " + (n + 1).toString(),
-    lessons: fixtureSubjects.slice(n * 3, n * 3 + 3).map((title, i) => ({
+    lessons: subjects.slice(n * 3, n * 3 + 3).map((title, i) => ({
       key: "lesson-" + (n * 3 + i).toString(),
       title,
       objectives: ["Explain " + title],
@@ -20,8 +24,8 @@ export function fixturePlan(topic: string): Plan {
   return {
     title: topic,
     summary: "Study " + topic,
-    modules,
-    edges: fixtureSubjects.slice(1).map((_, i) => ({
+    modules: modules.filter((module) => module.lessons.length),
+    edges: subjects.slice(1).map((_, i) => ({
       from: "lesson-" + i.toString(),
       to: "lesson-" + (i + 1).toString(),
       confidence: 1,

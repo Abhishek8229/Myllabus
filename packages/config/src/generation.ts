@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 export const llmCallTimeoutMs = 90000;
+export const supportedCourseLessonLimit = 100;
 
 const provider = z.enum([
   "openai",
@@ -11,6 +12,10 @@ const provider = z.enum([
 ]);
 const count = (fallback: number, max: number) =>
   z.coerce.number().int().min(1).max(max).default(fallback);
+const courseLessonLimitSchema = count(
+  supportedCourseLessonLimit,
+  supportedCourseLessonLimit,
+);
 const money = z.coerce.number().nonnegative().max(2000);
 const config = z.object({
   GENERATION_MODE: z.enum(["live", "fixture"]).default("live"),
@@ -125,8 +130,7 @@ const config = z.object({
     .min(1)
     .max(604800000)
     .default(86400000),
-  /** Upper bound on planned topics (lessons). Extra planned lessons are dropped. */
-  COURSE_MAX_TOPICS: count(40, 40),
+  MAX_COURSE_LESSONS: courseLessonLimitSchema,
   /** Worker quiz generation is paused unless this is "true". Quiz tables are kept. */
   QUIZ_GENERATION_ENABLED: z
     .enum(["true", "false"])
@@ -137,5 +141,8 @@ const config = z.object({
 });
 export function generationConfig() {
   return config.parse(process.env);
+}
+export function courseLessonLimit() {
+  return courseLessonLimitSchema.parse(process.env["MAX_COURSE_LESSONS"]);
 }
 export type GenerationConfig = z.infer<typeof config>;

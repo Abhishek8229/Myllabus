@@ -52,7 +52,7 @@ export function SummaryPanel({ lesson, detail }: { lesson: CourseLesson; detail:
       ) : null}
       <section>
         <h3 className="flex items-center gap-2 text-[13px] font-semibold text-stone-700">
-          <Sparkles className="size-3.5" /> AI notes
+          <Sparkles className="size-3.5" /> {lesson.curatedQuiz ? "Study notes" : "AI notes"}
         </h3>
         {detail === "loading" ? (
           <div className="mt-3 space-y-2">

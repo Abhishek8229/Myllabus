@@ -7,7 +7,7 @@ import { Dialog } from "../../components/ui/dialog.client.tsx";
 import { Badge } from "../../components/ui/primitives.tsx";
 import type { ProgressStatus, SkipReason } from "../../lib/api.ts";
 import { cn } from "../../lib/cn.ts";
-import type { CourseDetail, CourseLesson } from "../../lib/course.ts";
+import type { CourseDetail, CourseLesson, SourceKind } from "../../lib/course.ts";
 import { formatMinutes, lessonPath, sourceHost, sourceKind } from "../../lib/course.ts";
 import { SourceIcon, sourceLabel } from "../courses/course-card.client.tsx";
 import { isDone, nodeStateMeta } from "./node-state.ts";
@@ -64,12 +64,26 @@ export function StateIcon({ state, className }: { state: NodeState; className?: 
   }
 }
 
+function supplementalKinds(lesson: CourseLesson) {
+  const primary = sourceKind(lesson);
+  return [...new Set(lesson.alternates.map(sourceKind))].filter((kind) => kind !== primary);
+}
+
+function SupplementalSourceIcons({ kinds }: { kinds: SourceKind[] }) {
+  return kinds.map((kind) => (
+    <span key={kind} title={sourceLabel(kind)} className="inline-flex">
+      <SourceIcon kind={kind} className="size-3.5 shrink-0" />
+    </span>
+  ));
+}
+
 export function LessonNode({ lesson, state, onOpen, compact = false }: { lesson: CourseLesson; state: NodeState; onOpen: () => void; compact?: boolean }) {
+  const supplements = supplementalKinds(lesson);
   return (
     <button
       type="button"
       onClick={onOpen}
-      aria-label={`${lesson.title}, ${nodeStateMeta[state].label}`}
+      aria-label={[lesson.title, nodeStateMeta[state].label, ...supplements.map(sourceLabel)].join(", ")}
       className={cn(
         "press-spring group flex w-full items-center gap-2.5 rounded-xl border-2 text-left",
         compact ? "px-3 py-2 text-[13px]" : "px-3.5 py-2.5 text-sm",
@@ -78,13 +92,17 @@ export function LessonNode({ lesson, state, onOpen, compact = false }: { lesson:
     >
       <StateIcon state={state} />
       <span className="min-w-0 flex-1 font-medium">{lesson.title}</span>
-      <SourceIcon kind={sourceKind(lesson)} className={cn("size-3.5 shrink-0", state === "completed" ? "text-white/90" : "opacity-70")} />
+      <span aria-hidden="true" className={cn("inline-flex shrink-0 items-center gap-1.5", state === "completed" && supplements.length > 0 && "rounded-md bg-white px-1 py-0.5")}>
+        <SourceIcon kind={sourceKind(lesson)} className={cn("size-3.5 shrink-0", state === "completed" && supplements.length === 0 ? "text-white/90" : "opacity-70")} />
+        <SupplementalSourceIcons kinds={supplements} />
+      </span>
     </button>
   );
 }
 
-export function TreeLegend() {
-  const states: NodeState[] = ["available", "in-progress", "completed", "known", "prior-match", "locked", "metadata-only"];
+export function TreeLegend({ showLimited }: { showLimited: boolean }) {
+  const states: NodeState[] = ["available", "in-progress", "completed", "known", "prior-match", "locked"];
+  if (showLimited) states.push("metadata-only");
   return (
     <ul className="flex flex-wrap gap-x-4 gap-y-2" aria-label="Legend">
       {states.map((s) => (
@@ -199,6 +217,7 @@ export function OutlineView({ modules, states, onOpen }: RoadmapViewProps) {
             {m.entries.map(({ key, lesson, topic }) => {
               n++;
               const state = lesson ? (states.get(lesson.id) ?? "available") : null;
+              const supplements = lesson ? supplementalKinds(lesson) : [];
               return (
                 <li key={key}>
                   <button
@@ -218,6 +237,14 @@ export function OutlineView({ modules, states, onOpen }: RoadmapViewProps) {
                         <span className="hidden items-center gap-1.5 text-xs text-stone-500 sm:inline-flex">
                           <SourceIcon kind={sourceKind(lesson)} className="size-3.5" /> {sourceLabel(sourceKind(lesson))}
                         </span>
+                        {supplements.length > 0 ? (
+                          <span className="inline-flex shrink-0 items-center gap-1.5">
+                            <span aria-hidden="true" className="inline-flex items-center gap-1.5">
+                              <SupplementalSourceIcons kinds={supplements} />
+                            </span>
+                            <span className="sr-only">{supplements.map(sourceLabel).join(", ")}</span>
+                          </span>
+                        ) : null}
                         <span className="w-16 text-right text-xs text-stone-500 tabular-nums">{lesson.estimatedMinutes} min</span>
                       </>
                     ) : topic ? (
@@ -302,6 +329,7 @@ export function LessonDrawer({
   const pendingPrereqs = prerequisites.filter((p) => !isDone(p.state));
   const done = isDone(state);
   const kind = lesson ? sourceKind(lesson) : "article";
+  const supplements = lesson ? supplementalKinds(lesson) : [];
 
   return (
     <Dialog
@@ -416,6 +444,18 @@ export function LessonDrawer({
               </span>
               <ExternalLink className="size-4 shrink-0 text-stone-500" />
             </a>
+            {supplements.length > 0 ? (
+              <ul aria-label="Supplemental source types" className="mt-2 flex flex-wrap gap-2">
+                {supplements.map((supplement) => (
+                  <li key={supplement}>
+                    <Badge>
+                      <span aria-hidden="true"><SourceIcon kind={supplement} className="size-3.5" /></span>
+                      {sourceLabel(supplement)}
+                    </Badge>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
           </section>
           {prerequisites.length ? (
             <section>

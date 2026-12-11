@@ -1,12 +1,12 @@
 // The progress screen and roadmap share this one-time handoff during client navigation.
-let arrivingCourseId: string | undefined;
+let arrival: { courseId: string; postBuild: boolean } | undefined;
 
-export function markRoadmapArrival(courseId: string) {
-  arrivingCourseId = courseId;
+export function markRoadmapArrival(courseId: string, postBuild: boolean) {
+  arrival = { courseId, postBuild };
 }
 
 export function consumeRoadmapArrival(courseId: string) {
-  const arrived = arrivingCourseId === courseId;
-  arrivingCourseId = undefined;
+  const arrived = arrival?.courseId === courseId ? arrival : undefined;
+  arrival = undefined;
   return arrived;
 }

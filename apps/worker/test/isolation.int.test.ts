@@ -105,6 +105,7 @@ async function session(id: string) {
 }
 // test/integration.setup.ts provides a migrated database and Redis for this file.
 beforeAll(async () => {
+  vi.stubEnv("QUIZ_GENERATION_ENABLED", "true");
   vi.stubEnv("GENERATION_MODE", "fixture");
   vi.stubEnv("FIRECRAWL_API_KEYS", "fixture-a,fixture-b");
   vi.stubEnv("BETTER_AUTH_SECRET", randomBytes(32).toString("hex"));

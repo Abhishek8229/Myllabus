@@ -1,0 +1,228 @@
+import type { LessonDraft } from "./draft.ts";
+
+export const capstone = {
+  "capstone-architecture": {
+    summary:
+      "Specify and scaffold TransitOps, a deterministic C++ engine for city transit planning and disruption analysis.",
+    objectives: [
+      "Define validated input contracts, ownership, and subsystem boundaries",
+      "Ship a reproducible baseline with fixtures and explicit error semantics",
+    ],
+    explanation: [
+      "A dispatch team needs answers during a shift: which stops remain reachable after a closure, what is the fastest route, which delay buckets are over budget, and which alerts concern a station? Build a standalone C++20 command-line engine. Scope it to static nonnegative route costs per snapshot, live delay events on fixed-width bins, and ASCII search inputs. Treat timetable routing and international text as extensions. Deliver a library, a thin CLI, a deterministic fixture generator, tests, a benchmark runner, and a short architecture decision record.",
+      "Milestone 1 creates transit_core, transit_cli, transit_tests, and transit_bench. Parse versioned delimited records into owning vectors, map station codes to dense IDs, validate unique station and physical-link IDs, reject missing endpoints, negative costs, malformed numbers, embedded separators, and counts beyond configured bounds. Commit a snapshot only after complete validation; a failed import leaves the previous snapshot usable. Define ROUTE source target, CUTS, MST, APPROVE, SUM l r, SPIKE l r, ALERT prefix, and FIND pattern in a deterministic line protocol with ERROR bad_input, ERROR unknown_stop, UNREACHABLE, and empty results distinguished. Milestone 2 builds routing and reliability. Milestone 3 builds the event and text indexes. Milestone 4 gates a reproducible release. Keep graph snapshot generation IDs separate from the event sequence numbers; any cached route belongs to a single graph generation.",
+    ],
+    lab: "Implement a fixture with stops A–D, directed legs A→B (2), B→C (3), A→C (8), and D isolated. The baseline must return cost 5 via B, UNREACHABLE for A→D, cost 0 for C→C, and preserve the previous snapshot after an invalid A→X import. Check strict parsing of empty lines and trailing numeric garbage. Set initial dataset bounds of 200,000 stops, 600,000 directed arcs, 65,536 time bins, and 1,000,000 alert bytes. Establish a combined maximum distance below the infinity sentinel by multiplying the maximum permitted leg weight by the maximum number of legs in a simple path.",
+    code: "using StopId = std::uint32_t;\nusing LinkId = std::uint32_t;\nusing Cost = std::int64_t;\nstruct Arc { StopId to; LinkId link; Cost travel; };\nstruct Snapshot {\n    std::uint64_t generation;\n    std::vector<std::string> codes;\n    std::unordered_map<std::string, StopId> stop_id;\n    std::vector<std::vector<Arc>> outbound;\n};\nstruct Route { Cost cost; std::vector<StopId> stops; };\nstd::optional<Route> route(const Snapshot&, StopId source, StopId target);",
+    checks: [
+      [
+        "Which object should own station names?",
+        "The immutable snapshot",
+        "A temporary parser string_view",
+        "The last open alert",
+        "The benchmark timer",
+        "The snapshot owns the station strings for the lifetime of the graph.",
+      ],
+      [
+        "What should an invalid import do to the live snapshot?",
+        "Preserve it unchanged",
+        "Publish the valid prefix",
+        "Replace the current graph with empty data",
+        "Mark every station unreachable",
+        "Publish a snapshot only after the entire input passes validation.",
+      ],
+      [
+        "What belongs in the route cache key besides endpoints?",
+        "The graph generation",
+        "An alert byte offset",
+        "Wall-clock milliseconds alone",
+        "The vector's capacity",
+        "A route is valid for the graph generation that produced it.",
+      ],
+      [
+        "Which result should ROUTE A A produce for an existing A?",
+        "A finite zero-cost route",
+        "UNREACHABLE",
+        "ERROR unknown_stop",
+        "A route of cost one",
+        "A stop can reach itself via the zero-edge path.",
+      ],
+      [
+        "Which boundary makes differential testing easiest?",
+        "Pure core queries behind a separate CLI adapter",
+        "Parsing inside every algorithm",
+        "A single global mutable graph and printer",
+        "Timing every query in the parser",
+        "A thin adapter keeps core algorithms callable with deterministic fixtures.",
+      ],
+    ],
+  },
+  "capstone-routing": {
+    summary:
+      "Implement path planning, maintenance scheduling, resilience reports, and crew assignment.",
+    objectives: [
+      "Route travelers with bounded arithmetic and reproducible ties",
+      "Apply structural graph and optimization algorithms on the correct projections",
+    ],
+    explanation: [
+      "Milestone 2A builds an unweighted BFS baseline, then Dijkstra over outbound arcs with a min-heap of (cost, stop ID), sorted adjacency, stale-entry detection, and strict relaxations. Graph generation and departure configuration belong in any cache key. Recover predecessor edges and validate their sum against the reported distance. Use BFS for unit-weight reachability and test Dijkstra against Bellman–Ford on tiny graphs. Add 0–1 BFS as a cross-check for binary weights. For operating limits, choose nonnegative capacity thresholds with answer search and verify that feasibility moves in one direction.",
+      "Milestone 2B projects physical links into an undirected multigraph for Kruskal, low-link bridges and cut vertices, and failure-domain reports. Track physical link IDs to distinguish parallel links. On the directed graph run SCC and topologically order the condensation. On the selected spanning forest build binary lifting for corridor path queries and rerooted tree distance summaries. Run bounded crew assignment as unit-capacity flow, with the residual cut as an infeasibility certificate when required assignments fall short. Plan nonoverlapping equal-priority jobs by earliest finish, weighted jobs with weighted interval DP, and optional refurbishment under a cost budget with 0/1 knapsack. Bound a separate backtracking solver to tiny instances and use it as the optimization oracle. Use a BST or ordered map for successor queries on sorted maintenance times and a heap for dispatch urgency.",
+    ],
+    lab: "Build a fixture with a triangle, a bridge to a terminal, parallel links elsewhere, a one-way connection into a separate SCC, and an isolated station. Verify that removing a reported bridge increases undirected component count, compare MST weight against brute force on small fixtures, and verify the matching against exhaustive pair assignments. Require deterministic ties under shuffled input. Explain why a physical bridge may differ from a directed reachability failure. Keep any heuristic A* extension admissible and verify the same costs as Dijkstra before enabling it.",
+    code: "struct RouteQuery { StopId source; StopId target; };\nstruct NetworkReport {\n    std::vector<LinkId> bridges;\n    std::vector<StopId> cut_stops;\n    std::vector<LinkId> forest;\n    std::vector<int> component;\n};\n[[nodiscard]] auto analyze(const Snapshot& graph) -> NetworkReport;",
+    checks: [
+      [
+        "Which projection should low-link bridge detection use?",
+        "The undirected physical multigraph with edge IDs",
+        "The directed stop graph with no IDs",
+        "The alert trie",
+        "The crew flow network",
+        "Physical vulnerability uses undirected links with distinct IDs.",
+      ],
+      [
+        "What must hold before dispatch uses answer search on capacity?",
+        "Feasibility is monotonic in the tested capacity",
+        "Capacities are all different",
+        "All links have equal cost",
+        "A feasible point was found randomly",
+        "Binary search requires a monotone feasibility predicate.",
+      ],
+      [
+        "Which algorithm should schedule weighted compatible windows?",
+        "Weighted interval DP",
+        "Earliest finish without considering weights",
+        "A monotone deque",
+        "Counting sort alone",
+        "Weighted scheduling needs to compare the value of taking and skipping each interval.",
+      ],
+      [
+        "What should certify a crew assignment shortfall?",
+        "A residual minimum cut whose capacity equals achieved flow",
+        "The number of queued jobs only",
+        "The first missing station ID",
+        "The average crew distance",
+        "A minimum cut explains the maximum certified assignment count.",
+      ],
+      [
+        "How should the route sum and path be checked?",
+        "Recompute the cost from the stored predecessor edge IDs",
+        "Read the last station only",
+        "Trust heap insertion count",
+        "Compare the alphabet order of station names",
+        "Replaying predecessor edges independently verifies path cost.",
+      ],
+    ],
+  },
+  "capstone-indexes": {
+    summary:
+      "Build bounded delay analytics and exact alert search with deterministic updates.",
+    objectives: [
+      "Maintain aligned prefix, Fenwick, segment, and static indexes",
+      "Implement autocomplete and exact text matching with clear byte boundaries",
+    ],
+    explanation: [
+      "Milestone 3A establishes time bins [0,65536) and a monotonic event sequence. Deduplicate event IDs with a hash set, validate the update before publication, and reject negative resulting counts or overflow. Build prefix sums for frozen count snapshots, and a difference array for a batch of planned adjustments. Maintain a Fenwick tree over live per-bin event counts for SUM. Build a lazy segment tree over a separate delay-budget signal for SPIKE and range corrections. The two signals have different units and must never share a counter. Coordinate-compress sparse station or time keys for offline views only. Build a sparse table for the immutable minimum of a frozen signal and use a deque for a rolling maximum; compare all results with flat-vector reference implementations. Use bit operations for Fenwick moves and limit all aggregate counters using conservative integer bounds.",
+      "Milestone 3B owns normalized alert strings in one snapshot and indexes station-name prefixes with a trie. Use KMP for exact streaming alerts with state carried across chunks but reset at record boundaries. Use Z as a differential oracle for contiguous matches and rolling hashes as a batch prefilter whose candidates are byte-verified. Optionally build a suffix array and LCP index on frozen alerts to support repeated queries and longest repeated phrases. Use a boundary symbol outside byte values so queries cannot match across two records. Add a small LRU cache for frequently requested indexes using a list plus a map of iterators. Track the alert snapshot generation in index keys and cap cache size explicitly.",
+    ],
+    lab: "Submit an event trace with out-of-order timestamps, duplicate IDs, empty ranges, range-end sentinels, repeated alerts, overlaps, and a match that crosses a transport chunk but not a record boundary. Compare count and delay outputs against flat arrays after every command. Match ABA twice in ABABA, reject matches that cross records, and compare prefix output after both insertion and disposal of a snapshot. For bonus text processing compare adjacent snapshots with LCS and detect growing delay trends with LIS.",
+    code: "struct TimeRange { std::uint32_t first; std::uint32_t last; }; // [first,last)\nstruct Event { std::uint64_t id; std::uint32_t bin; std::int64_t delta; };\nstruct AlertHit { std::uint32_t record_id; std::size_t byte_offset; };\n[[nodiscard]] std::int64_t total_events(TimeRange range);\n[[nodiscard]] std::vector<AlertHit> search_alerts(std::string_view pattern);",
+    checks: [
+      [
+        "Which structure serves live per-bin count updates and SUM?",
+        "A Fenwick tree",
+        "A frozen sparse table",
+        "A suffix array",
+        "An unbounded FIFO queue",
+        "The live count tree supports point updates and cumulative queries.",
+      ],
+      [
+        "What should a range correction do to the delay signal?",
+        "Update the separate lazy segment tree",
+        "Mutate the event-count tree as well",
+        "Change physical-link weights directly",
+        "Add one alert record only",
+        "Live count and delay signals have different units and separate indexes.",
+      ],
+      [
+        "What is the record-boundary policy for streaming alerts?",
+        "Keep match state across chunks of a record and reset between records",
+        "Reset at every transport chunk",
+        "Allow hits across two alert records",
+        "Hash only the last chunk",
+        "Chunk boundaries are transport details while record boundaries delimit search.",
+      ],
+      [
+        "How should rolling-hash candidate hits be confirmed?",
+        "Compare the referenced bytes exactly",
+        "Trust a second hash unconditionally",
+        "Check only the candidate offset parity",
+        "Skip matching records with duplicates",
+        "Exact verification rejects collisions before returning hits.",
+      ],
+      [
+        "Which cache identity prevents stale text indexes after replacement?",
+        "The alert snapshot generation",
+        "The process ID alone",
+        "The last station code only",
+        "The current wall-clock hour",
+        "Text indexes must be pinned to the alert snapshot that owns their bytes.",
+      ],
+    ],
+  },
+  "capstone-verification": {
+    summary:
+      "Prove correctness on adversarial cases and measure the engine under reproducible operating loads.",
+    objectives: [
+      "Build deterministic fixtures, property tests, and differential oracles",
+      "Publish repeatable performance results and release criteria",
+    ],
+    explanation: [
+      "Milestone 4A runs all algorithms via direct C++ tests and also replays command transcripts through the CLI. Use seeded random graphs and event traces with a slow reference for each subsystem. Assert route edge validity, topological order on condensation, cut/flow equality, minimum-forest constrained edge counts, prefix-count conservation, and exact byte positions. Include malformed input, unknown stop, invalid ranges, empty graphs, unreachable queries, equal priorities, parallel edges, integer bounds, a deep chain, and repeated state replacement. Build debug and optimized binaries, enable address and undefined-behavior sanitizers where supported, and keep fixtures free of external service dependencies.",
+      "Milestone 4B times parsing, index construction, and query-only operations separately. Record compiler flags, CPU, seed, fixture distribution, n, p50/p95, peak memory, and checksum. Warm up, retain the query results in a checksum, and repeat sizes at a fixed graph density. Compare adjacency lists against dense storage only on sizes that fit memory, live range indexes against flat scans, and trie vs sorted-vector prefix search. Score the project out of 100: 35 deterministic and randomized correctness, 20 architecture and input contracts, 20 data-structure and complexity justification, 15 benchmark reproducibility, 10 documentation and edge cases. Require at least 80 and no correctness failure in the release fixtures. Stretch options include rollback DSU for offline closures, A* with an admissible heuristic, heavy-light decomposition for corridor updates, Aho–Corasick for many patterns, or a scheduled-flow model with time-expanded nodes.",
+    ],
+    lab: "Deliver a one-page test matrix and benchmark table from both the slow and optimized engines. Run at least five seeded instances each at 5k, 20k, and 80k stops, with a fixed ratio of directed arcs and a skewed delay trace. Explain disagreements using a minimized fixture. Use deterministic seeds and stable iteration to reproduce issues. Mark an extension complete only when its oracle, bounds, and resource cost are documented.",
+    code: "for (const auto& query : warm_queries) checksum ^= run_query(query);\nconst auto begin = std::chrono::steady_clock::now();\nfor (const auto& query : measured_queries) checksum ^= run_query(query);\nconst auto elapsed = std::chrono::steady_clock::now() - begin;\nreport(elapsed, checksum, measured_queries.size());",
+    checks: [
+      [
+        "What should differential tests compare against?",
+        "A simpler independent reference implementation",
+        "A second invocation of the same optimized function",
+        "Timing samples alone",
+        "Only provider metadata",
+        "Independent oracles detect shared assumptions inside optimized methods.",
+      ],
+      [
+        "What should an isolated query benchmark exclude from its timed region?",
+        "Fixture generation and index construction",
+        "Every checksum computation even if it removes results",
+        "All actual queries",
+        "The elapsed clock read",
+        "Separate build time from timed query work.",
+      ],
+      [
+        "Which benchmark statistic reveals slower tail requests?",
+        "p95 latency",
+        "Number of source files",
+        "Last random seed",
+        "Minimum compiler version",
+        "A percentile near the tail reports latency above the median.",
+      ],
+      [
+        "What is required if the release fixtures contain a correctness failure?",
+        "Resolve the failure before release",
+        "Ship when the total rubric reaches 80",
+        "Ignore it if only one seed fails",
+        "Remove only the failing fixture",
+        "The rubric requires both a passing score and correct release fixtures.",
+      ],
+      [
+        "Which structural extension fits many offline add/remove connectivity queries?",
+        "Rollback DSU with a time decomposition",
+        "A basic DSU alone",
+        "Static RMQ",
+        "KMP prefix tables",
+        "Rollback DSU can explore intervals of edge activity and restore prior connectivity.",
+      ],
+    ],
+  },
+} satisfies Record<string, LessonDraft>;

@@ -8,7 +8,7 @@ import type { CourseType, Plan, StudyBudget, Syllabus } from "@myllabus/ai";
  * 4 to 7 hours. Both bounds are soft. The planner aims inside the window, a course a little
  * outside it is never rejected, and only a course far over the top is scaled down (see
  * `fitStudyTime`). Deep Mastery has no window, no upper limit and no minimum: it covers the
- * subject as deeply as it warrants. No course type caps the topic count; the COURSE_MAX_TOPICS
+ * subject as deeply as it warrants. No course type caps the topic count; the MAX_COURSE_LESSONS
  * ceiling applies to all of them.
  */
 export const studyWindows = {

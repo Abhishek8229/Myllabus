@@ -6,6 +6,23 @@ import { cachedEmbedding } from "../intake/generate.ts";
 import { assertNoAbuseCooldown, guardField } from "../guard/screen.ts";
 import { AccessError, readable, lessonId } from "./access.ts";
 import { spendBalance } from "../progress/balances.ts";
+import { curatedArtifactModel } from "./curated.ts";
+
+async function lessonContext(
+  id: string,
+  message: string,
+  actor: string,
+  curated: boolean,
+) {
+  if (curated)
+    return getDatabase().$queryRaw<{ id: string; text: string }[]>`
+      SELECT id, text FROM lesson_chunks WHERE lesson_id=${id}::uuid
+      ORDER BY ts_rank(to_tsvector('english', text), plainto_tsquery('english', ${message})) DESC,
+        ordinal LIMIT 6
+    `;
+  const vector = await cachedEmbedding(message, { userId: actor });
+  return tutorChunks(id, vector, vectorModelName());
+}
 
 /** The server's own words for an off-topic turn; the model's answer text is not shown. */
 export function offTopicReply(objectives: string[]) {
@@ -37,7 +54,7 @@ export async function prepareTutor(
   const where = { id: lessonId(id), course: readable(actor) };
   const lesson = await db.lesson.findFirst({
     where,
-    select: { objectives: true, courseId: true },
+    select: { objectives: true, courseId: true, aiNotesModel: true },
   });
   if (!lesson) throw new AccessError(404, "NOT_FOUND");
   const who = { actor, ip };
@@ -46,12 +63,20 @@ export async function prepareTutor(
     classifier: false,
     submitted: true,
   });
-  await db.$transaction(async (tx) => {
-    if (await spendBalance(tx, actor, "tutorMessages")) await admit("tutor", actor, ip);
-  }, { isolationLevel: "ReadCommitted" });
+  await db.$transaction(
+    async (tx) => {
+      if (await spendBalance(tx, actor, "tutorMessages"))
+        await admit("tutor", actor, ip);
+    },
+    { isolationLevel: "ReadCommitted" },
+  );
   return async () => {
-    const vector = await cachedEmbedding(message, { userId: actor });
-    const chunks = await tutorChunks(id, vector, vectorModelName());
+    const chunks = await lessonContext(
+      id,
+      message,
+      actor,
+      lesson.aiNotesModel === curatedArtifactModel,
+    );
     const history = await db.tutorMessage.findMany({
       where: { thread: { lessonId: id, userId: actor } },
       orderBy: { createdAt: "desc" },

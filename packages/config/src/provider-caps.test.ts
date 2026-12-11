@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { generationConfig } from "./generation.ts";
+import { courseLessonLimit, generationConfig } from "./generation.ts";
 import { cappedProviders, providerCap, serviceLabel } from "./provider-caps.ts";
 
 afterEach(() => {
@@ -17,6 +17,19 @@ const windows = (provider: Parameters<typeof providerCap>[0]) => {
 };
 
 describe("provider cap defaults", () => {
+  it("shares the configurable course lesson ceiling across readers", () => {
+    vi.stubEnv("MAX_COURSE_LESSONS", undefined);
+    expect(courseLessonLimit()).toBe(100);
+    expect(generationConfig().MAX_COURSE_LESSONS).toBe(100);
+    vi.stubEnv("MAX_COURSE_LESSONS", "73");
+    expect(courseLessonLimit()).toBe(73);
+    expect(generationConfig().MAX_COURSE_LESSONS).toBe(73);
+    for (const invalid of ["0", "101", "2.5"]) {
+      vi.stubEnv("MAX_COURSE_LESSONS", invalid);
+      expect(() => courseLessonLimit()).toThrow();
+    }
+  });
+
   it("match the documented per-minute and 24-hour hard caps", () => {
     const c = generationConfig();
     // Firecrawl: 16 per minute in total at 8 per key across 2 keys, 3 at once, 2,500 credits a day.

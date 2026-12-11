@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { courseLessonLimit, supportedCourseLessonLimit } from "@myllabus/config";
 import { getDatabase, copyCurriculum } from "@myllabus/db";
 import type { Prisma } from "@myllabus/db";
 import { courseTypeSchema, reviseForkLesson } from "@myllabus/ai";
@@ -7,6 +8,7 @@ import { assertNoAbuseCooldown, guardField } from "../guard/screen.ts";
 import { admit, AccessError, courseId, hasUnlimitedAccess, readable } from "../courses/access.ts";
 import { buildSelect, buildView } from "../build/status.ts";
 import { isShortDeepMastery } from "../build/session.ts";
+import { curatedArtifactModel } from "../courses/curated.ts";
 import { z } from "zod";
 const title = z.string().trim().min(1).max(200),
   version = z.number().int().positive(),
@@ -32,7 +34,7 @@ const command = z.discriminatedUnion("action", [
     action: z.literal("reorder"),
     version,
     target,
-    ids: z.array(uuid).min(1).max(100),
+    ids: z.array(uuid).min(1).max(supportedCourseLessonLimit),
     moduleId: uuid.optional(),
   }),
   z.strictObject({ action: z.literal("delete"), version }),
@@ -85,6 +87,7 @@ export async function readCourse(actor: string | null, id: string, ip: string) {
       id: true,
       title: true,
       summary: true,
+      prerequisites: true,
       status: true,
       visibility: true,
       kind: true,
@@ -126,6 +129,7 @@ export async function readCourse(actor: string | null, id: string, ip: string) {
               videoStartSeconds: true,
               videoEndSeconds: true,
               contentCompleteness: true,
+              quizModel: true,
               estimatedMinutes: true,
               alternates: {
                 orderBy: { rank: "asc" },
@@ -149,11 +153,18 @@ export async function readCourse(actor: string | null, id: string, ip: string) {
   });
   if (!row) throw new AccessError(404, "NOT_FOUND");
   // The owner's user ID stays server-side; readers only learn whether they own the course.
-  const { ownerId, skillTreeEdges, upvotes, build, ...course } = row;
+  const { ownerId, skillTreeEdges, upvotes, build, modules, ...course } = row;
   const view = build ? buildView(build, new Date(), await hasUnlimitedAccess(actor)) : null;
   const track = await courseTrack(row.rootCourseId ?? row.id);
   return {
     ...course,
+    modules: modules.map((module) => ({
+      ...module,
+      lessons: module.lessons.map(({ quizModel, ...lesson }) => ({
+        ...lesson,
+        ...(quizModel === curatedArtifactModel ? { curatedQuiz: true as const } : {}),
+      })),
+    })),
     track,
     // Only a finished build has its final length: minutes grow as lessons are verified.
     shortForTrack:
@@ -175,11 +186,15 @@ export async function forkCourse(actor: string, id: string, ip: string) {
       await lock(tx, id);
       const src = await tx.course.findFirst({
         where: { id, ...readable(actor) },
+        include: { _count: { select: { lessons: true } } },
       });
       if (!src) throw new AccessError(404, "NOT_FOUND");
+      if (src._count.lessons > courseLessonLimit())
+        throw new AccessError(422, "FORK_LESSON_LIMIT");
       const {
         title,
         summary,
+        prerequisites,
         topic,
         level,
         steerDirection,
@@ -191,6 +206,7 @@ export async function forkCourse(actor: string, id: string, ip: string) {
         data: {
           title,
           summary,
+          prerequisites,
           topic,
           level,
           steerDirection,
@@ -254,7 +270,8 @@ export async function editCourse(
       },
     });
     if (!rows.length) throw new AccessError(404, "NOT_FOUND");
-    if (rows.length > 40) throw new AccessError(422, "TOO_MANY_LESSONS");
+    if (rows.length > courseLessonLimit())
+      throw new AccessError(422, "TOO_MANY_LESSONS");
     for (const row of rows) {
       if (row.contentCompleteness !== "FULL_TEXT")
         throw new AccessError(422, "SOURCE_TEXT_REQUIRED");

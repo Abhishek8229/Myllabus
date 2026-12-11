@@ -27,9 +27,12 @@ describe("planning prompts by course type", () => {
   it("plans a brief without a study budget (Deep Mastery) for full depth without filler", () => {
     const design = planningPrompt("design", brief);
     const module = planningPrompt("module", brief);
-    expect(design.version).toBe("backward-design.v4");
-    expect(module.version).toBe("backward-module.v8");
+    expect(design.version).toBe("backward-design.v8");
+    expect(module.version).toBe("backward-module.v10");
     expect(design.system.startsWith(v1.designPrompt)).toBe(true);
+    expect(design.system).toContain(
+      "Use an empty list when no background is needed.",
+    );
     expect(
       module.system.startsWith(v1.draftPrompt + moduleScope + integrationStage),
     ).toBe(true);
@@ -51,9 +54,10 @@ describe("planning prompts by course type", () => {
     } as const;
     const design = planningPrompt("design", budgeted);
     const module = planningPrompt("module", budgeted);
-    expect(design.version).toBe("backward-design.v3");
-    expect(module.version).toBe("backward-module.v7");
+    expect(design.version).toBe("backward-design.v7");
+    expect(module.version).toBe("backward-module.v9");
     expect(design.system.startsWith(v1.designPrompt)).toBe(true);
+    expect(design.system).toContain("List in prerequisites");
     expect(module.system.startsWith(v1.draftPrompt)).toBe(true);
     expect(module.system).toContain(moduleScope);
     expect(module.system).toContain(integrationStage);

@@ -17,9 +17,10 @@ export const sourceKinds = [
   "qa",
   "wiki",
   "repo",
+  "other",
 ] as const;
 export type SourceKind = (typeof sourceKinds)[number];
-export const sourceFilters = [...sourceKinds, "other"] as const;
+export const sourceFilters = sourceKinds;
 /** Course tracks in library rank order. A course's track is its course type at intake. */
 export const courseTracks = [
   "DEEP_MASTERY",
@@ -106,7 +107,8 @@ export async function searchCourses(
   const rows = await getDatabase().$queryRaw<(BrowseRow & { total: number })[]>`
       WITH eligible AS (
         SELECT c.id, c.level::text AS level_key, shape.platform, shape.track,
-          mix."lessonCount", array_remove(mix.kinds, 'other') AS "sourceMix",
+          mix."lessonCount",
+          CASE WHEN mix.interactive THEN mix.kinds ELSE array_remove(mix.kinds, 'other') END AS "sourceMix",
           CASE ${sort}
             WHEN 'top' THEN c.upvote_count::double precision
             WHEN 'new' THEN extract(epoch FROM c.published_at)::double precision
@@ -125,15 +127,22 @@ export async function searchCourses(
               FROM generation_jobs j WHERE j.course_id=coalesce(c.root_course_id, c.id)
             ), 'DEEP_MASTERY') AS track
         ) shape
-        -- The filter also matches unmapped lesson types. Ranking and badges use the named kinds.
+        -- Supplementary resources count toward the mix without inflating the lesson count.
         CROSS JOIN LATERAL (
-          SELECT count(*)::int AS "lessonCount", coalesce(array_agg(DISTINCT CASE source_type
+          SELECT count(*) FILTER (WHERE primary_source)::int AS "lessonCount",
+            bool_or(source_type = 'INTERACTIVE_RESOURCE') AS interactive,
+            coalesce(array_agg(DISTINCT CASE source_type
                 WHEN 'YOUTUBE_VIDEO' THEN 'video' WHEN 'GITHUB_README' THEN 'repo'
                 WHEN 'WEB_ARTICLE' THEN 'article' WHEN 'DEV_ARTICLE' THEN 'article'
                 WHEN 'OPENALEX_ABSTRACT' THEN 'paper' WHEN 'ARXIV_ABSTRACT' THEN 'paper'
                 WHEN 'STACKEXCHANGE_ANSWER' THEN 'qa' WHEN 'WIKIPEDIA_ARTICLE' THEN 'wiki'
                 ELSE 'other' END), ARRAY[]::text[]) AS kinds
-          FROM lessons WHERE course_id=c.id
+          FROM (
+            SELECT source_type, true AS primary_source FROM lessons WHERE course_id=c.id
+            UNION ALL
+            SELECT a.source_type, false FROM lesson_alternates a
+            JOIN lessons l ON l.id=a.lesson_id WHERE l.course_id=c.id
+          ) sources
         ) mix
         WHERE c.status='PUBLISHED' AND c.visibility='PUBLIC' AND c.deleted_at IS NULL
           AND (${level ?? null}::course_level IS NULL OR c.level=${level ?? null}::course_level)

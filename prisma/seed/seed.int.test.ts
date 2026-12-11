@@ -1,24 +1,44 @@
-// `pnpm db:seed` on a freshly migrated database: the Prisma CLI runs the configured seed command,
-// a second run changes nothing, and the catalog is served by the public library API and used as
-// a course cache.
+// Exercise the Prisma CLI entry points against a freshly migrated database.
 import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { findCourseMatch, learnerHistory, submitCourse } from "@myllabus/core";
+import {
+  forkCourse,
+  getLessonQuiz,
+  gradeLessonQuiz,
+  lessonDetail,
+  prepareTutor,
+  readCourse,
+  sourceFilters,
+} from "@myllabus/core";
 import { closeDatabase, getDatabase } from "@myllabus/db";
 import { closeRedis } from "@myllabus/queue";
 import { GET as browse } from "../../apps/web/src/app/api/courses/route.ts";
-import { GET as readCourse } from "../../apps/web/src/app/api/courses/[id]/route.ts";
-import { GET as quiz } from "../../apps/web/src/app/api/lessons/[id]/quiz/route.ts";
-import { seedCourses } from "./courses.ts";
+import {
+  courseCalendar,
+  courseMarkdown,
+} from "../../apps/web/src/features/roadmap/export.ts";
+import { computeStates } from "../../apps/web/src/features/roadmap/node-state.ts";
+import { advancedDsaCpp } from "../flagships/advanced-dsa-cpp/course.ts";
+import { aiEngineering } from "../flagships/ai-engineering/course.ts";
+import { cloudEngineering } from "../flagships/cloud-engineering/course.ts";
+import { coreCs } from "../flagships/core-cs/course.ts";
+import { fullStackTypeScript } from "../flagships/full-stack-typescript/course.ts";
+import { systemDesign } from "../flagships/system-design/course.ts";
+import { buildQuiz } from "./seed.ts";
 
 const root = resolve(import.meta.dirname, "../..");
-function seed() {
-  // Exactly what `pnpm db:seed` runs; only the variables the seed needs are passed through.
+
+function seed(...args: string[]) {
   return execFileSync(
     process.execPath,
-    [resolve(root, "node_modules/prisma/build/index.js"), "db", "seed"],
+    [
+      resolve(root, "node_modules/prisma/build/index.js"),
+      "db",
+      "seed",
+      ...args,
+    ],
     {
       cwd: root,
       encoding: "utf8",
@@ -27,7 +47,7 @@ function seed() {
         PATH: process.env["PATH"] ?? "",
         DATABASE_URL: process.env["DATABASE_URL"] ?? "",
         GENERATION_MODE: "fixture",
-        COURSE_MAX_TOPICS: "40",
+        MAX_COURSE_LESSONS: "100",
       },
     },
   );
@@ -38,25 +58,18 @@ async function snapshot() {
   return {
     courses: await db.course.findMany({
       orderBy: { slug: "asc" },
-      select: {
-        id: true,
-        slug: true,
-        publishedAt: true,
-        updatedAt: true,
-        cacheKey: true,
+      include: {
+        modules: { orderBy: { position: "asc" } },
+        lessons: { orderBy: { slug: "asc" } },
       },
-    }),
-    lessons: await db.lesson.count(),
-    quizzes: await db.lesson.count({
-      where: { cachedQuizJson: { not: { equals: null } } },
     }),
     chunks: await db.lessonChunk.count(),
     edges: await db.skillTreeEdge.count(),
-    modules: await db.module.count(),
+    usage: await db.llmUsage.count(),
   };
 }
 
-const page = z.object({
+const libraryPage = z.object({
   items: z.array(
     z.object({
       id: z.uuid(),
@@ -68,206 +81,288 @@ const page = z.object({
     }),
   ),
 });
-const levelRank = { ADVANCED: 3, INTERMEDIATE: 2, BEGINNER: 1 } as const;
-const sourceKinds = (course: (typeof seedCourses)[number]) =>
-  new Set(course.modules.flatMap((m) => m.lessons.map((l) => l.source.type)))
-    .size;
-const request = (path: string) =>
-  new Request("http://localhost:3000" + path, {
-    headers: { "x-forwarded-for": "192.0.2.50" },
-  });
-const ctx = (id: string) => ({ params: Promise.resolve({ id }) });
 
-let first: Awaited<ReturnType<typeof snapshot>>;
-
-beforeAll(() => {
-  vi.stubEnv("GENERATION_MODE", "fixture");
-});
 afterAll(async () => {
-  try {
-    await closeDatabase();
-    closeRedis();
-  } finally {
-    vi.unstubAllEnvs();
-  }
+  await closeDatabase();
+  closeRedis();
+  vi.unstubAllEnvs();
 });
 
-describe("pnpm db:seed", () => {
-  it("creates the catalog once and changes nothing on a second run", async () => {
-    const output = seed();
-    for (const course of seedCourses)
-      expect(output).toContain("created   " + course.slug);
-    first = await snapshot();
-    const lessons = seedCourses.flatMap((c) =>
-      c.modules.flatMap((m) => m.lessons),
-    );
-    expect(first).toMatchObject({
-      lessons: lessons.length,
-      quizzes: lessons.filter((l) => l.quiz).length,
-      chunks: lessons.length,
-      edges: seedCourses.reduce((n, c) => n + c.edges.length, 0),
-    });
-    const again = seed();
-    for (const course of seedCourses)
-      expect(again).toContain("unchanged " + course.slug);
-    expect(await snapshot()).toEqual(first);
-  }, 120_000);
+it("publishes selected and full flagship batches without rewriting published courses", async () => {
+  expect(seed("--", "--course", advancedDsaCpp.slug)).toContain(
+    "created   " + advancedDsaCpp.slug,
+  );
+  const first = await snapshot();
+  expect(first.courses).toHaveLength(1);
+  expect(first.courses[0]).toMatchObject({
+    slug: advancedDsaCpp.slug,
+    status: "PUBLISHED",
+    visibility: "PUBLIC",
+    estimatedMinutes: 4370,
+    prerequisites: advancedDsaCpp.prerequisites,
+    embeddingModel: null,
+  });
+  const lessons = first.courses[0]?.lessons ?? [];
+  expect(lessons).toHaveLength(46);
+  expect(
+    lessons.filter((lesson) => lesson.sourceType === "YOUTUBE_VIDEO"),
+  ).toHaveLength(40);
+  expect(
+    lessons.every((lesson) => lesson.aiNotesMarkdown && lesson.cachedQuizJson),
+  ).toBe(true);
+  expect(first.usage).toBe(0);
 
-  it("serves the catalog as trending public courses with every source type", async () => {
+  const selected = seed("--", "--flagships", "--course", systemDesign.slug);
+  expect(selected).toContain("created   " + systemDesign.slug);
+  expect(selected).not.toContain(advancedDsaCpp.slug);
+  const published = await snapshot();
+  const dsa = published.courses.find(
+    ({ slug }) => slug === advancedDsaCpp.slug,
+  );
+  const design = published.courses.find(
+    ({ slug }) => slug === systemDesign.slug,
+  );
+  if (!dsa || !design) throw new Error("Published catalog is incomplete");
+  expect(dsa).toEqual(first.courses[0]);
+  expect(published.usage).toBe(0);
+  const expected = systemDesign.modules.flatMap((module) => module.lessons);
+
+  expect(seed("--", "--flagships", "--course", systemDesign.slug)).toContain(
+    "unchanged " + systemDesign.slug,
+  );
+  expect(seed("--", "--flagships", "--course", aiEngineering.slug)).toContain(
+    "created   " + aiEngineering.slug,
+  );
+  expect(
+    seed("--", "--flagships", "--course", fullStackTypeScript.slug),
+  ).toContain("created   " + fullStackTypeScript.slug);
+  expect(seed("--", "--flagships", "--course", coreCs.slug)).toContain(
+    "created   " + coreCs.slug,
+  );
+  const protectedCatalog = await snapshot();
+  expect(protectedCatalog.courses).toHaveLength(5);
+
+  const fullCatalog = seed();
+  expect(fullCatalog).toContain("unchanged " + advancedDsaCpp.slug);
+  expect(fullCatalog).toContain("unchanged " + systemDesign.slug);
+  expect(fullCatalog).toContain("unchanged " + aiEngineering.slug);
+  expect(fullCatalog).toContain("unchanged " + fullStackTypeScript.slug);
+  expect(fullCatalog).toContain("unchanged " + coreCs.slug);
+  expect(fullCatalog).toContain("created   " + cloudEngineering.slug);
+  const complete = await snapshot();
+  const ai = complete.courses.find(({ slug }) => slug === aiEngineering.slug);
+  const fullStack = complete.courses.find(
+    ({ slug }) => slug === fullStackTypeScript.slug,
+  );
+  const cs = complete.courses.find(({ slug }) => slug === coreCs.slug);
+  const cloud = complete.courses.find(
+    ({ slug }) => slug === cloudEngineering.slug,
+  );
+  if (!ai || !fullStack || !cs || !cloud)
+    throw new Error("Published catalog is incomplete");
+  expect(complete.courses.filter(({ id }) => id !== cloud.id)).toEqual(
+    protectedCatalog.courses,
+  );
+  expect(complete.usage).toBe(0);
+  expect(
+    seed("--", "--flagships", "--course", cloudEngineering.slug),
+  ).toContain("unchanged " + cloudEngineering.slug);
+  expect(await snapshot()).toEqual(complete);
+
+  for (const source of ["", ...sourceFilters, "readme"]) {
+    const url = new URL("http://localhost:3000/api/courses");
+    if (source) url.searchParams.set("source", source);
     const response = await browse(
-      request("/api/courses?sort=trending&limit=6"),
+      new Request(url, {
+        headers: { "x-forwarded-for": "192.0.2.50" },
+      }),
     );
     expect(response.status).toBe(200);
-    const { items } = page.parse(await response.json());
-    // Every starter course is an Ultimate (platform) Deep Mastery course, so the library ranks
-    // them by level, then by source variety, then newest first (the seed's listed order).
-    expect(items.every((c) => c.platform && c.track === "DEEP_MASTERY")).toBe(
-      true,
-    );
-    const ranked = seedCourses.toSorted(
-      (a, b) =>
-        levelRank[b.level] - levelRank[a.level] ||
-        sourceKinds(b) - sourceKinds(a),
-    );
-    expect(items.map((c) => c.title)).toEqual(ranked.map((c) => c.title));
-    expect(items.every((c) => c.lessonCount === 5)).toBe(true);
-    expect(new Set(items.flatMap((c) => c.sourceMix))).toEqual(
-      new Set(["article", "video", "repo"]),
-    );
-    const videos = page.parse(
-      await (await browse(request("/api/courses?source=video"))).json(),
-    );
-    expect(videos.items.map((c) => c.title)).toEqual([
-      "Machine learning foundations",
-    ]);
-    // "readme" is the earlier name of the repository filter and still works.
-    const [repos, readmes] = await Promise.all(
-      ["repo", "readme"].map(async (source) =>
-        page.parse(
-          await (await browse(request("/api/courses?source=" + source))).json(),
-        ),
-      ),
-    );
-    expect(readmes?.items).toEqual(repos?.items);
-    expect(repos?.items.length).toBeGreaterThan(0);
-  });
-
-  it("shows attribution and serves quizzes without answer keys", async () => {
-    const db = getDatabase();
-    const course = await db.course.findUniqueOrThrow({
-      where: { slug: "seed-machine-learning-foundations" },
-    });
-    const detail = z
-      .object({
-        modules: z.array(
-          z.object({
-            lessons: z.array(
-              z.object({
-                id: z.uuid(),
-                sourceUrl: z.string(),
-                sourceAuthor: z.string().nullable(),
-                sourceType: z.string(),
-                contentCompleteness: z.string(),
-              }),
-            ),
-          }),
-        ),
-        edges: z.array(z.object({ from: z.uuid(), to: z.uuid() })),
-      })
-      .parse(
-        await (
-          await readCourse(request("/api/courses/x"), ctx(course.id))
-        ).json(),
-      );
-    const lessons = detail.modules.flatMap((m) => m.lessons);
-    expect(
-      lessons.every(
-        (l) => l.sourceUrl.startsWith("https://") && l.sourceAuthor,
-      ),
-    ).toBe(true);
-    expect(detail.edges).toHaveLength(4);
-    for (const lesson of lessons) {
-      const response = await quiz(
-        request("/api/lessons/x/quiz"),
-        ctx(lesson.id),
-      );
-      if (lesson.contentCompleteness === "FULL_TEXT") {
-        expect(response.status).toBe(200);
-        expect(await response.text()).not.toContain("correctChoiceId");
-      } else {
-        expect(lesson.sourceType).toBe("YOUTUBE_VIDEO");
-        expect(response.status).toBe(404);
-      }
-    }
-  });
-
-  it("answers matching intakes from the seeded catalog by exact and semantic lookup", async () => {
-    const db = getDatabase();
-    await db.user.create({
-      data: {
-        id: "seed-learner",
-        name: "Learner",
-        email: "seed-learner@example.test",
-      },
-    });
-    const rust = await db.course.findUniqueOrThrow({
-      where: { slug: "seed-rust-ownership-and-borrowing" },
-    });
-    const outcomes = [];
-    for (const topic of [
-      "Rust ownership and borrowing",
-      "Rust ownership & borrowing",
-    ]) {
-      const result = await submitCourse("seed-learner", { topic });
-      if (!result.ok) throw new Error(result.error);
-      outcomes.push(
-        await db.courseRequest.findUniqueOrThrow({
-          where: { id: result.requestId },
-          select: { resolution: true, courseId: true },
+    const { items } = libraryPage.parse(await response.json());
+    expect(items).toHaveLength(6);
+    expect(items).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: dsa.id,
+          title: advancedDsaCpp.title,
+          lessonCount: 46,
         }),
-      );
-    }
-    expect(outcomes).toEqual([
-      { resolution: "EXACT_CACHE_HIT", courseId: rust.id },
-      { resolution: "SEMANTIC_CACHE_HIT", courseId: rust.id },
-    ]);
-    expect(await db.generationJob.count()).toBe(0);
-  });
-
-  it("matches searched topics to the seeded catalog and tells brand-new learners from returning ones", async () => {
-    const db = getDatabase();
-    await db.user.create({
-      data: { id: "fresh-learner", name: "Fresh", email: "fresh@example.test" },
-    });
-    const [postgres, rust] = await Promise.all(
-      [
-        "seed-postgresql-query-performance",
-        "seed-rust-ownership-and-borrowing",
-      ].map((slug) =>
-        db.course.findUniqueOrThrow({ where: { slug }, select: { id: true } }),
-      ),
+        expect.objectContaining({
+          id: design.id,
+          title: systemDesign.title,
+          lessonCount: expected.length,
+        }),
+        expect.objectContaining({
+          id: ai.id,
+          title: aiEngineering.title,
+          lessonCount: ai.lessons.length,
+        }),
+        expect.objectContaining({
+          id: fullStack.id,
+          title: fullStackTypeScript.title,
+          lessonCount: fullStack.lessons.length,
+        }),
+        expect.objectContaining({
+          id: cs.id,
+          title: coreCs.title,
+          lessonCount: cs.lessons.length,
+        }),
+        expect.objectContaining({
+          id: cloud.id,
+          title: cloudEngineering.title,
+          lessonCount: cloud.lessons.length,
+        }),
+      ]),
     );
-    const match = async (topic: string) => {
-      const result = await findCourseMatch(
-        "fresh-learner",
-        "203.0.113.9",
-        topic,
-      );
-      if (!result.ok) throw new Error(result.error);
-      return result.value?.id ?? null;
-    };
-    expect(await match("PostgreSQL query performance")).toBe(postgres?.id);
-    expect(await match("PostgreSQL query tuning")).toBe(postgres?.id);
-    expect(await match("Rust ownership & borrowing")).toBe(rust?.id);
-    expect(await match("Rust for embedded systems")).toBeNull();
-    expect(await match("Watercolor landscapes")).toBeNull();
-    // Matching only reads: no request, enrollment or generation is created.
-    expect(await learnerHistory("fresh-learner")).toEqual({
-      enrolled: 0,
-      built: 0,
-    });
-    const returning = await learnerHistory("seed-learner");
-    expect(returning.enrolled).toBeGreaterThan(0);
-    expect(returning.built).toBeGreaterThan(0);
+    for (const item of items) {
+      expect(item).toMatchObject({ platform: true, track: "DEEP_MASTERY" });
+      expect(new Set(item.sourceMix)).toEqual(new Set(sourceFilters));
+    }
+  }
+
+  vi.stubEnv("GENERATION_MODE", "fixture");
+  vi.stubEnv("QUIZ_GENERATION_ENABLED", "false");
+  vi.stubEnv("MAX_COURSE_LESSONS", "100");
+  const ip = "192.0.2.51";
+  const roadmap = await readCourse(null, design.id, ip);
+  if (!roadmap.ok) throw new Error(roadmap.error);
+  const course = roadmap.value;
+  expect(course).toMatchObject({
+    status: "PUBLISHED",
+    visibility: "PUBLIC",
+    build: null,
+    prerequisites: systemDesign.prerequisites,
+    track: "DEEP_MASTERY",
   });
-});
+  const nodes = course.modules.flatMap(({ lessons }) => lessons);
+  expect(nodes.map(({ title }) => title)).toEqual(
+    expected.map(({ title }) => title),
+  );
+  expect(nodes.map(({ sourceUrl }) => sourceUrl)).toEqual(
+    expected.map(({ source }) => source.url),
+  );
+  expect(nodes.every(({ curatedQuiz }) => curatedQuiz)).toBe(true);
+  const byKey = new Map(expected.map(({ key }, i) => [key, nodes[i]?.id]));
+  expect(course.edges).toHaveLength(nodes.length - 1);
+  expect(course.edges).toEqual(
+    expect.arrayContaining(
+      systemDesign.edges.map(([from, to]) => ({
+        from: byKey.get(from),
+        to: byKey.get(to),
+      })),
+    ),
+  );
+  const { states } = computeStates(course, {});
+  const firstNode = nodes[0];
+  const secondNode = nodes[1];
+  if (!firstNode || !secondNode) throw new Error("Missing first roadmap nodes");
+  expect(states.get(firstNode.id)).toBe("available");
+  expect(states.get(secondNode.id)).toBe("locked");
+
+  const capstone = design.lessons.find(({ slug }) => slug === "cap-defense");
+  const reading = design.lessons.find(({ slug }) => slug === "pagination-qa");
+  const authoredQuiz = expected.find(({ key }) => key === "cap-defense")?.quiz;
+  if (!capstone || !reading || !authoredQuiz)
+    throw new Error("Missing flagship artifacts");
+  const detail = await lessonDetail(null, capstone.id, ip);
+  if (!detail.ok) throw new Error(detail.error);
+  expect(detail.value.aiNotesMarkdown).toContain("Full-credit evidence");
+  expect(await getLessonQuiz(null, reading.id, ip)).toMatchObject({ ok: true });
+  const publicQuiz = await getLessonQuiz(null, capstone.id, ip);
+  if (!publicQuiz.ok) throw new Error(publicQuiz.error);
+  expect(publicQuiz.value.questions).toHaveLength(5);
+  for (const question of publicQuiz.value.questions)
+    expect(Object.keys(question).sort()).toEqual(["choices", "id", "prompt"]);
+  const answers = buildQuiz(authoredQuiz).questions.map(
+    ({ id, correctChoiceId }) => ({
+      questionId: id,
+      choiceId: correctChoiceId,
+    }),
+  );
+  const db = getDatabase();
+  const learner = await db.user.create({
+    data: {
+      id: "system-design-learner",
+      name: "Design learner",
+      email: "design@example.test",
+    },
+  });
+  expect(
+    await gradeLessonQuiz(learner.id, capstone.id, ip, { answers }),
+  ).toMatchObject({
+    ok: true,
+    value: { score: 100 },
+  });
+  const fork = await forkCourse(learner.id, course.id, ip);
+  if (!fork.ok) throw new Error(fork.error);
+  const copied = await readCourse(learner.id, fork.value.id, ip);
+  if (!copied.ok) throw new Error(copied.error);
+  expect(copied.value.edges).toHaveLength(course.edges.length);
+  const copies = copied.value.modules.flatMap(({ lessons }) => lessons);
+  expect(copies.map(({ sourceUrl }) => sourceUrl)).toEqual(
+    nodes.map(({ sourceUrl }) => sourceUrl),
+  );
+  const copiedCapstone = copies.at(-1);
+  if (!copiedCapstone) throw new Error("Missing capstone copy");
+  expect(await getLessonQuiz(learner.id, copiedCapstone.id, ip)).toMatchObject({
+    ok: true,
+  });
+  expect(await db.user.findUnique({ where: { id: learner.id } })).toMatchObject(
+    {
+      courseCredits: learner.courseCredits,
+    },
+  );
+  const markdown = courseMarkdown(
+    copied.value,
+    new Map(),
+    "https://myllabus.test",
+  );
+  for (const node of copies) {
+    expect(markdown).toContain(node.title);
+    expect(markdown).toContain(node.sourceUrl);
+  }
+  const calendar = courseCalendar(
+    copied.value,
+    new Map(),
+    {
+      days: [0, 1, 2, 3, 4, 5, 6],
+      time: "19:00",
+      minutesPerDay: 120,
+    },
+    "https://myllabus.test",
+  );
+  expect(calendar.match(/BEGIN:VEVENT/g)).toHaveLength(copies.length);
+
+  await db.lesson.update({
+    where: { id: copiedCapstone.id },
+    data: { quizModel: "fixture", contentCompleteness: "FULL_TEXT" },
+  });
+  const unavailable = { ok: false, status: 404, error: "QUIZ_UNAVAILABLE" };
+  expect(await getLessonQuiz(learner.id, copiedCapstone.id, ip)).toMatchObject(
+    unavailable,
+  );
+  expect(
+    await gradeLessonQuiz(learner.id, copiedCapstone.id, ip, { answers }),
+  ).toMatchObject(unavailable);
+  expect(await db.llmUsage.count()).toBe(0);
+
+  const tutor = await prepareTutor(
+    learner.id,
+    capstone.id,
+    {
+      message: "How should a buyer's ambiguous payment capture be reconciled?",
+    },
+    ip,
+  );
+  if (!tutor.ok) throw new Error(tutor.error);
+  const reply = await tutor.value();
+  expect(reply.onTopic).toBe(true);
+  expect(reply.citations).toHaveLength(1);
+  const citation = await db.lessonChunk.findFirst({
+    where: { id: { in: reply.citations }, lessonId: capstone.id },
+  });
+  expect(citation?.text).toContain("capture");
+  expect(await db.llmUsage.count({ where: { operation: "EMBEDDING" } })).toBe(
+    0,
+  );
+}, 120_000);

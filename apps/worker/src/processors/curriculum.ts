@@ -11,7 +11,7 @@ import {
   draftModule,
   evidenceSchema,
   ProviderCapExceeded,
-  syllabusSchema,
+  approvedSyllabusSchema,
   vectorModelName,
 } from "@myllabus/ai";
 import type { Brief, EvidenceRecord, Syllabus } from "@myllabus/ai";
@@ -264,7 +264,7 @@ export async function approvedSnapshot(
 ) {
   return cachedValue(
     "generation:" + id + ":curriculum-v2-introductions",
-    syllabusSchema,
+    approvedSyllabusSchema,
     86400,
     async () => {
       const job = await getDatabase().generationJob.findUniqueOrThrow({
@@ -281,7 +281,7 @@ export async function approvedSnapshot(
           requestedEdition: null,
           entryCapabilityIds: [],
           asOf: job.createdAt.toISOString().slice(0, 10),
-          maxTopics: generationConfig().COURSE_MAX_TOPICS,
+          maxTopics: generationConfig().MAX_COURSE_LESSONS,
         },
       );
       const { evidence, days } = await grounding(id, brief, transport);
@@ -407,6 +407,7 @@ export async function approvedSnapshot(
             const previous = {
               title: s.title,
               summary: s.summary,
+              prerequisites: s.prerequisites,
               modules: s.modules,
               capabilities: s.capabilities,
               assessmentSpecs: s.assessmentSpecs,

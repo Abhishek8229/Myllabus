@@ -146,7 +146,7 @@ export function assignResources<C extends PoolCandidate>(
       if (!choice || choice.score < matchThreshold) continue;
       const { candidate, score } = choice;
       const alignment = score * 2 + Number(score === best[j]);
-      // At most 40 primaries and 80 alternates; a higher-order unit dominates every lower tier.
+      // One primary and two alternates per topic; the primary terms dominate lower tiers.
       const utility = primary ? 1e12 + alignment * 1e6 : alignment;
       choices.push({
         topic,
