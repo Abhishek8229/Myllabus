@@ -8,18 +8,31 @@ export type ApiResult<T> = { ok: true; data: T; status: number } | ApiFailure;
 
 /** Why the input guard refused a field. Mirrors `GuardNotice` in packages/core. */
 export const guardNoticeSchema = z.object({
-  field: z.enum(["topic", "search", "priorKnowledge", "steerDirection", "tutorMessage", "title"]),
+  field: z.enum([
+    "topic",
+    "search",
+    "priorKnowledge",
+    "steerDirection",
+    "tutorMessage",
+    "title",
+  ]),
   verdict: z.enum(["TOO_BROAD", "UNSAFE_EXPLICIT", "INVALID_OR_INJECTION"]),
   suggestions: z.array(z.string().max(80)).max(4),
   selfHarm: z.boolean(),
 });
 export type GuardNotice = z.infer<typeof guardNoticeSchema>;
-const errorBody = z.object({ error: z.string(), guard: guardNoticeSchema.optional() });
+const errorBody = z.object({
+  error: z.string(),
+  guard: guardNoticeSchema.optional(),
+});
 /** The failure fields of an error body, keeping a guard notice when the server sent one. */
 function failureOf(body: unknown) {
   const parsed = errorBody.safeParse(body);
   if (!parsed.success) return { error: "UNAVAILABLE" };
-  return { error: parsed.data.error, ...(parsed.data.guard ? { guard: parsed.data.guard } : {}) };
+  return {
+    error: parsed.data.error,
+    ...(parsed.data.guard ? { guard: parsed.data.guard } : {}),
+  };
 }
 
 function retryAfterOf(response: Response) {
@@ -48,7 +61,8 @@ export async function request<T>(
   } catch {
     return { ok: false, status: 0, error: "OFFLINE" };
   }
-  const isJson = response.headers.get("content-type")?.includes("application/json") ?? false;
+  const isJson =
+    response.headers.get("content-type")?.includes("application/json") ?? false;
   const retryAfter = retryAfterOf(response);
   if (!isJson) {
     return {
@@ -68,7 +82,8 @@ export async function request<T>(
     };
   }
   const parsed = schema.safeParse(body);
-  if (!parsed.success) return { ok: false, status: response.status, error: "INVALID_RESPONSE" };
+  if (!parsed.success)
+    return { ok: false, status: response.status, error: "INVALID_RESPONSE" };
   return { ok: true, data: parsed.data, status: response.status };
 }
 
@@ -84,23 +99,52 @@ export const intakeInput = z.object({
 export type IntakeInput = z.infer<typeof intakeInput>;
 
 const generateResponse = z.union([
-  z.object({ ok: z.literal(true), requestId: z.uuid(), minRevealAt: z.string() }),
-  z.object({ ok: z.literal(false), error: z.string(), guard: guardNoticeSchema.optional() }),
+  z.object({
+    ok: z.literal(true),
+    requestId: z.uuid(),
+    minRevealAt: z.string(),
+  }),
+  z.object({
+    ok: z.literal(false),
+    error: z.string(),
+    guard: guardNoticeSchema.optional(),
+  }),
 ]);
 
 /**
  * POST /api/courses/generate. 202 on success, 422 with `{ ok: false, error }` for intake problems,
  * including `guard` when the input guard refused a field.
  */
-export async function generateCourse(input: IntakeInput): Promise<ApiResult<{ requestId: string; minRevealAt: string }>> {
-  const result = await request("/api/courses/generate", generateResponse, { method: "POST", json: input });
+export async function generateCourse(
+  input: IntakeInput,
+): Promise<ApiResult<{ requestId: string; minRevealAt: string }>> {
+  const result = await request("/api/courses/generate", generateResponse, {
+    method: "POST",
+    json: input,
+  });
   if (!result.ok) return result;
-  if (!result.data.ok) return { ok: false, status: 422, error: result.data.error, ...(result.data.guard ? { guard: result.data.guard } : {}) };
-  return { ok: true, status: result.status, data: { requestId: result.data.requestId, minRevealAt: result.data.minRevealAt } };
+  if (!result.data.ok)
+    return {
+      ok: false,
+      status: 422,
+      error: result.data.error,
+      ...(result.data.guard ? { guard: result.data.guard } : {}),
+    };
+  return {
+    ok: true,
+    status: result.status,
+    data: {
+      requestId: result.data.requestId,
+      minRevealAt: result.data.minRevealAt,
+    },
+  };
 }
 
 const failureDetailSchema = buildDiagnosticSchema.extend({ label: z.string() });
-export type FailureDetail = Pick<z.infer<typeof failureDetailSchema>, "label" | "code">;
+export type FailureDetail = Pick<
+  z.infer<typeof failureDetailSchema>,
+  "label" | "code"
+>;
 
 export const progressSchema = z.object({
   minRevealAt: z.string(),
@@ -116,19 +160,26 @@ export type Progress = z.infer<typeof progressSchema>;
 
 /** GET /api/requests/[id]: polling fallback for the SSE stream. */
 export function fetchProgress(id: string) {
-  return request(`/api/requests/${encodeURIComponent(id)}`, progressSchema, { cache: "no-store" });
+  return request(`/api/requests/${encodeURIComponent(id)}`, progressSchema, {
+    cache: "no-store",
+  });
 }
 
 const versionSchema = z.object({ id: z.string(), version: z.number() });
 
 /** DELETE /api/courses/[id] with the current version. Soft-deletes an owned fork. */
 export function deleteCourse(id: string, version: number) {
-  return request(`/api/courses/${encodeURIComponent(id)}`, versionSchema, { method: "DELETE", json: { version } });
+  return request(`/api/courses/${encodeURIComponent(id)}`, versionSchema, {
+    method: "DELETE",
+    json: { version },
+  });
 }
 
 /** POST /api/courses/[id]/fork. Server Actions are preferred in components; this is the HTTP twin. */
 export function forkCourseHttp(id: string) {
-  return request(`/api/courses/${encodeURIComponent(id)}/fork`, versionSchema, { method: "POST" });
+  return request(`/api/courses/${encodeURIComponent(id)}/fork`, versionSchema, {
+    method: "POST",
+  });
 }
 
 const courseSummary = z.object({
@@ -139,34 +190,53 @@ const courseSummary = z.object({
   visibility: z.enum(["PUBLIC", "UNLISTED", "PRIVATE"]),
   version: z.number(),
   isOwner: z.boolean().optional(),
-  modules: z.array(z.object({ lessons: z.array(z.object({ id: z.string() })) })),
+  modules: z.array(
+    z.object({ lessons: z.array(z.object({ id: z.string() })) }),
+  ),
 });
 export type CourseSummary = z.infer<typeof courseSummary>;
 
 /** GET /api/courses/[id]: readable curriculum (owners also see their drafts and private forks). */
 export function fetchCourse(id: string) {
-  return request(`/api/courses/${encodeURIComponent(id)}`, courseSummary, { cache: "no-store" });
+  return request(`/api/courses/${encodeURIComponent(id)}`, courseSummary, {
+    cache: "no-store",
+  });
 }
 
-export const tutorReply = z.object({ answer: z.string(), citations: z.array(z.string()), onTopic: z.boolean().optional() });
+export const tutorReply = z.object({
+  answer: z.string(),
+  citations: z.array(z.string()),
+  onTopic: z.boolean().optional(),
+});
 export type TutorReply = z.infer<typeof tutorReply>;
 
 /**
  * POST /api/tutor/[lessonId]. The route admits the request, then holds an SSE stream open with
  * heartbeats until one `reply` (or `error`) event arrives. JSON responses are admission failures.
  */
-export async function askTutor(lessonId: string, message: string, signal?: AbortSignal): Promise<ApiResult<TutorReply>> {
+export async function askTutor(
+  lessonId: string,
+  message: string,
+  signal?: AbortSignal,
+): Promise<ApiResult<TutorReply>> {
   let response: Response;
   try {
     response = await fetch(`/api/tutor/${encodeURIComponent(lessonId)}`, {
       method: "POST",
       credentials: "same-origin",
-      headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "text/event-stream",
+      },
       body: JSON.stringify({ message }),
       ...(signal ? { signal } : {}),
     });
   } catch {
-    return { ok: false, status: 0, error: signal?.aborted ? "ABORTED" : "OFFLINE" };
+    return {
+      ok: false,
+      status: 0,
+      error: signal?.aborted ? "ABORTED" : "OFFLINE",
+    };
   }
   if (!response.headers.get("content-type")?.includes("text/event-stream")) {
     const body: unknown = await response.json().catch(() => null);
@@ -194,9 +264,12 @@ export async function askTutor(lessonId: string, message: string, signal?: Abort
       const data = /^data: (.+)$/m.exec(block)?.[1];
       if (event === "reply" && data) {
         const parsed = tutorReply.safeParse(JSON.parse(data));
-        return parsed.success ? { ok: true, status: 200, data: parsed.data } : { ok: false, status: 503, error: "TUTOR_UNAVAILABLE" };
+        return parsed.success
+          ? { ok: true, status: 200, data: parsed.data }
+          : { ok: false, status: 503, error: "TUTOR_UNAVAILABLE" };
       }
-      if (event === "error") return { ok: false, status: 503, error: "TUTOR_UNAVAILABLE" };
+      if (event === "error")
+        return { ok: false, status: 503, error: "TUTOR_UNAVAILABLE" };
       split = buffer.indexOf("\n\n");
     }
   }
@@ -215,12 +288,16 @@ export const courseCard = z.object({
   upvoteCount: z.number(),
   forkCount: z.number(),
   enrollmentCount: z.number(),
-  sourceMix: z.array(z.enum(["video", "article", "paper", "qa", "wiki", "repo", "other"])),
+  sourceMix: z.array(
+    z.enum(["video", "article", "paper", "qa", "wiki", "repo", "other"]),
+  ),
   kind: z.enum(["CANONICAL", "FORK"]),
   /** An official Powered by Myllabus (Ultimate) course from the starter catalog. */
   platform: z.boolean(),
   track: z.enum(["DEEP_MASTERY", "ESSENTIALS", "CRASH_COURSE"]),
-  forkedFrom: z.object({ id: z.string(), title: z.string(), owner: z.string().nullable() }).nullable(),
+  forkedFrom: z
+    .object({ id: z.string(), title: z.string(), owner: z.string().nullable() })
+    .nullable(),
   viewerUpvoted: z.boolean(),
 });
 export type CourseCard = z.infer<typeof courseCard>;
@@ -256,7 +333,12 @@ export function fetchCourseList(query: CourseListQuery) {
 
 export const inputCheckSchema = z.object({
   field: z.enum(["topic", "search"]),
-  verdict: z.enum(["BOUNDED_COURSE", "TOO_BROAD", "UNSAFE_EXPLICIT", "INVALID_OR_INJECTION"]),
+  verdict: z.enum([
+    "BOUNDED_COURSE",
+    "TOO_BROAD",
+    "UNSAFE_EXPLICIT",
+    "INVALID_OR_INJECTION",
+  ]),
   blocked: z.boolean(),
   suggestions: z.array(z.string().max(80)).max(4),
   selfHarm: z.boolean(),
@@ -265,20 +347,32 @@ export type InputCheck = z.infer<typeof inputCheckSchema>;
 
 /** POST /api/guard: screen a submitted topic or search before acting on it. */
 export function checkInput(field: "topic" | "search", text: string) {
-  return request("/api/guard", inputCheckSchema, { method: "POST", json: { field, text } });
+  return request("/api/guard", inputCheckSchema, {
+    method: "POST",
+    json: { field, text },
+  });
 }
 
 /** The notice to show for a check, or null when the text is fine. */
 export function noticeFromCheck(check: InputCheck): GuardNotice | null {
   if (check.verdict === "BOUNDED_COURSE") return null;
-  return { field: check.field, verdict: check.verdict, suggestions: check.suggestions, selfHarm: check.selfHarm };
+  return {
+    field: check.field,
+    verdict: check.verdict,
+    suggestions: check.suggestions,
+    selfHarm: check.selfHarm,
+  };
 }
 
 /** POST / DELETE /api/courses/[id]/upvote (Stage 5). */
 export function setUpvote(id: string, upvoted: boolean) {
-  return request(`/api/courses/${encodeURIComponent(id)}/upvote`, z.object({ upvoteCount: z.number() }), {
-    method: upvoted ? "POST" : "DELETE",
-  });
+  return request(
+    `/api/courses/${encodeURIComponent(id)}/upvote`,
+    z.object({ upvoteCount: z.number() }),
+    {
+      method: upvoted ? "POST" : "DELETE",
+    },
+  );
 }
 
 const quizQuestion = z.object({
@@ -286,7 +380,10 @@ const quizQuestion = z.object({
   prompt: z.string(),
   choices: z.array(z.object({ id: z.string(), text: z.string() })).length(4),
 });
-export const quizSchema = z.object({ version: z.number(), questions: z.array(quizQuestion) });
+export const quizSchema = z.object({
+  version: z.number(),
+  questions: z.array(quizQuestion),
+});
 export type QuizView = z.infer<typeof quizSchema>;
 export const quizResult = z.object({
   score: z.number(),
@@ -306,19 +403,35 @@ export type QuizResult = z.infer<typeof quizResult>;
 
 /** GET /api/lessons/[id]/quiz (Stage 5): questions without the answer key. */
 export function fetchQuiz(lessonId: string) {
-  return request(`/api/lessons/${encodeURIComponent(lessonId)}/quiz`, quizSchema);
+  return request(
+    `/api/lessons/${encodeURIComponent(lessonId)}/quiz`,
+    quizSchema,
+  );
 }
 
 /** POST /api/lessons/[id]/quiz/attempts (Stage 5): server-side grading. */
-export function submitQuiz(lessonId: string, answers: { questionId: string; choiceId: string }[]) {
-  return request(`/api/lessons/${encodeURIComponent(lessonId)}/quiz/attempts`, quizResult, { method: "POST", json: { answers } });
+export function submitQuiz(
+  lessonId: string,
+  answers: { questionId: string; choiceId: string }[],
+) {
+  return request(
+    `/api/lessons/${encodeURIComponent(lessonId)}/quiz/attempts`,
+    quizResult,
+    { method: "POST", json: { answers } },
+  );
 }
 
 export const lessonDetail = z.object({
   transcriptOrMarkdown: z.string().nullable(),
   aiNotesMarkdown: z.string().nullable(),
   practiceLinks: z.array(
-    z.object({ id: z.string(), provider: z.string(), title: z.string(), url: z.string(), difficulty: z.string().nullable() }),
+    z.object({
+      id: z.string(),
+      provider: z.string(),
+      title: z.string(),
+      url: z.string(),
+      difficulty: z.string().nullable(),
+    }),
   ),
 });
 export type LessonDetail = z.infer<typeof lessonDetail>;
@@ -386,13 +499,19 @@ export function fetchNotes(lessonId: string) {
     personalNote,
   );
 }
-export function saveNotesRemote(lessonId: string, markdown: string, options: { keepalive?: boolean } = {}) {
+export function saveNotesRemote(
+  lessonId: string,
+  markdown: string,
+  options: { keepalive?: boolean } = {},
+) {
   // keepalive lets a save started while the page unloads finish after it is gone.
   const keepalive = options.keepalive ? { keepalive: true } : {};
   return request(
     `/api/lessons/${encodeURIComponent(lessonId)}/notes`,
     personalNote,
-    markdown ? { method: "PUT", json: { markdown }, ...keepalive } : { method: "DELETE", ...keepalive },
+    markdown
+      ? { method: "PUT", json: { markdown }, ...keepalive }
+      : { method: "DELETE", ...keepalive },
   );
 }
 
@@ -408,19 +527,27 @@ export function fetchLimits() {
   return request("/api/me/limits", limitsSchema, { cache: "no-store" });
 }
 export function redeemLifetimePromo(code: string) {
-  return request("/api/me/promo", limitsSchema.extend({
-    pack: z.enum(["developer", "starter", "builder"]),
-    applied: z.boolean(),
-  }), { method: "POST", json: { code } });
+  return request(
+    "/api/me/promo",
+    limitsSchema.extend({
+      pack: z.enum(["developer", "starter", "builder"]),
+      applied: z.boolean(),
+    }),
+    { method: "POST", json: { code } },
+  );
 }
 
 export function createRazorpayOrder(packId: BillingPack) {
-  return request("/api/billing/razorpay/order", z.object({
-    orderId: z.string(),
-    amount: z.number().int().positive(),
-    currency: z.literal("INR"),
-    keyId: z.string(),
-  }), { method: "POST", json: { packId } });
+  return request(
+    "/api/billing/razorpay/order",
+    z.object({
+      orderId: z.string(),
+      amount: z.number().int().positive(),
+      currency: z.literal("INR"),
+      keyId: z.string(),
+    }),
+    { method: "POST", json: { packId } },
+  );
 }
 
 export const razorpayProof = z.object({
@@ -429,10 +556,14 @@ export const razorpayProof = z.object({
   razorpay_signature: z.string(),
 });
 export function verifyRazorpayOrder(proof: z.infer<typeof razorpayProof>) {
-  return request("/api/billing/razorpay/verify", z.discriminatedUnion("status", [
-    z.object({ status: z.literal("pending") }),
-    z.object({ status: z.literal("paid"), balances: limitsSchema }),
-  ]), { method: "POST", json: proof });
+  return request(
+    "/api/billing/razorpay/verify",
+    z.discriminatedUnion("status", [
+      z.object({ status: z.literal("pending") }),
+      z.object({ status: z.literal("paid"), balances: limitsSchema }),
+    ]),
+    { method: "POST", json: proof },
+  );
 }
 const dashboardSchema = z.object({
   learning: z.array(
@@ -485,7 +616,14 @@ export const buildSchema = z.object({
   pendingCount: z.number(),
   unavailableCount: z.number(),
   sessionEndsAt: z.string(),
-  pauseReason: z.enum(["SESSION_TIMEOUT", "PROVIDER_EXHAUSTED", "BUDGET_EXHAUSTED", "BUILD_ERROR"]).nullable(),
+  pauseReason: z
+    .enum([
+      "SESSION_TIMEOUT",
+      "PROVIDER_EXHAUSTED",
+      "BUDGET_EXHAUSTED",
+      "BUILD_ERROR",
+    ])
+    .nullable(),
   exhaustedProvider: z.string().nullable(),
   pausedAt: z.string().nullable(),
   resumeAvailableAt: z.string().nullable(),
@@ -510,12 +648,20 @@ export type BuildState = z.infer<typeof buildSchema>;
 
 /** GET /api/courses/[id]/build: the master syllabus with each topic's build status. */
 export function fetchBuild(courseId: string) {
-  return request(`/api/courses/${encodeURIComponent(courseId)}/build`, buildSchema.nullable(), { cache: "no-store" });
+  return request(
+    `/api/courses/${encodeURIComponent(courseId)}/build`,
+    buildSchema.nullable(),
+    { cache: "no-store" },
+  );
 }
 
 /** POST /api/courses/[id]/build/resume: starts the next build session once it unlocks. */
 export function resumeBuild(courseId: string) {
-  return request(`/api/courses/${encodeURIComponent(courseId)}/build/resume`, buildSchema, { method: "POST" });
+  return request(
+    `/api/courses/${encodeURIComponent(courseId)}/build/resume`,
+    buildSchema,
+    { method: "POST" },
+  );
 }
 
 const serviceSchema = z.object({
@@ -549,25 +695,43 @@ export const fallbackSchema = z.object({
   services: z.array(serviceSchema),
   essentialDown: z.boolean(),
   blockedProvider: z.string().nullable(),
-  limited: z.object({ locked: z.boolean(), reason: z.enum(["essential-down", "healthy"]).nullable() }),
+  limited: z.object({
+    locked: z.boolean(),
+    reason: z.enum(["essential-down", "healthy"]).nullable(),
+  }),
   topic: z.string(),
   limitedSources: z.boolean(),
   queue: queueSchema.nullable(),
-  contact: z.object({ gmail: z.string().nullable(), linkedin: z.string().nullable(), promoEnabled: z.boolean() }),
+  contact: z.object({
+    gmail: z.string().nullable(),
+    linkedin: z.string().nullable(),
+    promoEnabled: z.boolean(),
+  }),
 });
 export type FallbackState = z.infer<typeof fallbackSchema>;
 /** When the API itself is down, the route still reports which core service failed. */
-const degradedSchema = z.object({ error: z.string(), services: z.array(serviceSchema) });
+const degradedSchema = z.object({
+  error: z.string(),
+  services: z.array(serviceSchema),
+});
 
 /** GET /api/requests/[id]/fallback. A 503 still carries the service list when it can. */
-export async function fetchFallback(requestId: string): Promise<ApiResult<FallbackState> & { services?: ServiceView[] }> {
+export async function fetchFallback(
+  requestId: string,
+): Promise<ApiResult<FallbackState> & { services?: ServiceView[] }> {
   const url = `/api/requests/${encodeURIComponent(requestId)}/fallback`;
   const result = await request(url, fallbackSchema, { cache: "no-store" });
   if (result.ok || result.status !== 503) return result;
   try {
-    const response = await fetch(url, { credentials: "same-origin", cache: "no-store", headers: { Accept: "application/json" } });
+    const response = await fetch(url, {
+      credentials: "same-origin",
+      cache: "no-store",
+      headers: { Accept: "application/json" },
+    });
     const parsed = degradedSchema.safeParse(await response.json());
-    return parsed.success ? { ...result, services: parsed.data.services } : result;
+    return parsed.success
+      ? { ...result, services: parsed.data.services }
+      : result;
   } catch {
     return result;
   }
@@ -575,15 +739,27 @@ export async function fetchFallback(requestId: string): Promise<ApiResult<Fallba
 
 /** POST (join) or DELETE (leave) /api/requests/[id]/queue. */
 export function setQueued(requestId: string, join: boolean) {
-  return request(`/api/requests/${encodeURIComponent(requestId)}/queue`, queueSchema.nullable(), { method: join ? "POST" : "DELETE" });
+  return request(
+    `/api/requests/${encodeURIComponent(requestId)}/queue`,
+    queueSchema.nullable(),
+    { method: join ? "POST" : "DELETE" },
+  );
 }
 
 /** POST /api/requests/[id]/promo with the builder's code. */
 export function redeemPromoCode(requestId: string, code: string) {
-  return request(`/api/requests/${encodeURIComponent(requestId)}/promo`, queueSchema.nullable(), { method: "POST", json: { code } });
+  return request(
+    `/api/requests/${encodeURIComponent(requestId)}/promo`,
+    queueSchema.nullable(),
+    { method: "POST", json: { code } },
+  );
 }
 
 /** POST /api/requests/[id]/limited: continue with the sources that still work. */
 export function continueLimited(requestId: string) {
-  return request(`/api/requests/${encodeURIComponent(requestId)}/limited`, z.object({ requestId: z.string() }), { method: "POST" });
+  return request(
+    `/api/requests/${encodeURIComponent(requestId)}/limited`,
+    z.object({ requestId: z.string() }),
+    { method: "POST" },
+  );
 }

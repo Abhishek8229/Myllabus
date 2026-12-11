@@ -2,7 +2,12 @@
 import { z } from "zod";
 import { accessConfig } from "@myllabus/config";
 import { getRedis, incrementWithExpiry, RateLimited } from "@myllabus/queue";
-import { accessUseCase, admit, AccessError, hasUnlimitedAccess } from "../courses/access.ts";
+import {
+  accessUseCase,
+  admit,
+  AccessError,
+  hasUnlimitedAccess,
+} from "../courses/access.ts";
 import type { Intake } from "../intake/brief.ts";
 import { screenByRules } from "./rules.ts";
 import {

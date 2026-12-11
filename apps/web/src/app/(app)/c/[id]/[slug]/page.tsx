@@ -12,7 +12,12 @@ interface Params {
 export async function generateMetadata({ params }: Params): Promise<Metadata> {
   const { id } = await params;
   const { result } = await loadCourse(id);
-  return result.ok ? { title: result.value.title, description: result.value.summary.slice(0, 160) } : { title: "Course" };
+  return result.ok
+    ? {
+        title: result.value.title,
+        description: result.value.summary.slice(0, 160),
+      }
+    : { title: "Course" };
 }
 
 export default async function Page({ params }: Params) {
@@ -24,7 +29,12 @@ export default async function Page({ params }: Params) {
       <>
         <PageHero compact title="Course" />
         <PageBody>
-          <StatusPanel status={result.status} error={result.error} retryAfter={"retryAfter" in result ? result.retryAfter : undefined} returnTo={`/c/${id}/${slug}`} />
+          <StatusPanel
+            status={result.status}
+            error={result.error}
+            retryAfter={"retryAfter" in result ? result.retryAfter : undefined}
+            returnTo={`/c/${id}/${slug}`}
+          />
         </PageBody>
       </>
     );
@@ -32,7 +42,11 @@ export default async function Page({ params }: Params) {
   const course = result.value;
   return (
     <>
-      <PageHero eyebrow={course.kind === "FORK" ? "Forked course" : "Course roadmap"} title={course.title} compact />
+      <PageHero
+        eyebrow={course.kind === "FORK" ? "Forked course" : "Course roadmap"}
+        title={course.title}
+        compact
+      />
       <PageBody className="motion-safe:animate-fade-up motion-safe:[animation-fill-mode:none]">
         <CourseView key={course.id} course={course} />
       </PageBody>

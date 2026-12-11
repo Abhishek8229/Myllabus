@@ -3,9 +3,17 @@ import { describe, expect, it, vi } from "vitest";
 import Page from "./page.tsx";
 
 vi.mock("../../../features/auth/session.ts", () => ({
-  requireViewer: () => Promise.resolve({ id: "u1", name: "Ada Lovelace", email: "ada@example.test", image: null }),
+  requireViewer: () =>
+    Promise.resolve({
+      id: "u1",
+      name: "Ada Lovelace",
+      email: "ada@example.test",
+      image: null,
+    }),
 }));
-vi.mock("../../../features/dashboard/dashboard.client.tsx", () => ({ Dashboard: () => null }));
+vi.mock("../../../features/dashboard/dashboard.client.tsx", () => ({
+  Dashboard: () => null,
+}));
 
 describe("/me header", () => {
   it("keeps Settings and leaves New course to the top navbar", async () => {

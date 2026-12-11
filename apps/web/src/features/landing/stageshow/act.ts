@@ -20,7 +20,9 @@ export type CursorKind = "pointer" | "hand" | "ibeam";
 /** A `data-target` name, or a point in stage pixels. */
 export type Target = string | Point;
 export type Patch<S> = Partial<S> | ((s: S) => Partial<S>);
-type StringKey<S> = { [K in keyof S]: S[K] extends string ? K : never }[keyof S];
+type StringKey<S> = {
+  [K in keyof S]: S[K] extends string ? K : never;
+}[keyof S];
 
 export interface Act<S> {
   readonly signal: AbortSignal;
@@ -35,7 +37,11 @@ export interface Act<S> {
   /** Move (if given a target) and press. The pressed target gets `data-pressed`. */
   click(to?: Target): Promise<void>;
   /** Type text into a string key of state, one character at a time. */
-  type(key: StringKey<S>, text: string, opts?: { intervalMs?: number }): Promise<void>;
+  type(
+    key: StringKey<S>,
+    text: string,
+    opts?: { intervalMs?: number },
+  ): Promise<void>;
   /** Where a target is now, in stage pixels. */
   rect(name: string): Rect;
 }
@@ -61,11 +67,18 @@ export function rectOf(root: HTMLElement, el: Element): Rect {
   const box = root.getBoundingClientRect();
   const scale = box.width / root.offsetWidth || 1;
   const r = el.getBoundingClientRect();
-  return { x: (r.left - box.left) / scale, y: (r.top - box.top) / scale, width: r.width / scale, height: r.height / scale };
+  return {
+    x: (r.left - box.left) / scale,
+    y: (r.top - box.top) / scale,
+    width: r.width / scale,
+    height: r.height / scale,
+  };
 }
 
-const easeInOutCubic = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
-const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+const easeInOutCubic = (t: number) =>
+  t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2;
+const clamp = (v: number, lo: number, hi: number) =>
+  Math.min(hi, Math.max(lo, v));
 // Uneven but repeatable typing rhythm, so every loop types the same way.
 const jitter = (i: number) => {
   const x = Math.sin(i * 12.9898) * 43758.5453;
@@ -110,7 +123,8 @@ export function createAct<S>(signal: AbortSignal, env: ActEnv<S>): Act<S> {
     }
   };
 
-  const targetEl = (t: Target): Element | null => (typeof t === "string" ? root.querySelector(`[data-target="${t}"]`) : null);
+  const targetEl = (t: Target): Element | null =>
+    typeof t === "string" ? root.querySelector(`[data-target="${t}"]`) : null;
 
   const resolve = (t: Target): Point => {
     if (typeof t !== "string") return t;
@@ -123,13 +137,15 @@ export function createAct<S>(signal: AbortSignal, env: ActEnv<S>): Act<S> {
   // Hover is the target and every data-target around it, as in a browser.
   const chain = (el: Element | null) => {
     const out: Element[] = [];
-    for (let n = el; n && n !== root; n = n.parentElement) if (n.hasAttribute("data-target")) out.push(n);
+    for (let n = el; n && n !== root; n = n.parentElement)
+      if (n.hasAttribute("data-target")) out.push(n);
     return out;
   };
   const hover = (el: Element | null) => {
     if (hovered === el) return;
     const next = chain(el);
-    for (const n of chain(hovered)) if (!next.includes(n)) n.removeAttribute("data-hover");
+    for (const n of chain(hovered))
+      if (!next.includes(n)) n.removeAttribute("data-hover");
     for (const n of next) n.setAttribute("data-hover", "");
     hovered = el;
   };
@@ -143,14 +159,24 @@ export function createAct<S>(signal: AbortSignal, env: ActEnv<S>): Act<S> {
       if (el.closest('[data-show="false"]')) continue;
       const r = rectOf(root, el);
       const value = el.dataset["cursor"];
-      if (p.x >= r.x && p.x <= r.x + r.width && p.y >= r.y && p.y <= r.y + r.height && (value === "hand" || value === "ibeam")) kind = value;
+      if (
+        p.x >= r.x &&
+        p.x <= r.x + r.width &&
+        p.y >= r.y &&
+        p.y <= r.y + r.height &&
+        (value === "hand" || value === "ibeam")
+      )
+        kind = value;
     }
     if (cursor.dataset["kind"] !== kind) cursor.dataset["kind"] = kind;
   };
 
   const put = (patch: Patch<S>) => {
     if (signal.aborted) return;
-    setState((s) => ({ ...s, ...(typeof patch === "function" ? patch(s) : patch) }));
+    setState((s) => ({
+      ...s,
+      ...(typeof patch === "function" ? patch(s) : patch),
+    }));
   };
 
   const act: Act<S> = {
@@ -190,13 +216,19 @@ export function createAct<S>(signal: AbortSignal, env: ActEnv<S>): Act<S> {
       const bow = Math.min(dist * 0.08, 24);
       const nx = -(end.y - from.y) / dist;
       const ny = (end.x - from.x) / dist;
-      await elapse(opts?.durationMs ?? clamp(260 + dist * 0.9, 300, 700), (t) => {
-        const e = easeInOutCubic(t);
-        const lift = Math.sin(Math.PI * e) * bow;
-        const p = { x: from.x + (end.x - from.x) * e + nx * lift, y: from.y + (end.y - from.y) * e + ny * lift };
-        place(p);
-        autoKind(p);
-      });
+      await elapse(
+        opts?.durationMs ?? clamp(260 + dist * 0.9, 300, 700),
+        (t) => {
+          const e = easeInOutCubic(t);
+          const lift = Math.sin(Math.PI * e) * bow;
+          const p = {
+            x: from.x + (end.x - from.x) * e + nx * lift,
+            y: from.y + (end.y - from.y) * e + ny * lift,
+          };
+          place(p);
+          autoKind(p);
+        },
+      );
       hover(dest);
     },
     async click(to) {

@@ -38,14 +38,29 @@ beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("fetch", (input: string, init: RequestInit = {}) => {
     const method = init.method ?? "GET";
-    const body = typeof init.body === "string" ? (JSON.parse(init.body) as { markdown: string }) : null;
-    sent.push({ url: input, method, markdown: body?.markdown ?? null, keepalive: init.keepalive === true });
+    const body =
+      typeof init.body === "string"
+        ? (JSON.parse(init.body) as { markdown: string })
+        : null;
+    sent.push({
+      url: input,
+      method,
+      markdown: body?.markdown ?? null,
+      keepalive: init.keepalive === true,
+    });
     if (method === "GET")
-      return Promise.resolve(Response.json({ markdown: stored.get(input) ?? "", updatedAt: null }));
-    if (failSaves) return Promise.resolve(Response.json({ error: "UNAVAILABLE" }, { status: 503 }));
+      return Promise.resolve(
+        Response.json({ markdown: stored.get(input) ?? "", updatedAt: null }),
+      );
+    if (failSaves)
+      return Promise.resolve(
+        Response.json({ error: "UNAVAILABLE" }, { status: 503 }),
+      );
     const markdown = body?.markdown ?? "";
     stored.set(input, markdown);
-    return Promise.resolve(Response.json({ markdown, updatedAt: "2026-12-11T12:00:00.000Z" }));
+    return Promise.resolve(
+      Response.json({ markdown, updatedAt: "2026-12-11T12:00:00.000Z" }),
+    );
   });
   container = document.createElement("div");
   document.body.append(container);
@@ -70,7 +85,9 @@ async function settle() {
 /** Renders the study tabs' notes panel, or another tab, which unmounts it. */
 async function show(tab: "notes" | "summary", lessonId: string) {
   await act(() => {
-    root.render(tab === "notes" ? <NotesPanel lessonId={lessonId} /> : <p>Summary</p>);
+    root.render(
+      tab === "notes" ? <NotesPanel lessonId={lessonId} /> : <p>Summary</p>,
+    );
     return Promise.resolve();
   });
   await settle();
@@ -83,7 +100,10 @@ function editor() {
 async function type(value: string) {
   const area = editor();
   await act(() => {
-    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(area, value);
+    Object.getOwnPropertyDescriptor(
+      HTMLTextAreaElement.prototype,
+      "value",
+    )?.set?.call(area, value);
     area.dispatchEvent(new Event("input", { bubbles: true }));
     return Promise.resolve();
   });
@@ -101,7 +121,12 @@ describe("My notes across study tab switches", () => {
     expect(saves()).toEqual([]);
     await show("summary", "lesson-a");
     expect(saves()).toEqual([
-      { url: lessonUrl("lesson-a"), method: "PUT", markdown: "Ownership moves values", keepalive: true },
+      {
+        url: lessonUrl("lesson-a"),
+        method: "PUT",
+        markdown: "Ownership moves values",
+        keepalive: true,
+      },
     ]);
     expect(stored.get(lessonUrl("lesson-a"))).toBe("Ownership moves values");
     // The pending debounce did not fire later and save a second time.
@@ -134,7 +159,10 @@ describe("My notes across study tab switches", () => {
       return Promise.resolve();
     });
     await settle();
-    expect(saves().at(-1)).toMatchObject({ method: "PUT", markdown: "Borrowing rules" });
+    expect(saves().at(-1)).toMatchObject({
+      method: "PUT",
+      markdown: "Borrowing rules",
+    });
     expect(stored.get(lessonUrl("lesson-b"))).toBe("Borrowing rules");
   });
 
@@ -147,7 +175,12 @@ describe("My notes across study tab switches", () => {
     });
     await settle();
     expect(saves()).toEqual([
-      { url: lessonUrl("lesson-c"), method: "PUT", markdown: "Lifetimes annotate references", keepalive: true },
+      {
+        url: lessonUrl("lesson-c"),
+        method: "PUT",
+        markdown: "Lifetimes annotate references",
+        keepalive: true,
+      },
     ]);
     // Once saved, switching tabs has nothing left to send.
     await show("summary", "lesson-c");

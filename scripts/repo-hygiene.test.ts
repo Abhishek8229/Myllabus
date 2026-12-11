@@ -4,14 +4,19 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const root = resolve(import.meta.dirname, "..");
-const tracked = execFileSync("git", ["ls-files", "-z"], { cwd: root, maxBuffer: 1 << 26 })
+const tracked = execFileSync("git", ["ls-files", "-z"], {
+  cwd: root,
+  maxBuffer: 1 << 26,
+})
   .toString("utf8")
   .split("\0")
   .filter(Boolean);
 
 describe("repository hygiene", () => {
   it("tracks no Python bytecode or __pycache__ directories", () => {
-    expect(tracked.filter((f) => f.endsWith(".pyc") || f.includes("__pycache__/"))).toEqual([]);
+    expect(
+      tracked.filter((f) => f.endsWith(".pyc") || f.includes("__pycache__/")),
+    ).toEqual([]);
   });
 
   it("keeps .agents/skills as the only vendored skills tree", () => {

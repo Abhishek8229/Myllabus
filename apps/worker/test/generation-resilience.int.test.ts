@@ -48,7 +48,10 @@ beforeAll(async () => {
   stub.server.listen({ onUnhandledRequest: "error" });
   for (const id of ["alpha", "beta", "gamma"])
     cookies.set(id, await signIn(id));
-  await getDatabase().user.update({ where: { id: "beta" }, data: { courseCredits: 3 } });
+  await getDatabase().user.update({
+    where: { id: "beta" },
+    data: { courseCredits: 3 },
+  });
   stopWorkers = await startGenerationWorkers(vi.fn(), providerTransport);
 });
 
@@ -335,7 +338,10 @@ describe("worker retry, timeout and failure paths", () => {
 
   it("fails a course with no verifiable sources openly, streams the failure and refunds the quota", async () => {
     const db = getDatabase();
-    await db.user.update({ where: { id: "gamma" }, data: { courseCredits: 1 } });
+    await db.user.update({
+      where: { id: "gamma" },
+      data: { courseCredits: 1 },
+    });
     // Fixture courses share topic titles, so earlier tests' cached searches would still find
     // verified sources. Planning evidence is optional, so only the topic build can fail here.
     await db.searchCache.deleteMany({});
@@ -358,7 +364,9 @@ describe("worker retry, timeout and failure paths", () => {
       const { requestId } = await submitIntake(cookie("gamma"), {
         topic: "Unfindable subject",
       });
-      expect(await db.user.findUniqueOrThrow({ where: { id: "gamma" } })).toMatchObject({ courseCredits: 0 });
+      expect(
+        await db.user.findUniqueOrThrow({ where: { id: "gamma" } }),
+      ).toMatchObject({ courseCredits: 0 });
       // Admission reserved one slot in the shared IP window and recorded that window for refunds.
       const admitted = await db.courseRequest.findUniqueOrThrow({
         where: { id: requestId },
@@ -423,7 +431,9 @@ describe("worker retry, timeout and failure paths", () => {
         diagnostics: progress.diagnostics,
       });
       expect(await db.course.count()).toBe(courses);
-      expect(await db.user.findUniqueOrThrow({ where: { id: "gamma" } })).toMatchObject({ courseCredits: 1 });
+      expect(
+        await db.user.findUniqueOrThrow({ where: { id: "gamma" } }),
+      ).toMatchObject({ courseCredits: 1 });
       // The refund released the IP slot and its record; no per-user generation window exists.
       expect(job.id).toBe(jobId);
       expect(await getRedis().exists("gen:refund:" + jobId)).toBe(0);

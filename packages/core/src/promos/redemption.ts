@@ -40,7 +40,9 @@ export function promoCodeHash(kind: PromoKind, code: string) {
     .digest("hex");
 }
 
-export function queueOffers(codes: FallbackConfig["PROMO_CODES"]): QueueOffer[] {
+export function queueOffers(
+  codes: FallbackConfig["PROMO_CODES"],
+): QueueOffer[] {
   return codes.map((c) => ({
     kind: "queue",
     code: c.code,
@@ -49,7 +51,9 @@ export function queueOffers(codes: FallbackConfig["PROMO_CODES"]): QueueOffer[] 
 }
 
 /** The configured lifetime codes; an empty variable disables its pack. */
-export function lifetimeOffers(config: ReturnType<typeof promoConfig>): LifetimeOffer[] {
+export function lifetimeOffers(
+  config: ReturnType<typeof promoConfig>,
+): LifetimeOffer[] {
   const codes = [
     ["developer", config.PROMO_CODE_DEVELOPER],
     ["starter", config.PROMO_CODE_TESTER],

@@ -21,7 +21,11 @@ describe("learner lock order", () => {
       "bob",
       "zoe",
     ]);
-    expect(statements.map((s) => s.values)).toEqual([["amy"], ["bob"], ["zoe"]]);
+    expect(statements.map((s) => s.values)).toEqual([
+      ["amy"],
+      ["bob"],
+      ["zoe"],
+    ]);
     for (const s of statements)
       expect(s.sql).toBe("SELECT pg_advisory_xact_lock(hashtextextended($,5))");
   });

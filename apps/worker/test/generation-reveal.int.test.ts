@@ -238,7 +238,9 @@ describe("reveal threshold", () => {
   it("keeps the floor for cache hits with zero credits", async () => {
     const db = getDatabase();
     const jobs = await db.generationJob.count();
-    expect(await db.user.findUniqueOrThrow({ where: { id: "ada" } })).toMatchObject({ courseCredits: 1 });
+    expect(
+      await db.user.findUniqueOrThrow({ where: { id: "ada" } }),
+    ).toMatchObject({ courseCredits: 1 });
     await db.user.update({ where: { id: "ada" }, data: { courseCredits: 0 } });
     try {
       const exact = await submitIntake(ada, {
@@ -271,7 +273,9 @@ describe("reveal threshold", () => {
         expect((await frames.next())?.event).toBe("stage");
         await frames.cancel();
       }
-      expect(await db.user.findUniqueOrThrow({ where: { id: "ada" } })).toMatchObject({ courseCredits: 0 });
+      expect(
+        await db.user.findUniqueOrThrow({ where: { id: "ada" } }),
+      ).toMatchObject({ courseCredits: 0 });
       const exhausted = await generate(
         call("POST", "/api/courses/generate", {
           cookie: ada,
@@ -282,7 +286,10 @@ describe("reveal threshold", () => {
       expect(await exhausted.json()).toEqual({ error: "NO_COURSE_CREDITS" });
       expect(await db.generationJob.count()).toBe(jobs);
     } finally {
-      await db.user.update({ where: { id: "ada" }, data: { courseCredits: 1 } });
+      await db.user.update({
+        where: { id: "ada" },
+        data: { courseCredits: 1 },
+      });
     }
   });
 

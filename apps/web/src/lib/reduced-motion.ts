@@ -12,5 +12,9 @@ function subscribe(onChange: () => void) {
 
 /** True when the visitor asked for reduced motion. False on the server. */
 export function useReducedMotion() {
-  return useSyncExternalStore(subscribe, () => window.matchMedia(query).matches, () => false);
+  return useSyncExternalStore(
+    subscribe,
+    () => window.matchMedia(query).matches,
+    () => false,
+  );
 }

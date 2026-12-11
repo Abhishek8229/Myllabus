@@ -317,7 +317,9 @@ it("enforces user and shared IP caps before admitting work", async () => {
     (await generate(request("POST", owner, { topic: "Linear algebra" })))
       .status,
   ).toBe(202);
-  const exhausted = await generate(request("POST", owner, { topic: "Color theory" }, "192.0.2.99"));
+  const exhausted = await generate(
+    request("POST", owner, { topic: "Color theory" }, "192.0.2.99"),
+  );
   expect(exhausted.status).toBe(429);
   expect(await exhausted.json()).toEqual({ error: "NO_COURSE_CREDITS" });
   limited(await generate(request("POST", peer, { topic: "Music theory" })));
@@ -342,7 +344,10 @@ it("enforces user and shared IP caps before admitting work", async () => {
   );
   expect(first.status).toBe(200);
   expect(await first.text()).toContain("event: reply");
-  const noMessages = await tutor(request("POST", peer, { message: "Again" }), tctx);
+  const noMessages = await tutor(
+    request("POST", peer, { message: "Again" }),
+    tctx,
+  );
   expect(noMessages.status).toBe(429);
   expect(await noMessages.json()).toEqual({ error: "NO_TUTOR_MESSAGES" });
 });

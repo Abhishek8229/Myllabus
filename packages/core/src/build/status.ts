@@ -66,7 +66,11 @@ interface BuildRow {
 }
 
 /** The learner-facing build state. Dates cross the boundary as ISO strings. */
-export function buildView(build: BuildRow, now = new Date(), unlimited = false) {
+export function buildView(
+  build: BuildRow,
+  now = new Date(),
+  unlimited = false,
+) {
   const snapshot = snapshotSchema.parse(build.plan);
   const edges =
     "schemaVersion" in snapshot
@@ -117,7 +121,9 @@ export const readCourseBuild = accessUseCase(
       select: { build: { select: buildSelect } },
     });
     if (!course) throw new AccessError(404, "NOT_FOUND");
-    return course.build ? buildView(course.build, new Date(), await hasUnlimitedAccess(actor)) : null;
+    return course.build
+      ? buildView(course.build, new Date(), await hasUnlimitedAccess(actor))
+      : null;
   },
 );
 

@@ -16,7 +16,11 @@ export async function hasUnlimitedAccess(actor: string | null) {
   return user?.unlimited ?? false;
 }
 
-export async function admit(action: Parameters<typeof admitRate>[0], actor: string | null, ip: string) {
+export async function admit(
+  action: Parameters<typeof admitRate>[0],
+  actor: string | null,
+  ip: string,
+) {
   if (!(await hasUnlimitedAccess(actor))) await admitRate(action, actor, ip);
 }
 export type AccessResult<T> =

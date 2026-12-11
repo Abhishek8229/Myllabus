@@ -1,17 +1,41 @@
 "use client";
 
-import { ArrowLeft, ArrowRight, BookOpen, Check, ChevronRight, Code, ExternalLink, FileText, ListChecks, MessageSquare, NotebookPen, Undo2 } from "lucide-react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  BookOpen,
+  Check,
+  ChevronRight,
+  Code,
+  ExternalLink,
+  FileText,
+  ListChecks,
+  MessageSquare,
+  NotebookPen,
+  Undo2,
+} from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Markdown } from "../../components/markdown.tsx";
 import { Button, LinkButton } from "../../components/ui/button.tsx";
-import { Badge, ProgressBar, Skeleton } from "../../components/ui/primitives.tsx";
+import {
+  Badge,
+  ProgressBar,
+  Skeleton,
+} from "../../components/ui/primitives.tsx";
 import { Tabs } from "../../components/ui/tabs.client.tsx";
 import { fetchLessonDetail } from "../../lib/api.ts";
 import type { LessonDetail } from "../../lib/api.ts";
 import { cn } from "../../lib/cn.ts";
 import type { CourseDetail, CourseLesson } from "../../lib/course.ts";
-import { allLessons, coursePath, formatMinutes, lessonPath, sourceHost, sourceKind } from "../../lib/course.ts";
+import {
+  allLessons,
+  coursePath,
+  formatMinutes,
+  lessonPath,
+  sourceHost,
+  sourceKind,
+} from "../../lib/course.ts";
 import { useToast } from "../app/providers.client.tsx";
 import { StatusBanner } from "../app/states.tsx";
 import { SourceIcon, sourceLabel } from "../courses/course-card.client.tsx";
@@ -27,7 +51,17 @@ import {
 
 type Tab = "summary" | "notes" | "quiz" | "practice" | "tutor";
 
-export function StudyRoom({ course, lessonId, freeTutorMessages, quizzes = false }: { course: CourseDetail; lessonId: string; freeTutorMessages: number; quizzes?: boolean }) {
+export function StudyRoom({
+  course,
+  lessonId,
+  freeTutorMessages,
+  quizzes = false,
+}: {
+  course: CourseDetail;
+  lessonId: string;
+  freeTutorMessages: number;
+  quizzes?: boolean;
+}) {
   const lessons = allLessons(course);
   const index = lessons.findIndex((l) => l.id === lessonId);
   const lesson = lessons[index];
@@ -45,7 +79,8 @@ export function StudyRoom({ course, lessonId, freeTutorMessages, quizzes = false
 
   const status = progress[lessonId]?.status ?? "NOT_STARTED";
   const done = status === "COMPLETED" || status === "SKIPPED";
-  const metadataOnly = lesson?.contentCompleteness === "METADATA_ONLY" && !lesson.curatedQuiz;
+  const metadataOnly =
+    lesson?.contentCompleteness === "METADATA_ONLY" && !lesson.curatedQuiz;
 
   // The page keys this component by lesson, so "loading" is the fresh initial state.
   useEffect(() => {
@@ -90,12 +125,20 @@ export function StudyRoom({ course, lessonId, freeTutorMessages, quizzes = false
       {/* Header */}
       <div className="rounded-2xl bg-white px-4 py-3 shadow-card sm:px-5">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-          <nav aria-label="Breadcrumb" className="flex min-w-0 flex-1 items-center gap-1.5 text-sm text-stone-500">
-            <Link href={coursePath(course.id, course.title)} className="truncate font-medium text-stone-800 hover:text-ember-700">
+          <nav
+            aria-label="Breadcrumb"
+            className="flex min-w-0 flex-1 items-center gap-1.5 text-sm text-stone-500"
+          >
+            <Link
+              href={coursePath(course.id, course.title)}
+              className="truncate font-medium text-stone-800 hover:text-ember-700"
+            >
               {course.title}
             </Link>
             <ChevronRight className="size-3.5 shrink-0" />
-            <span className="hidden truncate sm:inline">{lesson.moduleTitle}</span>
+            <span className="hidden truncate sm:inline">
+              {lesson.moduleTitle}
+            </span>
             <ChevronRight className="hidden size-3.5 shrink-0 sm:inline" />
             <span className="truncate text-stone-900" aria-current="page">
               {lesson.title}
@@ -106,23 +149,46 @@ export function StudyRoom({ course, lessonId, freeTutorMessages, quizzes = false
               Lesson {index + 1} of {lessons.length}
             </span>
             <div className="hidden w-28 md:block">
-              <ProgressBar value={(doneCount / lessons.length) * 100} label="Course progress" />
+              <ProgressBar
+                value={(doneCount / lessons.length) * 100}
+                label="Course progress"
+              />
             </div>
             {prev ? (
-              <LinkButton href={lessonPath(course.id, prev.id)} variant="outline" size="icon-sm" aria-label={`Previous: ${prev.title}`}>
+              <LinkButton
+                href={lessonPath(course.id, prev.id)}
+                variant="outline"
+                size="icon-sm"
+                aria-label={`Previous: ${prev.title}`}
+              >
                 <ArrowLeft />
               </LinkButton>
             ) : (
-              <Button variant="outline" size="icon-sm" disabled aria-label="No previous lesson">
+              <Button
+                variant="outline"
+                size="icon-sm"
+                disabled
+                aria-label="No previous lesson"
+              >
                 <ArrowLeft />
               </Button>
             )}
             {next ? (
-              <LinkButton href={lessonPath(course.id, next.id)} variant="outline" size="icon-sm" aria-label={`Next: ${next.title}`}>
+              <LinkButton
+                href={lessonPath(course.id, next.id)}
+                variant="outline"
+                size="icon-sm"
+                aria-label={`Next: ${next.title}`}
+              >
                 <ArrowRight />
               </LinkButton>
             ) : (
-              <Button variant="outline" size="icon-sm" disabled aria-label="No next lesson">
+              <Button
+                variant="outline"
+                size="icon-sm"
+                disabled
+                aria-label="No next lesson"
+              >
                 <ArrowRight />
               </Button>
             )}
@@ -146,7 +212,13 @@ export function StudyRoom({ course, lessonId, freeTutorMessages, quizzes = false
 
       <div className="mt-3 grid gap-3 lg:grid-cols-[minmax(0,1.25fr)_minmax(380px,1fr)] lg:gap-4">
         {/* Left: source */}
-        <section aria-label="Lesson source" className={cn("min-w-0 space-y-3", pane !== "source" && "max-lg:hidden")}>
+        <section
+          aria-label="Lesson source"
+          className={cn(
+            "min-w-0 space-y-3",
+            pane !== "source" && "max-lg:hidden",
+          )}
+        >
           <div className="overflow-hidden rounded-2xl bg-white shadow-card">
             {kind === "video" && lesson.youtubeVideoId ? (
               <div className="aspect-video bg-ink-950">
@@ -167,7 +239,15 @@ export function StudyRoom({ course, lessonId, freeTutorMessages, quizzes = false
           </div>
           <AlternateSources alternates={lesson.alternates} />
           {metadataOnly ? (
-            <StatusBanner tone="info" icon={<FileText />} title={lesson.sourceType === "YOUTUBE_VIDEO" ? "No transcript for this source" : "Research abstract"}>
+            <StatusBanner
+              tone="info"
+              icon={<FileText />}
+              title={
+                lesson.sourceType === "YOUTUBE_VIDEO"
+                  ? "No transcript for this source"
+                  : "Research abstract"
+              }
+            >
               {lesson.sourceType === "YOUTUBE_VIDEO"
                 ? "The tutor is limited to the available video information."
                 : "The tutor uses the abstract for this lesson."}
@@ -176,7 +256,10 @@ export function StudyRoom({ course, lessonId, freeTutorMessages, quizzes = false
         </section>
 
         {/* Right: study tabs */}
-        <section aria-label="Study tools" className={cn("min-w-0", pane !== "study" && "max-lg:hidden")}>
+        <section
+          aria-label="Study tools"
+          className={cn("min-w-0", pane !== "study" && "max-lg:hidden")}
+        >
           <div className="flex h-full flex-col overflow-hidden rounded-2xl bg-white shadow-card lg:sticky lg:top-20 lg:max-h-[calc(100dvh-6rem)]">
             <div className="px-3 pt-3">
               <Tabs
@@ -187,14 +270,24 @@ export function StudyRoom({ course, lessonId, freeTutorMessages, quizzes = false
                 items={[
                   { key: "summary", label: "Summary", icon: <BookOpen /> },
                   { key: "notes", label: "My notes", icon: <NotebookPen /> },
-                  ...(quizzes ? [{ key: "quiz" as const, label: "Quiz", icon: <ListChecks /> }] : []),
+                  ...(quizzes
+                    ? [
+                        {
+                          key: "quiz" as const,
+                          label: "Quiz",
+                          icon: <ListChecks />,
+                        },
+                      ]
+                    : []),
                   { key: "practice", label: "Practice", icon: <Code /> },
                   { key: "tutor", label: "Tutor", icon: <MessageSquare /> },
                 ]}
               />
             </div>
             <div role="tabpanel" className="min-h-0 flex-1 overflow-y-auto p-5">
-              {tab === "summary" ? <SummaryPanel lesson={lesson} detail={detail} /> : null}
+              {tab === "summary" ? (
+                <SummaryPanel lesson={lesson} detail={detail} />
+              ) : null}
               {tab === "notes" ? <NotesPanel lessonId={lesson.id} /> : null}
               {quizzes && tab === "quiz" ? (
                 <QuizPanel
@@ -207,13 +300,23 @@ export function StudyRoom({ course, lessonId, freeTutorMessages, quizzes = false
                 />
               ) : null}
               {tab === "practice" ? <PracticePanel detail={detail} /> : null}
-              {tab === "tutor" ? <TutorPanel lesson={lesson} metadataOnly={metadataOnly} freeTutorMessages={freeTutorMessages} /> : null}
+              {tab === "tutor" ? (
+                <TutorPanel
+                  lesson={lesson}
+                  metadataOnly={metadataOnly}
+                  freeTutorMessages={freeTutorMessages}
+                />
+              ) : null}
             </div>
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-stone-100 bg-stone-50/70 px-4 py-3">
               {done ? (
                 <>
-                  <Badge tone="success" className="h-8 animate-pop px-3 text-[13px] [&_svg]:animate-boing">
-                    <Check /> {status === "SKIPPED" ? "Marked as known" : "Completed"}
+                  <Badge
+                    tone="success"
+                    className="h-8 animate-pop px-3 text-[13px] [&_svg]:animate-boing"
+                  >
+                    <Check />{" "}
+                    {status === "SKIPPED" ? "Marked as known" : "Completed"}
                   </Badge>
                   <Button
                     variant="ghost"
@@ -235,11 +338,19 @@ export function StudyRoom({ course, lessonId, freeTutorMessages, quizzes = false
                 </Button>
               )}
               {next ? (
-                <LinkButton href={lessonPath(course.id, next.id)} variant={done ? "dark" : "ghost"} size="sm">
+                <LinkButton
+                  href={lessonPath(course.id, next.id)}
+                  variant={done ? "dark" : "ghost"}
+                  size="sm"
+                >
                   Next lesson <ArrowRight />
                 </LinkButton>
               ) : (
-                <LinkButton href={coursePath(course.id, course.title)} variant="ghost" size="sm">
+                <LinkButton
+                  href={coursePath(course.id, course.title)}
+                  variant="ghost"
+                  size="sm"
+                >
                   Back to roadmap
                 </LinkButton>
               )}
@@ -251,8 +362,15 @@ export function StudyRoom({ course, lessonId, freeTutorMessages, quizzes = false
   );
 }
 
-function ReaderPane({ lesson, detail }: { lesson: CourseLesson; detail: LessonDetail | null | "loading" }) {
-  const curatedReading = lesson.curatedQuiz && lesson.contentCompleteness === "METADATA_ONLY";
+function ReaderPane({
+  lesson,
+  detail,
+}: {
+  lesson: CourseLesson;
+  detail: LessonDetail | null | "loading";
+}) {
+  const curatedReading =
+    lesson.curatedQuiz && lesson.contentCompleteness === "METADATA_ONLY";
   const sourceDetail = curatedReading ? null : detail;
   if (sourceDetail === "loading")
     return (
@@ -273,20 +391,38 @@ function ReaderPane({ lesson, detail }: { lesson: CourseLesson; detail: LessonDe
   const kind = sourceKind(lesson);
   return (
     <div className="relative overflow-hidden px-6 py-14 text-center sm:px-12">
-      <div aria-hidden="true" className="grid-dots absolute inset-0 opacity-50" />
+      <div
+        aria-hidden="true"
+        className="grid-dots absolute inset-0 opacity-50"
+      />
       <div className="relative mx-auto max-w-md">
         <span className="mx-auto grid size-14 place-items-center rounded-2xl bg-white shadow-lift">
           <SourceIcon kind={kind} className="size-6" />
         </span>
-        <p className="mt-5 text-sm text-stone-600">{sourceLabel(kind)}, {sourceHost(lesson.sourceUrl)}</p>
-        <h2 className="mt-2 font-display text-xl font-semibold text-stone-900">{lesson.sourceTitle}</h2>
-        <p className="mt-3 text-[15px] leading-7 text-stone-600">{curatedReading
-          ? "Open this resource, then work through the study notes and quiz."
-          : `This ${kind === "repo" ? "README" : sourceLabel(kind).toLowerCase()} opens on its original site. Read it there, then come back to take notes and ask the tutor.`}</p>
-        <LinkButton href={lesson.sourceUrl} target="_blank" rel="noopener noreferrer nofollow" size="lg" className="mt-6">
+        <p className="mt-5 text-sm text-stone-600">
+          {sourceLabel(kind)}, {sourceHost(lesson.sourceUrl)}
+        </p>
+        <h2 className="mt-2 font-display text-xl font-semibold text-stone-900">
+          {lesson.sourceTitle}
+        </h2>
+        <p className="mt-3 text-[15px] leading-7 text-stone-600">
+          {curatedReading
+            ? "Open this resource, then work through the study notes and quiz."
+            : `This ${kind === "repo" ? "README" : sourceLabel(kind).toLowerCase()} opens on its original site. Read it there, then come back to take notes and ask the tutor.`}
+        </p>
+        <LinkButton
+          href={lesson.sourceUrl}
+          target="_blank"
+          rel="noopener noreferrer nofollow"
+          size="lg"
+          className="mt-6"
+        >
           Open original source <ExternalLink />
         </LinkButton>
-        <p className="mt-3 text-xs text-stone-500">{curatedReading ? "Study time" : "About"} {formatMinutes(lesson.estimatedMinutes)}</p>
+        <p className="mt-3 text-xs text-stone-500">
+          {curatedReading ? "Study time" : "About"}{" "}
+          {formatMinutes(lesson.estimatedMinutes)}
+        </p>
       </div>
     </div>
   );
@@ -300,10 +436,14 @@ function SourceAttribution({ lesson }: { lesson: CourseLesson }) {
         <SourceIcon kind={kind} className="size-4" />
       </span>
       <div className="min-w-0 flex-1">
-        <p className="truncate text-sm font-medium text-stone-900">{lesson.sourceTitle}</p>
+        <p className="truncate text-sm font-medium text-stone-900">
+          {lesson.sourceTitle}
+        </p>
         <p className="truncate text-xs text-stone-500">
-          {sourceLabel(kind)}, {lesson.sourceAuthor ?? sourceHost(lesson.sourceUrl)}
-          {lesson.sourceLicense ? `, ${lesson.sourceLicense}` : ""}, {formatMinutes(lesson.estimatedMinutes)}
+          {sourceLabel(kind)},{" "}
+          {lesson.sourceAuthor ?? sourceHost(lesson.sourceUrl)}
+          {lesson.sourceLicense ? `, ${lesson.sourceLicense}` : ""},{" "}
+          {formatMinutes(lesson.estimatedMinutes)}
         </p>
       </div>
       <a
@@ -319,24 +459,37 @@ function SourceAttribution({ lesson }: { lesson: CourseLesson }) {
 }
 
 /** Verified resources alongside the lesson's primary source. */
-function AlternateSources({ alternates }: { alternates: CourseLesson["alternates"] }) {
+function AlternateSources({
+  alternates,
+}: {
+  alternates: CourseLesson["alternates"];
+}) {
   if (!alternates.length) return null;
   return (
     <div className="rounded-2xl bg-white p-4 shadow-card sm:p-5">
-      <p className="text-[13px] font-semibold text-stone-700">Alternate sources</p>
+      <p className="text-[13px] font-semibold text-stone-700">
+        Alternate sources
+      </p>
       <ul className="mt-3 space-y-2">
         {alternates.map((a) => {
           const kind = sourceKind(a);
           return (
-            <li key={a.rank} className="flex items-center gap-3 rounded-xl p-2.5 ring-1 ring-stone-200">
+            <li
+              key={a.rank}
+              className="flex items-center gap-3 rounded-xl p-2.5 ring-1 ring-stone-200"
+            >
               <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-stone-100">
                 <SourceIcon kind={kind} className="size-4" />
               </span>
               <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-medium text-stone-900">{a.sourceTitle}</p>
+                <p className="truncate text-sm font-medium text-stone-900">
+                  {a.sourceTitle}
+                </p>
                 <p className="truncate text-xs text-stone-500">
-                  {sourceLabel(kind)}, {a.sourceAuthor ?? sourceHost(a.sourceUrl)}
-                  {a.sourceLicense ? `, ${a.sourceLicense}` : ""}, {formatMinutes(a.estimatedMinutes)}
+                  {sourceLabel(kind)},{" "}
+                  {a.sourceAuthor ?? sourceHost(a.sourceUrl)}
+                  {a.sourceLicense ? `, ${a.sourceLicense}` : ""},{" "}
+                  {formatMinutes(a.estimatedMinutes)}
                 </p>
               </div>
               <a

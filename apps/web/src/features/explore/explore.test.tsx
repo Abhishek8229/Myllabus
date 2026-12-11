@@ -8,7 +8,11 @@ import type { CourseCard } from "../../lib/api.ts";
 import { ExploreLibrary } from "./explore.client.tsx";
 
 // A URL-backed stand-in for the App Router: replace() changes the search params and re-renders.
-const nav = vi.hoisted(() => ({ search: "", listeners: new Set<() => void>(), replaced: [] as string[] }));
+const nav = vi.hoisted(() => ({
+  search: "",
+  listeners: new Set<() => void>(),
+  replaced: [] as string[],
+}));
 vi.mock("next/navigation", async () => {
   const { useSyncExternalStore } = await import("react");
   const subscribe = (listener: () => void) => {
@@ -26,11 +30,13 @@ vi.mock("next/navigation", async () => {
         for (const listener of nav.listeners) listener();
       },
     }),
-    useSearchParams: () => new URLSearchParams(useSyncExternalStore(subscribe, () => nav.search)),
+    useSearchParams: () =>
+      new URLSearchParams(useSyncExternalStore(subscribe, () => nav.search)),
   };
 });
 
-const id = (n: number) => `0190a000-0000-7000-8000-${String(n).padStart(12, "0")}`;
+const id = (n: number) =>
+  `0190a000-0000-7000-8000-${String(n).padStart(12, "0")}`;
 function card(n: number, patch: Partial<CourseCard> = {}): CourseCard {
   return {
     id: id(n),
@@ -52,7 +58,12 @@ function card(n: number, patch: Partial<CourseCard> = {}): CourseCard {
   };
 }
 const items = [
-  card(1, { title: "PostgreSQL query performance", platform: true, track: "DEEP_MASTERY", level: "INTERMEDIATE" }),
+  card(1, {
+    title: "PostgreSQL query performance",
+    platform: true,
+    track: "DEEP_MASTERY",
+    level: "INTERMEDIATE",
+  }),
   card(2, { title: "Community SQL joins" }),
 ];
 
@@ -77,7 +88,9 @@ async function settle() {
 }
 const lastQuery = () => Object.fromEntries(requests.at(-1)?.searchParams ?? []);
 const buttonNamed = (name: string) =>
-  [...container.querySelectorAll("button")].find((b) => b.textContent.trim() === name) ?? null;
+  [...container.querySelectorAll("button")].find(
+    (b) => b.textContent.trim() === name,
+  ) ?? null;
 function labelledBy(control: Element) {
   const ids = control.getAttribute("aria-labelledby")?.split(" ") ?? [];
   return ids.map((id) => document.getElementById(id)?.textContent.trim());
@@ -92,8 +105,11 @@ const selectedLabel = (label: string) => labelledBy(dropdown(label))[1];
 async function openOptions(label: string) {
   const control = dropdown(label);
   await click(control);
-  const list = document.getElementById(control.getAttribute("aria-controls") ?? "");
-  if (list?.getAttribute("role") !== "listbox") throw new Error(`No ${label} listbox`);
+  const list = document.getElementById(
+    control.getAttribute("aria-controls") ?? "",
+  );
+  if (list?.getAttribute("role") !== "listbox")
+    throw new Error(`No ${label} listbox`);
   return [...list.querySelectorAll("[role='option']")];
 }
 async function optionLabels(label: string) {
@@ -103,7 +119,9 @@ async function optionLabels(label: string) {
 }
 async function choose(label: string, optionLabel: string) {
   const options = await openOptions(label);
-  await click(options.find((option) => option.textContent.trim() === optionLabel) ?? null);
+  await click(
+    options.find((option) => option.textContent.trim() === optionLabel) ?? null,
+  );
 }
 async function click(el: Element | null) {
   if (!(el instanceof HTMLElement)) throw new Error("Missing control");
@@ -118,14 +136,18 @@ async function type(text: string) {
   if (!input) throw new Error("Missing search box");
   // React tracks the value it last rendered, so typing goes through the native setter.
   // eslint-disable-next-line @typescript-eslint/unbound-method -- called with the input as `this`
-  const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+  const setValue = Object.getOwnPropertyDescriptor(
+    HTMLInputElement.prototype,
+    "value",
+  )?.set;
   await act(() => {
     setValue?.call(input, text);
     input.dispatchEvent(new Event("input", { bubbles: true }));
     return Promise.resolve();
   });
 }
-const countText = () => container.querySelector("[aria-live='polite']")?.textContent ?? "";
+const countText = () =>
+  container.querySelector("[aria-live='polite']")?.textContent ?? "";
 
 beforeEach(() => {
   nav.search = "";
@@ -159,8 +181,12 @@ describe("/explore discovery bar", () => {
     expect(ultimate?.className).toMatch(/ring-ember-300/);
     expect(ultimate?.closest("[role='combobox']")).toBeNull();
     expect(ultimate?.querySelector("svg")).not.toBeNull();
-    const sorts = [...container.querySelectorAll("[role='group'][aria-label='Sort'] button")];
-    expect(sorts.map((b) => [b.textContent, b.getAttribute("aria-pressed")])).toEqual([
+    const sorts = [
+      ...container.querySelectorAll("[role='group'][aria-label='Sort'] button"),
+    ];
+    expect(
+      sorts.map((b) => [b.textContent, b.getAttribute("aria-pressed")]),
+    ).toEqual([
       ["Trending", "true"],
       ["Top", "false"],
       ["New", "false"],
@@ -168,7 +194,9 @@ describe("/explore discovery bar", () => {
     // Pressing Ultimate shows only platform courses, in the Built by filter too, and toggles off.
     await click(ultimate);
     expect(lastQuery()).toMatchObject({ by: "platform", sort: "trending" });
-    expect(buttonNamed("Ultimate Courses")?.getAttribute("aria-pressed")).toBe("true");
+    expect(buttonNamed("Ultimate Courses")?.getAttribute("aria-pressed")).toBe(
+      "true",
+    );
     expect(buttonNamed("Ultimate Courses")?.className).toContain("btn-ember");
     expect(selectedLabel("Built by")).toBe("Platform Default");
     await click(buttonNamed("Ultimate Courses"));
@@ -179,17 +207,48 @@ describe("/explore discovery bar", () => {
 
   it("offers the five filter dropdowns with their options in order", async () => {
     await render();
-    expect(await optionLabels("Built by")).toEqual(["All", "Platform Default", "Community Built", "Built by Me"]);
-    expect(await optionLabels("Track")).toEqual(["Any track", "Deep Mastery", "Essentials", "Crash Course"]);
-    expect(await optionLabels("Level")).toEqual(["All levels", "Advanced", "Intermediate", "Beginner"]);
+    expect(await optionLabels("Built by")).toEqual([
+      "All",
+      "Platform Default",
+      "Community Built",
+      "Built by Me",
+    ]);
+    expect(await optionLabels("Track")).toEqual([
+      "Any track",
+      "Deep Mastery",
+      "Essentials",
+      "Crash Course",
+    ]);
+    expect(await optionLabels("Level")).toEqual([
+      "All levels",
+      "Advanced",
+      "Intermediate",
+      "Beginner",
+    ]);
     expect(await optionLabels("Source")).toEqual([
-      "Any source", "Video", "Articles", "Papers", "Q&A", "Wiki", "GitHub Repos", "Other",
+      "Any source",
+      "Video",
+      "Articles",
+      "Papers",
+      "Q&A",
+      "Wiki",
+      "GitHub Repos",
+      "Other",
     ]);
     const topics = await optionLabels("Topics");
     expect(topics[0]).toBe("All topics");
     expect(topics.at(-1)).toBe("Other");
     expect(topics).toEqual(
-      expect.arrayContaining(["Programming", "Data Science & AI", "Mathematics", "Physics & Astronomy", "Biology & Health", "Business & Finance", "Design", "Humanities"]),
+      expect.arrayContaining([
+        "Programming",
+        "Data Science & AI",
+        "Mathematics",
+        "Physics & Astronomy",
+        "Biology & Health",
+        "Business & Finance",
+        "Design",
+        "Humanities",
+      ]),
     );
     for (const [label, option, key, value] of [
       ["Built by", "Community Built", "by", "community"],
@@ -201,7 +260,13 @@ describe("/explore discovery bar", () => {
       await choose(label, option);
       expect(lastQuery()).toMatchObject({ [key]: value });
     }
-    expect(lastQuery()).toMatchObject({ by: "community", category: "mathematics", track: "ESSENTIALS", level: "ADVANCED", source: "repo" });
+    expect(lastQuery()).toMatchObject({
+      by: "community",
+      category: "mathematics",
+      track: "ESSENTIALS",
+      level: "ADVANCED",
+      source: "repo",
+    });
   });
 
   it("requests every Source selection and clears it for Any source", async () => {
@@ -251,14 +316,19 @@ describe("/explore discovery bar", () => {
     await type("postgres");
     expect(buttonNamed("Reset")).not.toBeNull();
     await click(buttonNamed("Reset"));
-    expect(container.querySelector<HTMLInputElement>("#explore-q")?.value).toBe("");
+    expect(container.querySelector<HTMLInputElement>("#explore-q")?.value).toBe(
+      "",
+    );
     expect(buttonNamed("Reset")).toBeNull();
   });
 
   it("keeps the server's ranked order and gives platform courses a distinct highlighted card", async () => {
     await render();
     const cards = [...container.querySelectorAll("article")];
-    expect(cards.map((c) => c.querySelector("h3")?.textContent)).toEqual(["PostgreSQL query performance", "Community SQL joins"]);
+    expect(cards.map((c) => c.querySelector("h3")?.textContent)).toEqual([
+      "PostgreSQL query performance",
+      "Community SQL joins",
+    ]);
     const [platform, community] = cards;
     expect(platform?.dataset["platform"]).toBe("true");
     expect(platform?.className).toMatch(/ring-2 ring-ember-300/);
@@ -272,7 +342,12 @@ describe("/explore discovery bar", () => {
   it("reads filters from the URL, mapping the old readme source to GitHub Repos", async () => {
     nav.search = "?q=sql&by=mine&source=readme&track=CRASH_COURSE";
     await render();
-    expect(lastQuery()).toMatchObject({ q: "sql", by: "mine", source: "repo", track: "CRASH_COURSE" });
+    expect(lastQuery()).toMatchObject({
+      q: "sql",
+      by: "mine",
+      source: "repo",
+      track: "CRASH_COURSE",
+    });
     expect(selectedLabel("Source")).toBe("GitHub Repos");
     expect(selectedLabel("Built by")).toBe("Built by Me");
     expect(buttonNamed("Reset")).not.toBeNull();

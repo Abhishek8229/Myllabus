@@ -61,10 +61,12 @@ export async function persistSyllabus(
       if (existing) return existing;
       if (job.status !== "RUNNING") return null;
       const topics = syllabusTopics(plan);
-      const lessonLimit = "schemaVersion" in snapshot
-        ? Math.min(snapshot.maxTopics, supportedCourseLessonLimit)
-        : c.MAX_COURSE_LESSONS;
-      if (!topics.length || topics.length > lessonLimit) throw new Error("INVALID_PLAN");
+      const lessonLimit =
+        "schemaVersion" in snapshot
+          ? Math.min(snapshot.maxTopics, supportedCourseLessonLimit)
+          : c.MAX_COURSE_LESSONS;
+      if (!topics.length || topics.length > lessonLimit)
+        throw new Error("INVALID_PLAN");
       const slug =
         plan.title
           .toLowerCase()

@@ -8,7 +8,10 @@ import { IntakeForm } from "../../../features/intake/intake-form.client.tsx";
 export const metadata: Metadata = { title: "New course" };
 
 /** A searched topic is checked against the library before the creator opens. A failed check is treated as no match. */
-async function matchFor(userId: string, topic: string): Promise<MatchedCourse | null> {
+async function matchFor(
+  userId: string,
+  topic: string,
+): Promise<MatchedCourse | null> {
   if (!topic.trim()) return null;
   try {
     const result = await findCourseMatch(userId, await requestIp(), topic);
@@ -18,15 +21,24 @@ async function matchFor(userId: string, topic: string): Promise<MatchedCourse | 
   }
 }
 
-export default async function Page({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+export default async function Page({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
   const params = await searchParams;
   const raw = params["topic"];
   const topic = ((Array.isArray(raw) ? raw[0] : raw) ?? "").slice(0, 200);
-  const viewer = await requireViewer(topic ? `/new?topic=${encodeURIComponent(topic)}` : "/new");
+  const viewer = await requireViewer(
+    topic ? `/new?topic=${encodeURIComponent(topic)}` : "/new",
+  );
   // A carried-over topic gets the input rules on arrival (a page load never raises the abuse
   // flag). Explicit or invalid topics skip the library match; the build still re-checks on submit.
   const guard = topic.trim() ? previewTopicNotice(topic) : null;
-  const match = guard && guard.verdict !== "TOO_BROAD" ? null : await matchFor(viewer.id, topic);
+  const match =
+    guard && guard.verdict !== "TOO_BROAD"
+      ? null
+      : await matchFor(viewer.id, topic);
   return (
     <>
       <PageHero

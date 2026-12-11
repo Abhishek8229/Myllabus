@@ -3,7 +3,12 @@ import Page from "./page.tsx";
 import { AuthPage } from "../../../features/auth/auth-page.tsx";
 
 const state = vi.hoisted(() => ({
-  viewer: null as { id: string; name: string; email: string; image: string | null } | null,
+  viewer: null as {
+    id: string;
+    name: string;
+    email: string;
+    image: string | null;
+  } | null,
   history: { enrolled: 0, built: 0 },
 }));
 vi.mock("next/navigation", () => ({
@@ -34,7 +39,12 @@ async function destination(run: () => Promise<unknown>) {
   return null;
 }
 const params = (value: Record<string, string> = {}) => Promise.resolve(value);
-const learner = { id: "u1", name: "Ada", email: "ada@example.test", image: null };
+const learner = {
+  id: "u1",
+  name: "Ada",
+  email: "ada@example.test",
+  image: null,
+};
 
 beforeEach(() => {
   state.viewer = learner;
@@ -43,34 +53,61 @@ beforeEach(() => {
 
 describe("post-auth welcome route", () => {
   it("sends a brand-new learner to /explore", async () => {
-    expect(await destination(() => Page({ searchParams: params() }))).toBe("/explore");
+    expect(await destination(() => Page({ searchParams: params() }))).toBe(
+      "/explore",
+    );
   });
 
   it("sends a returning learner to /me", async () => {
     state.history = { enrolled: 1, built: 2 };
-    expect(await destination(() => Page({ searchParams: params() }))).toBe("/me");
+    expect(await destination(() => Page({ searchParams: params() }))).toBe(
+      "/me",
+    );
   });
 
   it("honors a topic search return path for new and returning learners", async () => {
     const searchParams = () => params({ returnTo: "/new?topic=PostgreSQL" });
-    expect(await destination(() => Page({ searchParams: searchParams() }))).toBe("/new?topic=PostgreSQL");
+    expect(
+      await destination(() => Page({ searchParams: searchParams() })),
+    ).toBe("/new?topic=PostgreSQL");
     state.history = { enrolled: 5, built: 5 };
-    expect(await destination(() => Page({ searchParams: searchParams() }))).toBe("/new?topic=PostgreSQL");
+    expect(
+      await destination(() => Page({ searchParams: searchParams() })),
+    ).toBe("/new?topic=PostgreSQL");
   });
 
   it("asks a signed-out visitor to sign in", async () => {
     state.viewer = null;
-    expect(await destination(() => Page({ searchParams: params() }))).toBe("/login");
+    expect(await destination(() => Page({ searchParams: params() }))).toBe(
+      "/login",
+    );
   });
 });
 
 describe("sign-in and sign-up pages for a signed-in visitor", () => {
   it("defer to the welcome route when no page was requested", async () => {
-    for (const mode of ["login", "signup"] as const) expect(await destination(() => AuthPage({ mode, searchParams: params() }))).toBe("/welcome");
+    for (const mode of ["login", "signup"] as const)
+      expect(
+        await destination(() => AuthPage({ mode, searchParams: params() })),
+      ).toBe("/welcome");
   });
 
   it("follow the landing page to /explore and a topic search to /new", async () => {
-    expect(await destination(() => AuthPage({ mode: "login", searchParams: params({ returnTo: "/explore" }) }))).toBe("/explore");
-    expect(await destination(() => AuthPage({ mode: "signup", searchParams: params({ returnTo: "/new?topic=SQL" }) }))).toBe("/new?topic=SQL");
+    expect(
+      await destination(() =>
+        AuthPage({
+          mode: "login",
+          searchParams: params({ returnTo: "/explore" }),
+        }),
+      ),
+    ).toBe("/explore");
+    expect(
+      await destination(() =>
+        AuthPage({
+          mode: "signup",
+          searchParams: params({ returnTo: "/new?topic=SQL" }),
+        }),
+      ),
+    ).toBe("/new?topic=SQL");
   });
 });

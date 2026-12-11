@@ -1,6 +1,14 @@
 "use client";
 
-import { ArrowRight, ChevronDown, Flame, LogOut, Menu, Plus, Sparkles } from "lucide-react";
+import {
+  ArrowRight,
+  ChevronDown,
+  Flame,
+  LogOut,
+  Menu,
+  Plus,
+  Sparkles,
+} from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
@@ -17,7 +25,13 @@ import { landingSignInHref, landingSignUpHref } from "../../lib/post-auth.ts";
 import { useStreak } from "../learner/learner-state.ts";
 import { useBalances } from "../learner/balances.client.tsx";
 import { PromoForm } from "../learner/promo-form.client.tsx";
-import { accountMenuLinks, headerLinks, isActiveRoute, logoHref, pricingHref } from "./nav.ts";
+import {
+  accountMenuLinks,
+  headerLinks,
+  isActiveRoute,
+  logoHref,
+  pricingHref,
+} from "./nav.ts";
 import { useSession } from "./providers.client.tsx";
 
 /**
@@ -25,26 +39,36 @@ import { useSession } from "./providers.client.tsx";
  * elsewhere the welcome route decides (/explore for brand-new learners, /me for returning ones).
  */
 export function guestAuthLinks(pathname: string | null) {
-  return pathname === "/" ? { signIn: landingSignInHref, startLearning: landingSignUpHref } : { signIn: "/login", startLearning: "/signup" };
+  return pathname === "/"
+    ? { signIn: landingSignInHref, startLearning: landingSignUpHref }
+    : { signIn: "/login", startLearning: "/signup" };
 }
 
 export function HeaderLogo() {
   const { viewer } = useSession();
   return (
-    <Link href={logoHref(Boolean(viewer))} aria-label={viewer ? "My courses" : "Myllabus home"} className="shrink-0">
+    <Link
+      href={logoHref(Boolean(viewer))}
+      aria-label={viewer ? "My courses" : "Myllabus home"}
+      className="shrink-0"
+    >
       <Wordmark />
     </Link>
   );
 }
 
-type HeaderLinkProps = Pick<ComponentProps<"a">, "aria-current" | "children" | "className" | "role"> & {
+type HeaderLinkProps = Pick<
+  ComponentProps<"a">,
+  "aria-current" | "children" | "className" | "role"
+> & {
   href: string;
   onPricingClick?: () => void;
 };
 
 function HeaderLink({ href, onPricingClick, ...props }: HeaderLinkProps) {
   // Native fragment navigation scrolls again even if #pricing is already in the URL.
-  if (href === pricingHref) return <a href={href} {...props} onClick={onPricingClick} />;
+  if (href === pricingHref)
+    return <a href={href} {...props} onClick={onPricingClick} />;
   return <Link href={href} {...props} />;
 }
 
@@ -62,7 +86,8 @@ export function HeaderNav() {
             aria-current={active ? "page" : undefined}
             className={cn(
               "press-spring rounded-full px-3.5 py-1.5 text-sm text-stone-300 ring-1 ring-transparent ring-inset hover:bg-white/[0.06] hover:text-white",
-              active && "bg-white/10 text-white shadow-[inset_0_1px_0_rgb(255_255_255/0.08)] ring-white/15 backdrop-blur-md hover:bg-white/[0.12]",
+              active &&
+                "bg-white/10 text-white shadow-[inset_0_1px_0_rgb(255_255_255/0.08)] ring-white/15 backdrop-blur-md hover:bg-white/[0.12]",
             )}
           >
             {item.label}
@@ -98,10 +123,19 @@ export function HeaderActions() {
         </>
       ) : (
         <>
-          <LinkButton href={guest.signIn} variant="ghost-dark" size="sm" className="hidden sm:inline-flex">
+          <LinkButton
+            href={guest.signIn}
+            variant="ghost-dark"
+            size="sm"
+            className="hidden sm:inline-flex"
+          >
             Sign in
           </LinkButton>
-          <LinkButton href={guest.startLearning} size="sm" className="hidden sm:inline-flex">
+          <LinkButton
+            href={guest.startLearning}
+            size="sm"
+            className="hidden sm:inline-flex"
+          >
             Start learning <ArrowRight />
           </LinkButton>
         </>
@@ -129,23 +163,44 @@ export function HeaderActions() {
   );
 }
 
-function MobileMenu({ viewer, guest, open, onClose }: { viewer: Viewer | null; guest: ReturnType<typeof guestAuthLinks>; open: boolean; onClose: () => void }) {
+function MobileMenu({
+  viewer,
+  guest,
+  open,
+  onClose,
+}: {
+  viewer: Viewer | null;
+  guest: ReturnType<typeof guestAuthLinks>;
+  open: boolean;
+  onClose: () => void;
+}) {
   const router = useRouter();
   const primary = headerLinks(Boolean(viewer));
   const secondary = viewer ? accountMenuLinks : [];
-  const row = "flex items-center gap-3 rounded-xl px-3 py-3 text-[15px] font-medium text-stone-800 hover:bg-stone-100";
+  const row =
+    "flex items-center gap-3 rounded-xl px-3 py-3 text-[15px] font-medium text-stone-800 hover:bg-stone-100";
   return (
     <Dialog open={open} onClose={onClose} variant="right" title="Menu">
       <nav aria-label="Mobile" className="flex flex-col gap-1">
         {primary.map((item) => (
-          <HeaderLink key={item.href} href={item.href} className={row} onPricingClick={onClose}>
+          <HeaderLink
+            key={item.href}
+            href={item.href}
+            className={row}
+            onPricingClick={onClose}
+          >
             <item.icon className="size-4 text-stone-500" />
             {item.label}
           </HeaderLink>
         ))}
         {secondary.length ? <hr className="my-2 border-stone-100" /> : null}
         {secondary.map((item) => (
-          <HeaderLink key={item.href} href={item.href} className={cn(row, "font-normal text-stone-700")} onPricingClick={onClose}>
+          <HeaderLink
+            key={item.href}
+            href={item.href}
+            className={cn(row, "font-normal text-stone-700")}
+            onPricingClick={onClose}
+          >
             <item.icon className="size-4 text-stone-500" />
             {item.label}
           </HeaderLink>
@@ -197,7 +252,12 @@ function usePopover(box: RefObject<HTMLElement | null>) {
   useEffect(() => {
     if (!open) return;
     const click = (e: MouseEvent) => {
-      if (box.current && e.target instanceof Node && !box.current.contains(e.target)) setOpen(false);
+      if (
+        box.current &&
+        e.target instanceof Node &&
+        !box.current.contains(e.target)
+      )
+        setOpen(false);
     };
     const key = (e: KeyboardEvent) => {
       if (e.key === "Escape") setOpen(false);
@@ -217,13 +277,24 @@ function StreakBadge() {
   return (
     <Link
       href="/me"
-      title={streak.current ? `${streak.current}-day streak` : "Finish a lesson today to start a streak"}
+      title={
+        streak.current
+          ? `${streak.current}-day streak`
+          : "Finish a lesson today to start a streak"
+      }
       className={cn(
         "press-spring hidden h-8 items-center gap-1 rounded-lg px-2.5 text-[13px] font-medium tabular-nums ring-1 ring-inset sm:inline-flex",
-        streak.current ? "bg-ember-500/15 text-ember-200 ring-ember-400/30 hover:bg-ember-500/25" : "text-stone-400 ring-white/10 hover:text-stone-200",
+        streak.current
+          ? "bg-ember-500/15 text-ember-200 ring-ember-400/30 hover:bg-ember-500/25"
+          : "text-stone-400 ring-white/10 hover:text-stone-200",
       )}
     >
-      <Flame className={cn("size-3.5", streak.current ? "fill-ember-400 text-ember-400" : "")} />
+      <Flame
+        className={cn(
+          "size-3.5",
+          streak.current ? "fill-ember-400 text-ember-400" : "",
+        )}
+      />
       {streak.current}
       <span className="sr-only">day streak</span>
     </Link>
@@ -259,7 +330,9 @@ function QuotaChip() {
         }}
         className={cn(
           "press-spring inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[13px] font-medium ring-1 ring-inset",
-          empty ? "bg-ember-500/15 text-ember-200 ring-ember-400/30" : "text-stone-300 ring-white/10 hover:text-white",
+          empty
+            ? "bg-ember-500/15 text-ember-200 ring-ember-400/30"
+            : "text-stone-300 ring-white/10 hover:text-white",
           open && !empty && "bg-white/[0.08] text-white",
         )}
       >
@@ -268,17 +341,35 @@ function QuotaChip() {
         <span className="sr-only">, show balance details</span>
       </button>
       {open ? (
-        <div id={panel} role="dialog" aria-label="Lifetime balances" className="fixed inset-x-4 top-[4.5rem] z-50 animate-pop rounded-2xl bg-white p-4 text-stone-800 shadow-lift md:absolute md:inset-x-auto md:top-10 md:right-0 md:w-72">
-          <p className="font-display text-sm font-semibold">{balances && !balances.unlimited ? `${label} left` : label}</p>
-          <p className="mt-1 text-[13px] leading-5 text-stone-600">1 credit = 1 course build.</p>
-          <p className="mt-2 text-[13px] leading-5 text-stone-600">Ready-made courses are always free to open.</p>
+        <div
+          id={panel}
+          role="dialog"
+          aria-label="Lifetime balances"
+          className="fixed inset-x-4 top-[4.5rem] z-50 animate-pop rounded-2xl bg-white p-4 text-stone-800 shadow-lift md:absolute md:inset-x-auto md:top-10 md:right-0 md:w-72"
+        >
+          <p className="font-display text-sm font-semibold">
+            {balances && !balances.unlimited ? `${label} left` : label}
+          </p>
+          <p className="mt-1 text-[13px] leading-5 text-stone-600">
+            1 credit = 1 course build.
+          </p>
+          <p className="mt-2 text-[13px] leading-5 text-stone-600">
+            Ready-made courses are always free to open.
+          </p>
           {balances ? (
             <p className="mt-3 text-[13px] text-stone-600">
-              {balances.unlimited ? "Unlimited tutor messages" : `${balances.tutorMessages} tutor ${balances.tutorMessages === 1 ? "message" : "messages"} left`}
+              {balances.unlimited
+                ? "Unlimited tutor messages"
+                : `${balances.tutorMessages} tutor ${balances.tutorMessages === 1 ? "message" : "messages"} left`}
             </p>
           ) : null}
-          <div className="mt-3 border-t border-stone-100 pt-3"><PromoForm /></div>
-          <Link href="/#pricing" className="mt-3 inline-block text-[13px] font-medium text-ember-700 hover:underline">
+          <div className="mt-3 border-t border-stone-100 pt-3">
+            <PromoForm />
+          </div>
+          <Link
+            href="/#pricing"
+            className="mt-3 inline-block text-[13px] font-medium text-ember-700 hover:underline"
+          >
             See credit packs
           </Link>
         </div>
@@ -318,10 +409,20 @@ function UserMenu({ viewer }: { viewer: Viewer }) {
 }
 
 /** The avatar dropdown panel: secondary workspace links and sign out. */
-export function AccountMenu({ viewer, onPricingClick }: { viewer: Viewer; onPricingClick: () => void }) {
+export function AccountMenu({
+  viewer,
+  onPricingClick,
+}: {
+  viewer: Viewer;
+  onPricingClick: () => void;
+}) {
   const router = useRouter();
   return (
-    <div role="menu" aria-label="Account" className="absolute top-11 right-0 z-50 w-64 animate-pop overflow-hidden rounded-2xl bg-white text-stone-800 shadow-lift">
+    <div
+      role="menu"
+      aria-label="Account"
+      className="absolute top-11 right-0 z-50 w-64 animate-pop overflow-hidden rounded-2xl bg-white text-stone-800 shadow-lift"
+    >
       <div className="flex items-center gap-3 border-b border-stone-100 p-4">
         <Avatar name={viewer.name} image={viewer.image} className="size-9" />
         <div className="min-w-0">

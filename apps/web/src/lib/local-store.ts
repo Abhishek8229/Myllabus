@@ -87,7 +87,10 @@ export function useLocal<T>(key: string, schema: z.ZodType<T>, fallback: T) {
   const set = useCallback(
     (next: T | ((current: T) => T)) => {
       const current = read(key, schema, fallback);
-      writeLocal(key, typeof next === "function" ? (next as (c: T) => T)(current) : next);
+      writeLocal(
+        key,
+        typeof next === "function" ? (next as (c: T) => T)(current) : next,
+      );
     },
     [key, schema, fallback],
   );

@@ -1,5 +1,16 @@
 import { accessConfig, lifetimePacks } from "@myllabus/config";
-import { ArrowRight, BadgeCheck, ChevronDown, FileText, GitFork, Layers, Link2, ListChecks, Plus, Zap } from "lucide-react";
+import {
+  ArrowRight,
+  BadgeCheck,
+  ChevronDown,
+  FileText,
+  GitFork,
+  Layers,
+  Link2,
+  ListChecks,
+  Plus,
+  Zap,
+} from "lucide-react";
 import Link from "next/link";
 import { GitHubIcon, YouTubeIcon } from "../../components/icons.tsx";
 import { LinkButton } from "../../components/ui/button.tsx";
@@ -86,7 +97,10 @@ export default function Home() {
       <main id="main">
         {/* Hero: black navbar flows through warm ember into white. */}
         <section className="bg-hero relative overflow-hidden pt-16 pb-28 sm:pt-24 sm:pb-36">
-          <div aria-hidden="true" className="grid-dots mask-fade-b absolute inset-x-0 top-0 h-[480px] opacity-25 mix-blend-overlay" />
+          <div
+            aria-hidden="true"
+            className="grid-dots mask-fade-b absolute inset-x-0 top-0 h-[480px] opacity-25 mix-blend-overlay"
+          />
           <div className="relative mx-auto max-w-5xl px-4 text-center sm:px-6">
             <a
               href={site.repoUrl}
@@ -94,16 +108,23 @@ export default function Home() {
               rel="noreferrer"
               className="press-spring inline-flex animate-blur-in items-center gap-2 rounded-full bg-ink-950/55 py-1 pr-3 pl-1 text-[13px] font-medium text-white ring-1 ring-white/30 backdrop-blur hover:bg-ink-950/70 hover:ring-white/50"
             >
-              <span className="rounded-full bg-white px-2 py-0.5 text-xs font-semibold text-ember-700">Open source</span>
+              <span className="rounded-full bg-white px-2 py-0.5 text-xs font-semibold text-ember-700">
+                Open source
+              </span>
               Free to learn, free to self-host
             </a>
             <h1 className="mt-7 animate-blur-in text-on-ember font-display text-[44px] leading-[1.02] font-bold tracking-[-0.03em] text-white [animation-delay:80ms] sm:text-[72px]">
               Free courses.
               <br />
-              <span className="text-ink-950 [text-shadow:none]">Built around you.</span>
+              <span className="text-ink-950 [text-shadow:none]">
+                Built around you.
+              </span>
             </h1>
             <p className="mx-auto mt-6 max-w-2xl animate-blur-in text-[17px] leading-8 font-medium text-ink-950/85 [animation-delay:160ms]">
-              Say what you want to learn and what you already know. Myllabus turns real YouTube videos, articles and GitHub READMEs into a skill tree, then helps you through it with notes, quizzes and a tutor.
+              Say what you want to learn and what you already know. Myllabus
+              turns real YouTube videos, articles and GitHub READMEs into a
+              skill tree, then helps you through it with notes, quizzes and a
+              tutor.
             </p>
             <div className="mt-10">
               <HeroPromptBox />
@@ -119,7 +140,8 @@ export default function Home() {
                 <GitHubIcon /> GitHub READMEs
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <BadgeCheck className="size-4 text-ember-700" /> Checked before you see them
+                <BadgeCheck className="size-4 text-ember-700" /> Checked before
+                you see them
               </span>
             </div>
           </div>
@@ -132,8 +154,12 @@ export default function Home() {
             <div className="mx-auto max-w-7xl px-4 sm:px-6">
               <div className="max-w-2xl">
                 <SectionEyebrow>How it works</SectionEyebrow>
-                <h2 className="mt-3 font-display text-3xl font-semibold text-stone-900 sm:text-[42px] sm:leading-[1.1]">From a sentence to a course you can study tonight</h2>
-                <p className="mt-4 text-[17px] leading-8 text-stone-600">Four steps, and you only do the first one.</p>
+                <h2 className="mt-3 font-display text-3xl font-semibold text-stone-900 sm:text-[42px] sm:leading-[1.1]">
+                  From a sentence to a course you can study tonight
+                </h2>
+                <p className="mt-4 text-[17px] leading-8 text-stone-600">
+                  Four steps, and you only do the first one.
+                </p>
               </div>
               <div className="mt-12">
                 <WorkflowShowcase />
@@ -146,11 +172,18 @@ export default function Home() {
             <div className="mx-auto max-w-6xl px-4 sm:px-6">
               <div className="text-center">
                 <SectionEyebrow>Product tour</SectionEyebrow>
-                <h2 id="demo-title" className="mt-3 font-display text-3xl font-semibold text-stone-900 sm:text-[42px]">
+                <h2
+                  id="demo-title"
+                  className="mt-3 font-display text-3xl font-semibold text-stone-900 sm:text-[42px]"
+                >
                   See a course come together
                 </h2>
               </div>
-              <div id="product-demo" data-slot="stageshow-demo" className="mt-10">
+              <div
+                id="product-demo"
+                data-slot="stageshow-demo"
+                className="mt-10"
+              >
                 <CourseTour />
               </div>
             </div>
@@ -160,12 +193,19 @@ export default function Home() {
           <section className="pb-20 sm:pb-28">
             <div className="mx-auto grid max-w-7xl gap-4 px-4 sm:grid-cols-2 sm:px-6 lg:grid-cols-4">
               {promises.map((p) => (
-                <div key={p.title} className="lift-spring group rounded-2xl bg-white p-6 shadow-card hover:shadow-lift">
+                <div
+                  key={p.title}
+                  className="lift-spring group rounded-2xl bg-white p-6 shadow-card hover:shadow-lift"
+                >
                   <span className="grid size-10 place-items-center rounded-xl bg-ember-50 text-ember-700 ring-1 ring-ember-100 transition-[rotate,scale] duration-500 ease-spring group-hover:-rotate-6 group-hover:scale-110 motion-reduce:transition-none">
                     <p.icon className="size-5" />
                   </span>
-                  <h3 className="mt-5 font-display text-[17px] font-semibold text-stone-900">{p.title}</h3>
-                  <p className="mt-2 text-[15px] leading-7 text-stone-600">{p.body}</p>
+                  <h3 className="mt-5 font-display text-[17px] font-semibold text-stone-900">
+                    {p.title}
+                  </h3>
+                  <p className="mt-2 text-[15px] leading-7 text-stone-600">
+                    {p.body}
+                  </p>
                 </div>
               ))}
             </div>
@@ -177,11 +217,17 @@ export default function Home() {
               <div className="flex flex-wrap items-end justify-between gap-4">
                 <div>
                   <SectionEyebrow>Trending</SectionEyebrow>
-                  <h2 id="trending-title" className="mt-3 font-display text-3xl font-semibold text-stone-900 sm:text-[42px]">
+                  <h2
+                    id="trending-title"
+                    className="mt-3 font-display text-3xl font-semibold text-stone-900 sm:text-[42px]"
+                  >
                     What people are learning
                   </h2>
                 </div>
-                <Link href="/explore" className="inline-flex items-center gap-1.5 text-sm font-medium text-ember-700 hover:text-ember-800">
+                <Link
+                  href="/explore"
+                  className="inline-flex items-center gap-1.5 text-sm font-medium text-ember-700 hover:text-ember-800"
+                >
                   Browse the library
                 </Link>
               </div>
@@ -192,15 +238,24 @@ export default function Home() {
           </section>
 
           {/* Pricing */}
-          <section id="pricing" aria-labelledby="pricing-title" tabIndex={-1} className="scroll-mt-20 pb-20 sm:pb-28">
+          <section
+            id="pricing"
+            aria-labelledby="pricing-title"
+            tabIndex={-1}
+            className="scroll-mt-20 pb-20 sm:pb-28"
+          >
             <div className="mx-auto max-w-6xl px-4 sm:px-6">
               <div className="mx-auto max-w-2xl text-center">
                 <SectionEyebrow>Pricing</SectionEyebrow>
-                <h2 id="pricing-title" className="mt-3 font-display text-3xl font-semibold text-stone-900 sm:text-[42px] sm:leading-[1.1]">
+                <h2
+                  id="pricing-title"
+                  className="mt-3 font-display text-3xl font-semibold text-stone-900 sm:text-[42px] sm:leading-[1.1]"
+                >
                   Learning is free. Building a lot costs a little.
                 </h2>
                 <p className="mt-4 text-[17px] leading-8 text-stone-600">
-                  Each new course calls language models and scraping APIs. Start free and add a one-time pack whenever you need more.
+                  Each new course calls language models and scraping APIs. Start
+                  free and add a one-time pack whenever you need more.
                 </p>
               </div>
               <div className="mt-12">
@@ -212,20 +267,29 @@ export default function Home() {
                     <GitHubIcon />
                   </span>
                   <div>
-                    <p className="font-display font-semibold text-stone-900">Self-host it with your own keys</p>
+                    <p className="font-display font-semibold text-stone-900">
+                      Self-host it with your own keys
+                    </p>
                     <p className="mt-1 text-sm leading-6 text-stone-600">
-                      Run Myllabus on your own server with OpenAI, Anthropic, Gemini, Bedrock or a local model. You set the limits.
+                      Run Myllabus on your own server with OpenAI, Anthropic,
+                      Gemini, Bedrock or a local model. You set the limits.
                     </p>
                   </div>
                 </div>
-                <a href={site.repoUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 text-sm font-medium text-stone-900 hover:text-ember-700">
+                <a
+                  href={site.repoUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1.5 text-sm font-medium text-stone-900 hover:text-ember-700"
+                >
                   Read the setup guide
                 </a>
               </div>
               <details className="group mt-4 rounded-2xl bg-white/70 ring-1 ring-stone-200">
                 <summary className="flex items-center justify-between gap-4 p-5 font-medium text-stone-900 [&::-webkit-details-marker]:hidden">
                   <span className="inline-flex items-center gap-2">
-                    <Layers className="size-4 text-stone-500" /> Every Free plan limit
+                    <Layers className="size-4 text-stone-500" /> Every Free plan
+                    limit
                   </span>
                   <ChevronDown className="size-4 text-stone-600 transition-[rotate] duration-500 ease-spring group-open:rotate-180" />
                 </summary>
@@ -239,15 +303,45 @@ export default function Home() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-stone-100 text-stone-700">
-                      <tr><td className="py-2.5">Brand-new courses</td><td className="font-mono">{lifetimePacks.free.courseCredits} lifetime</td><td>Cached courses are free</td></tr>
-                      <tr><td className="py-2.5">Tutor messages</td><td className="font-mono">{lifetimePacks.free.tutorMessages} lifetime</td><td>{plan.tutorBurst} a minute</td></tr>
-                      <tr><td className="py-2.5">Summary regenerations</td><td className="font-mono">{plan.artifacts} a day</td><td>On forks you own</td></tr>
-                      <tr><td className="py-2.5">Forks</td><td className="font-mono">{plan.forks} a day</td><td></td></tr>
-                      <tr><td className="py-2.5">Edits</td><td className="font-mono">{plan.edits} a day</td><td></td></tr>
-                      <tr><td className="py-2.5">Page reads</td><td className="font-mono">{plan.reads} a day</td><td>Signed out: 60 a minute</td></tr>
+                      <tr>
+                        <td className="py-2.5">Brand-new courses</td>
+                        <td className="font-mono">
+                          {lifetimePacks.free.courseCredits} lifetime
+                        </td>
+                        <td>Cached courses are free</td>
+                      </tr>
+                      <tr>
+                        <td className="py-2.5">Tutor messages</td>
+                        <td className="font-mono">
+                          {lifetimePacks.free.tutorMessages} lifetime
+                        </td>
+                        <td>{plan.tutorBurst} a minute</td>
+                      </tr>
+                      <tr>
+                        <td className="py-2.5">Summary regenerations</td>
+                        <td className="font-mono">{plan.artifacts} a day</td>
+                        <td>On forks you own</td>
+                      </tr>
+                      <tr>
+                        <td className="py-2.5">Forks</td>
+                        <td className="font-mono">{plan.forks} a day</td>
+                        <td></td>
+                      </tr>
+                      <tr>
+                        <td className="py-2.5">Edits</td>
+                        <td className="font-mono">{plan.edits} a day</td>
+                        <td></td>
+                      </tr>
+                      <tr>
+                        <td className="py-2.5">Page reads</td>
+                        <td className="font-mono">{plan.reads} a day</td>
+                        <td>Signed out: 60 a minute</td>
+                      </tr>
                     </tbody>
                   </table>
-                  <p className="mt-3 text-xs text-stone-500">Shared networks also have per-address rate limits.</p>
+                  <p className="mt-3 text-xs text-stone-500">
+                    Shared networks also have per-address rate limits.
+                  </p>
                 </div>
               </details>
             </div>
@@ -258,12 +352,20 @@ export default function Home() {
             <div className="mx-auto grid max-w-6xl gap-10 px-4 sm:px-6 lg:grid-cols-[0.8fr_1.2fr]">
               <div>
                 <SectionEyebrow>FAQ</SectionEyebrow>
-                <h2 id="faq-title" className="mt-3 font-display text-3xl font-semibold text-stone-900 sm:text-[42px] sm:leading-[1.1]">
+                <h2
+                  id="faq-title"
+                  className="mt-3 font-display text-3xl font-semibold text-stone-900 sm:text-[42px] sm:leading-[1.1]"
+                >
                   Questions people ask first
                 </h2>
                 <p className="mt-4 text-[15px] leading-7 text-stone-600">
                   Something else?{" "}
-                  <a className="font-medium text-ember-700 underline underline-offset-2" href={`${site.repoUrl}/discussions`} target="_blank" rel="noreferrer">
+                  <a
+                    className="font-medium text-ember-700 underline underline-offset-2"
+                    href={`${site.repoUrl}/discussions`}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
                     Ask on GitHub
                   </a>
                   .
@@ -278,7 +380,9 @@ export default function Home() {
                         <Plus className="size-4" />
                       </span>
                     </summary>
-                    <p className="mt-3 pr-10 text-[15px] leading-7 text-stone-600">{f.a}</p>
+                    <p className="mt-3 pr-10 text-[15px] leading-7 text-stone-600">
+                      {f.a}
+                    </p>
                   </details>
                 ))}
               </div>
@@ -289,10 +393,20 @@ export default function Home() {
         {/* Bottom CTA: white flows into dark ember and then the black footer. */}
         <section className="bg-cta pt-40 pb-28 text-center sm:pt-44">
           <div className="mx-auto max-w-3xl px-4 sm:px-6">
-            <h2 className="text-on-ember font-display text-[34px] leading-[1.1] font-bold tracking-tight text-white sm:text-[54px]">Start from what you already know</h2>
-            <p className="mx-auto mt-5 max-w-xl text-[17px] leading-8 font-medium text-ink-950/85">Skip the lessons you&apos;d sleep through. Your first course is about 15 seconds away.</p>
+            <h2 className="text-on-ember font-display text-[34px] leading-[1.1] font-bold tracking-tight text-white sm:text-[54px]">
+              Start from what you already know
+            </h2>
+            <p className="mx-auto mt-5 max-w-xl text-[17px] leading-8 font-medium text-ink-950/85">
+              Skip the lessons you&apos;d sleep through. Your first course is
+              about 15 seconds away.
+            </p>
             <div className="mt-9 flex flex-wrap justify-center gap-3">
-              <LandingStartLink href="/new" size="lg" variant="secondary" className="shadow-lift">
+              <LandingStartLink
+                href="/new"
+                size="lg"
+                variant="secondary"
+                className="shadow-lift"
+              >
                 Build my first course <ArrowRight />
               </LandingStartLink>
               <LinkButton href="/explore" size="lg" variant="ghost-ember">

@@ -31,7 +31,8 @@ export async function requireActor(request: Request) {
 /** 403 ORIGIN for a cross-site write, signed in or not. */
 export function assertSameOrigin(request: Request) {
   const origin = request.headers.get("origin");
-  if (origin && !sameSite(origin, request)) throw new AccessError(403, "ORIGIN");
+  if (origin && !sameSite(origin, request))
+    throw new AccessError(403, "ORIGIN");
 }
 // Behind a proxy or in the standalone server, request.url can carry the bind address
 // (for example 0.0.0.0), so compare the browser's Origin with the public app URL and the Host
@@ -40,9 +41,12 @@ function sameSite(origin: string, request: Request) {
   const allowed = new Set([new URL(request.url).origin]);
   const base = getGoogleAuthConfig()?.baseURL;
   if (base) allowed.add(new URL(base).origin);
-  const host = request.headers.get("x-forwarded-host") ?? request.headers.get("host");
+  const host =
+    request.headers.get("x-forwarded-host") ?? request.headers.get("host");
   if (host) {
-    const proto = request.headers.get("x-forwarded-proto") ?? new URL(request.url).protocol.replace(":", "");
+    const proto =
+      request.headers.get("x-forwarded-proto") ??
+      new URL(request.url).protocol.replace(":", "");
     allowed.add(`${proto}://${host}`);
   }
   return allowed.has(origin);
@@ -83,7 +87,10 @@ export function failure(error: unknown) {
     if (error.retryAfter !== undefined)
       headers.set("Retry-After", String(error.retryAfter));
     return Response.json(
-      { error: error.message, ...(error.notice ? { guard: error.notice } : {}) },
+      {
+        error: error.message,
+        ...(error.notice ? { guard: error.notice } : {}),
+      },
       { status: error.status, headers },
     );
   }
@@ -94,10 +101,16 @@ export function failure(error: unknown) {
     );
   // The input classifier failed or answered off-contract: refuse, charge nothing.
   if (error instanceof GuardUnavailable)
-    return Response.json({ error: "GUARD_UNAVAILABLE" }, { status: 503, headers });
+    return Response.json(
+      { error: "GUARD_UNAVAILABLE" },
+      { status: 503, headers },
+    );
   // A shared provider cap: the model or embeddings are at a limit. Say how long to wait.
   if (error instanceof ProviderCapExceeded) {
-    headers.set("Retry-After", String(Math.max(1, Math.ceil(error.retryMs / 1000))));
+    headers.set(
+      "Retry-After",
+      String(Math.max(1, Math.ceil(error.retryMs / 1000))),
+    );
     return Response.json({ error: "HIGH_DEMAND" }, { status: 503, headers });
   }
   return Response.json(

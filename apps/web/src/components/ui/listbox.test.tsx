@@ -36,15 +36,21 @@ function Harness() {
 }
 
 const trigger = () => {
-  const el = container.querySelector<HTMLButtonElement>("button[role='combobox']");
+  const el = container.querySelector<HTMLButtonElement>(
+    "button[role='combobox']",
+  );
   if (!el) throw new Error("Missing trigger");
   return el;
 };
 const listbox = () => container.querySelector("[role='listbox']");
-const active = () => document.getElementById(trigger().getAttribute("aria-activedescendant") ?? "")?.textContent;
+const active = () =>
+  document.getElementById(trigger().getAttribute("aria-activedescendant") ?? "")
+    ?.textContent;
 async function key(name: string) {
   await act(() => {
-    trigger().dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true }));
+    trigger().dispatchEvent(
+      new KeyboardEvent("keydown", { key: name, bubbles: true }),
+    );
     return Promise.resolve();
   });
 }
@@ -79,7 +85,9 @@ describe("Listbox", () => {
     expect(trigger().getAttribute("aria-haspopup")).toBe("listbox");
     expect(trigger().getAttribute("aria-expanded")).toBe("false");
     expect(trigger().className).toContain("rounded-full");
-    const names = (trigger().getAttribute("aria-labelledby") ?? "").split(" ").map((id) => document.getElementById(id)?.textContent);
+    const names = (trigger().getAttribute("aria-labelledby") ?? "")
+      .split(" ")
+      .map((id) => document.getElementById(id)?.textContent);
     expect(names).toEqual(["Level", "All levels"]);
     expect(listbox()).toBeNull();
   });
@@ -88,9 +96,13 @@ describe("Listbox", () => {
     await key("ArrowDown");
     expect(trigger().getAttribute("aria-expanded")).toBe("true");
     const panel = listbox()?.parentElement;
-    expect(panel?.className).toMatch(/rounded-2xl[^"]*shadow-lift|shadow-lift[^"]*rounded-2xl/);
+    expect(panel?.className).toMatch(
+      /rounded-2xl[^"]*shadow-lift|shadow-lift[^"]*rounded-2xl/,
+    );
     expect(panel?.className).toContain("animate-pop");
-    expect(container.querySelector("[aria-selected='true']")?.textContent).toBe("All levels");
+    expect(container.querySelector("[aria-selected='true']")?.textContent).toBe(
+      "All levels",
+    );
     expect(active()).toBe("All levels");
     await key("ArrowDown");
     await key("ArrowDown");
@@ -105,7 +117,9 @@ describe("Listbox", () => {
     expect(trigger().dataset["filtered"]).toBe("true");
     expect(trigger().className).toContain("bg-ember-50");
     await key(" ");
-    expect(container.querySelector("[aria-selected='true']")?.textContent).toBe("Advanced");
+    expect(container.querySelector("[aria-selected='true']")?.textContent).toBe(
+      "Advanced",
+    );
   });
 
   it("jumps by typed letters and closes on Escape or an outside click without picking", async () => {
@@ -120,7 +134,9 @@ describe("Listbox", () => {
     });
     expect(listbox()).not.toBeNull();
     await run(() => {
-      document.getElementById("outside")?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+      document
+        .getElementById("outside")
+        ?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
     });
     expect(listbox()).toBeNull();
     expect(picked).toEqual([]);
@@ -130,7 +146,9 @@ describe("Listbox", () => {
     await run(() => {
       trigger().click();
     });
-    const option = [...container.querySelectorAll<HTMLElement>("[role='option']")].find((o) => o.textContent === "Intermediate");
+    const option = [
+      ...container.querySelectorAll<HTMLElement>("[role='option']"),
+    ].find((o) => o.textContent === "Intermediate");
     await run(() => {
       option?.click();
     });

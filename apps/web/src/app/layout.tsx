@@ -6,7 +6,10 @@ import { SiteHeader } from "../features/app/shell.tsx";
 import { authAvailable, getViewer } from "../features/auth/session.ts";
 
 export const metadata: Metadata = {
-  title: { default: "Myllabus: free courses, built around you", template: "%s · Myllabus" },
+  title: {
+    default: "Myllabus: free courses, built around you",
+    template: "%s · Myllabus",
+  },
   description:
     "Tell Myllabus what you want to learn and what you already know. It builds a skill-tree course from real YouTube videos, articles and GitHub READMEs, with notes, quizzes and a tutor.",
 };
@@ -19,7 +22,11 @@ export const viewport: Viewport = {
 
 // Every page reads the session, so every page renders per request. That also gives each
 // response a fresh CSP nonce, which the strict script policy in proxy.ts requires.
-export default async function RootLayout({ children }: { children: ReactNode }) {
+export default async function RootLayout({
+  children,
+}: {
+  children: ReactNode;
+}) {
   const viewer = await getViewer();
   return (
     <html lang="en">

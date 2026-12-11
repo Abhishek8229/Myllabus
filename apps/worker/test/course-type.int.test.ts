@@ -64,10 +64,16 @@ it("persists an uncapped Deep Mastery request from the beginner form with blank 
     intakeInputFrom({ ...draft, courseType: "CRASH_COURSE" }),
   );
   const omittedSteer = await submitIntake(cookie, deep);
-  const blankSteer = await submitIntake(cookie, { ...deep, steerDirection: "" });
+  const blankSteer = await submitIntake(cookie, {
+    ...deep,
+    steerDirection: "",
+  });
   const requests = getDatabase().courseRequest;
   const readRequest = (id: string) =>
-    requests.findUniqueOrThrow({ where: { id }, include: { generationJob: true } });
+    requests.findUniqueOrThrow({
+      where: { id },
+      include: { generationJob: true },
+    });
   const [crashRequest, masteryRequest, blankRequest] = await Promise.all([
     readRequest(crash.requestId),
     readRequest(omittedSteer.requestId),
@@ -83,7 +89,9 @@ it("persists an uncapped Deep Mastery request from the beginner form with blank 
   if (!job) throw new Error("Expected a Deep Mastery generation job");
   expect(job).toMatchObject({ level: "BEGINNER", steerDirection: null });
   expect(briefSchema.parse(job.planningBrief).studyBudget).toBeUndefined();
-  expect(briefSchema.parse(crashRequest.generationJob?.planningBrief).studyBudget).toEqual({
+  expect(
+    briefSchema.parse(crashRequest.generationJob?.planningBrief).studyBudget,
+  ).toEqual({
     courseType: "CRASH_COURSE",
     minMinutes: 60,
     maxMinutes: 180,

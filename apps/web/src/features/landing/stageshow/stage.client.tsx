@@ -7,7 +7,13 @@
 // The app's CSP blocks inline style attributes, so the stage renders only after hydration and sets
 // its size, scale and cursor position through the CSSOM (element.style), never through markup.
 
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import type { ReactNode } from "react";
 import { cn } from "../../../lib/cn.ts";
 import { useReducedMotion } from "../../../lib/reduced-motion.ts";
@@ -22,7 +28,11 @@ const noop = () => () => undefined;
 
 /** True once the component has hydrated in the browser. */
 function useMounted() {
-  return useSyncExternalStore(noop, () => true, () => false);
+  return useSyncExternalStore(
+    noop,
+    () => true,
+    () => false,
+  );
 }
 
 export interface StageProps<S> {
@@ -45,7 +55,19 @@ export interface StageProps<S> {
   children: (s: S, layout: Layout) => ReactNode;
 }
 
-export function Stage<S extends object>({ width, height, compact, initial, poster, script, cursorAt, paused = false, fill = false, className, children }: StageProps<S>) {
+export function Stage<S extends object>({
+  width,
+  height,
+  compact,
+  initial,
+  poster,
+  script,
+  cursorAt,
+  paused = false,
+  fill = false,
+  className,
+  children,
+}: StageProps<S>) {
   const fitRef = useRef<HTMLDivElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const cursorRef = useRef<HTMLDivElement>(null);
@@ -160,7 +182,13 @@ export function Stage<S extends object>({ width, height, compact, initial, poste
   return (
     <div ref={fitRef} className={cn("ss-fit", className)}>
       {mounted ? (
-        <div ref={rootRef} className="ss-stage" data-layout={layout} data-still={still || undefined} data-paused={paused || undefined}>
+        <div
+          ref={rootRef}
+          className="ss-stage"
+          data-layout={layout}
+          data-still={still || undefined}
+          data-paused={paused || undefined}
+        >
           {/* The still frame follows the poster, so outside controls can pick which frame shows. */}
           {children(still ? poster : state, layout)}
           {still ? null : <Cursor cursorRef={cursorRef} />}

@@ -4,7 +4,9 @@ type ReadResult = Awaited<ReturnType<typeof readCourse>>;
 export type CourseDetail = Extract<ReadResult, { ok: true }>["value"];
 export type CourseModule = CourseDetail["modules"][number];
 export type CourseLesson = CourseModule["lessons"][number];
-export type ProgressSnapshot = NonNullable<Awaited<ReturnType<typeof readProgress>>>;
+export type ProgressSnapshot = NonNullable<
+  Awaited<ReturnType<typeof readProgress>>
+>;
 
 export type { SourceKind } from "@myllabus/core";
 import type { SourceKind } from "@myllabus/core";
@@ -31,7 +33,9 @@ export function lessonPath(courseId: string, lessonId: string) {
   return `/c/${courseId}/learn/${lessonId}`;
 }
 
-export function sourceKind(lesson: Pick<CourseLesson, "sourceType">): SourceKind {
+export function sourceKind(
+  lesson: Pick<CourseLesson, "sourceType">,
+): SourceKind {
   switch (lesson.sourceType) {
     case "YOUTUBE_VIDEO":
       return "video";
@@ -87,7 +91,9 @@ export function formatMinutes(minutes: number) {
 }
 
 export function allLessons(course: Pick<CourseDetail, "modules">) {
-  return course.modules.flatMap((m) => m.lessons.map((l) => ({ ...l, moduleId: m.id, moduleTitle: m.title })));
+  return course.modules.flatMap((m) =>
+    m.lessons.map((l) => ({ ...l, moduleId: m.id, moduleTitle: m.title })),
+  );
 }
 
 const returnBase = "https://myllabus.invalid";
@@ -107,7 +113,10 @@ function hasUnsafeCharacter(value: string) {
  * would become `//evil.example`. Any control character, whitespace or backslash is refused, and
  * the value must resolve to a path on our own origin. Returns the normalized path, query and hash.
  */
-export function safeReturnTo(value: string | string[] | undefined, fallback = "/") {
+export function safeReturnTo(
+  value: string | string[] | undefined,
+  fallback = "/",
+) {
   const raw = Array.isArray(value) ? value[0] : value;
   if (!raw || !raw.startsWith("/") || raw.startsWith("//")) return fallback;
   if (hasUnsafeCharacter(raw)) return fallback;
@@ -117,6 +126,11 @@ export function safeReturnTo(value: string | string[] | undefined, fallback = "/
   } catch {
     return fallback;
   }
-  if (url.origin !== returnBase || !url.pathname.startsWith("/") || url.pathname.startsWith("//")) return fallback;
+  if (
+    url.origin !== returnBase ||
+    !url.pathname.startsWith("/") ||
+    url.pathname.startsWith("//")
+  )
+    return fallback;
   return url.pathname + url.search + url.hash;
 }

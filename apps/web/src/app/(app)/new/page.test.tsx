@@ -12,11 +12,27 @@ type MatchResult = { ok: true; value: unknown } | { ok: false; error: string };
 const state = vi.hoisted(() => {
   const none = (): MatchResult => ({ ok: true, value: null });
   const calls: string[] = [];
-  return { match: none(), calls, viewer: { id: "u1", name: "Ada Lovelace", email: "ada@example.test", image: null } };
+  return {
+    match: none(),
+    calls,
+    viewer: {
+      id: "u1",
+      name: "Ada Lovelace",
+      email: "ada@example.test",
+      image: null,
+    },
+  };
 });
 const matchingCourse: MatchResult = {
   ok: true,
-  value: { id: "0190a000-0000-7000-8000-000000000001", title: "SQL joins", summary: "Join tables.", level: "BEGINNER", lessonCount: 6, estimatedMinutes: 60 },
+  value: {
+    id: "0190a000-0000-7000-8000-000000000001",
+    title: "SQL joins",
+    summary: "Join tables.",
+    level: "BEGINNER",
+    lessonCount: 6,
+    estimatedMinutes: 60,
+  },
 };
 const hourMs = 60 * 60 * 1000;
 
@@ -48,7 +64,9 @@ async function visit(query: Record<string, string> = {}) {
   await act(() => {
     root.render(
       <StrictMode>
-        <AppProviders viewer={state.viewer} authAvailable>{page}</AppProviders>
+        <AppProviders viewer={state.viewer} authAvailable>
+          {page}
+        </AppProviders>
       </StrictMode>,
     );
     return Promise.resolve();
@@ -70,7 +88,9 @@ beforeEach(() => {
   state.calls = [];
   state.viewer.id = "u1";
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  vi.stubGlobal("fetch", () => Promise.resolve(new Response(null, { status: 503 })));
+  vi.stubGlobal("fetch", () =>
+    Promise.resolve(new Response(null, { status: 503 })),
+  );
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(0);
   window.localStorage.clear();
@@ -91,60 +111,97 @@ afterEach(() => {
 });
 
 it("offers course submission even with a recorded legacy cooldown, so cache hits can still resolve", async () => {
-  window.localStorage.setItem("myllabus:v1:u1:limits:2", JSON.stringify({
-    gen: new Date(hourMs).toISOString(),
-  }));
-  const buildButton = () => container.querySelector<HTMLButtonElement>('form button[type="submit"]');
+  window.localStorage.setItem(
+    "myllabus:v1:u1:limits:2",
+    JSON.stringify({
+      gen: new Date(hourMs).toISOString(),
+    }),
+  );
+  const buildButton = () =>
+    container.querySelector<HTMLButtonElement>('form button[type="submit"]');
 
   await visit({ topic: "SQL joins" });
   expect(buildButton()?.disabled).toBe(false);
 });
 
-it.each(["clicked", "restored"] as const)("submits the %s Deep Mastery radio with the beginner and steer defaults", async (selection) => {
-  const topic = "System Design and Distributed Systems";
-  await visit({ topic });
-  const fetch = vi.fn(() => Promise.resolve(Response.json(
-    { ok: true, requestId: "0190a000-0000-7000-8000-000000000001", minRevealAt: "2026-12-07T18:02:00Z" },
-    { status: 202 },
-  )));
-  vi.stubGlobal("fetch", fetch);
-  const form = container.querySelector("form");
-  const deepMastery = form?.querySelector<HTMLInputElement>('input[value="DEEP_MASTERY"]');
-  if (!form || !deepMastery) throw new Error("Missing course form or Deep Mastery radio");
-  expect(form.querySelector<HTMLInputElement>('input[type="checkbox"]')?.checked).toBe(true);
-  expect(form.querySelector<HTMLTextAreaElement>('textarea[placeholder^="A goal or angle"]')?.value).toBe("");
+it.each(["clicked", "restored"] as const)(
+  "submits the %s Deep Mastery radio with the beginner and steer defaults",
+  async (selection) => {
+    const topic = "System Design and Distributed Systems";
+    await visit({ topic });
+    const fetch = vi.fn(() =>
+      Promise.resolve(
+        Response.json(
+          {
+            ok: true,
+            requestId: "0190a000-0000-7000-8000-000000000001",
+            minRevealAt: "2026-12-07T18:02:00Z",
+          },
+          { status: 202 },
+        ),
+      ),
+    );
+    vi.stubGlobal("fetch", fetch);
+    const form = container.querySelector("form");
+    const deepMastery = form?.querySelector<HTMLInputElement>(
+      'input[value="DEEP_MASTERY"]',
+    );
+    if (!form || !deepMastery)
+      throw new Error("Missing course form or Deep Mastery radio");
+    expect(
+      form.querySelector<HTMLInputElement>('input[type="checkbox"]')?.checked,
+    ).toBe(true);
+    expect(
+      form.querySelector<HTMLTextAreaElement>(
+        'textarea[placeholder^="A goal or angle"]',
+      )?.value,
+    ).toBe("");
 
-  await act(() => {
-    if (selection === "clicked") deepMastery.click();
-    else deepMastery.checked = true; // The browser can restore a radio without a change event.
-    expect(deepMastery.checked).toBe(true);
-    form.requestSubmit();
-    return Promise.resolve();
-  });
+    await act(() => {
+      if (selection === "clicked") deepMastery.click();
+      else deepMastery.checked = true; // The browser can restore a radio without a change event.
+      expect(deepMastery.checked).toBe(true);
+      form.requestSubmit();
+      return Promise.resolve();
+    });
 
-  expect(fetch).toHaveBeenCalledWith("/api/courses/generate", expect.objectContaining({
-    method: "POST",
-    body: JSON.stringify({ topic, startFromBeginner: true, courseType: "DEEP_MASTERY" }),
-  }));
-});
+    expect(fetch).toHaveBeenCalledWith(
+      "/api/courses/generate",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({
+          topic,
+          startFromBeginner: true,
+          courseType: "DEEP_MASTERY",
+        }),
+      }),
+    );
+  },
+);
 
 describe("/new arrival", () => {
   it("checks a searched topic first and opens the match-found popup", async () => {
     state.match = matchingCourse;
     await visit({ topic: "SQL joins" });
     expect(state.calls).toEqual(["SQL joins"]);
-    expect(popup()?.textContent).toContain("Congratulations! We found a matching course");
+    expect(popup()?.textContent).toContain(
+      "Congratulations! We found a matching course",
+    );
   });
 
   it("shows the free-library popup when a searched topic has no match", async () => {
     await visit({ topic: "Watercolor landscapes" });
-    expect(popup()?.textContent).toContain("Hundreds of free courses are already waiting");
+    expect(popup()?.textContent).toContain(
+      "Hundreds of free courses are already waiting",
+    );
   });
 
   it("shows the free-library popup on a direct visit without checking for a match", async () => {
     await visit();
     expect(state.calls).toEqual([]);
-    expect(popup()?.textContent).toContain("Hundreds of free courses are already waiting");
+    expect(popup()?.textContent).toContain(
+      "Hundreds of free courses are already waiting",
+    );
   });
 
   it("shows the input guard on arrival and skips the match for an explicit or invalid topic", async () => {
@@ -160,7 +217,9 @@ describe("/new arrival", () => {
   it("falls back to the free-library popup when the match check fails", async () => {
     state.match = { ok: false, error: "RATE_LIMITED" };
     await visit({ topic: "SQL" });
-    expect(popup()?.textContent).toContain("Hundreds of free courses are already waiting");
+    expect(popup()?.textContent).toContain(
+      "Hundreds of free courses are already waiting",
+    );
   });
 
   it("shares three displays between both popups and restores slots as timestamps expire", async () => {
@@ -181,7 +240,9 @@ describe("/new arrival", () => {
     await visit();
     expect(popup()).toBeNull();
     expectTopicFocus();
-    expect(container.querySelector("aside h2")?.textContent).toBe("Your course may already exist");
+    expect(container.querySelector("aside h2")?.textContent).toBe(
+      "Your course may already exist",
+    );
 
     await visit({ topic: "SQL joins" });
     expect(popup()).toBeNull();
@@ -229,7 +290,9 @@ describe("/new arrival", () => {
 
   it("returns focus to the topic after dismissal", async () => {
     await visit();
-    const dismiss = Array.from(popup()?.querySelectorAll("button") ?? []).find((button) => button.textContent === "Dismiss");
+    const dismiss = Array.from(popup()?.querySelectorAll("button") ?? []).find(
+      (button) => button.textContent === "Dismiss",
+    );
     expect(dismiss).toBeDefined();
     act(() => {
       dismiss?.click();

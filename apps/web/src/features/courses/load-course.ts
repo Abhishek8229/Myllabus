@@ -9,8 +9,14 @@ import { getViewer, requestIp } from "../auth/session.ts";
 export const loadCourse = cache(async (id: string) => {
   const viewer = await getViewer();
   try {
-    return { viewer, result: await readCourse(viewer?.id ?? null, id, await requestIp()) };
+    return {
+      viewer,
+      result: await readCourse(viewer?.id ?? null, id, await requestIp()),
+    };
   } catch {
-    return { viewer, result: { ok: false as const, status: 503, error: "UNAVAILABLE" } };
+    return {
+      viewer,
+      result: { ok: false as const, status: 503, error: "UNAVAILABLE" },
+    };
   }
 });

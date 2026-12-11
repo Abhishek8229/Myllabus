@@ -29,7 +29,10 @@ const fillers = new Set(
 );
 function terms(text: string) {
   return (
-    text.normalize("NFKC").toLowerCase().match(/[\p{L}\d]+/gu) ?? []
+    text
+      .normalize("NFKC")
+      .toLowerCase()
+      .match(/[\p{L}\d]+/gu) ?? []
   ).filter((word) => !fillers.has(word));
 }
 /** True when the phrase's words appear in the passage as one contiguous run. */
@@ -178,7 +181,8 @@ export async function generateLessonArtifact(
         const passage = i % passages.length;
         const text = passages[passage] ?? "";
         // Cut at a word boundary so the answer stays a word-for-word phrase.
-        const cut = text.length <= 300 ? text : text.slice(0, text.lastIndexOf(" ", 300));
+        const cut =
+          text.length <= 300 ? text : text.slice(0, text.lastIndexOf(" ", 300));
         return {
           passage,
           prompt:
