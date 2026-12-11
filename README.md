@@ -23,6 +23,11 @@ learner by skipping what they already know, and a tutor answers questions from t
 - **Self-hostable.** Two Node.js processes, PostgreSQL with pgvector, and a Redis-compatible
   server. No hosted backend services.
 
+<p align="center">
+  <img src="docs/images/landing.png" width="49%" alt="The Myllabus landing page: the headline 'Free courses. Built around you.' above a topic field that reads 'Rust for embedded systems' and a 'Build my course' button.">
+  <img src="docs/images/explore.png" width="49%" alt="The Explore page: a course library with search, sort and filter controls above cards for the official Deep Mastery courses, each showing its lesson count and study time.">
+</p>
+
 > [!NOTE]
 > Myllabus is **pre-alpha**. The learner flows, the long-course build pipeline, forks, progress,
 > streaks and the offline flagship catalog work end to end. Flagship courses include quizzes;
