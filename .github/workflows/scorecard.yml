@@ -14,7 +14,6 @@ on:
     - cron: "15 14 * * 0"
   push:
     branches: [main]
-  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
