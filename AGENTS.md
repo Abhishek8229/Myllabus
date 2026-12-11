@@ -153,11 +153,19 @@ myllabus/
 │   ├── fixtures/                 #   one JSON file per domain (plan, sources, quiz, learners)
 │   └── src/suites/               #   dag, attribution, prior-knowledge, quiz-grounding
 ├── test/                         # integration harness: isolated PostgreSQL and Redis per test file
-├── .github/workflows/ci.yml      # CI: checks, integration (service containers), audit, live evals
+├── .github/
+│   ├── workflows/                # ci.yml (definition of done), codeql.yml, scorecard.yml,
+│   │                             #   dependency-review.yml, zizmor.yml, pr-title.yml
+│   ├── ISSUE_TEMPLATE/           # issue forms; DISCUSSION_TEMPLATE/ holds the Discussions forms
+│   ├── CODEOWNERS
+│   └── VULNERABILITY_REPORT.yml  # private vulnerability report form (SECURITY.md)
 ├── docker-compose.yml            # root entry point for the local Compose services
 ├── prisma.config.ts
+├── renovate.json                 # dependency updates (section 11)
 ├── AGENTS.md
-└── ARCHITECTURE.md
+├── ARCHITECTURE.md
+└── CONTRIBUTING.md, SECURITY.md, SUPPORT.md, GOVERNANCE.md, CODE_OF_CONDUCT.md,
+    ACCESSIBILITY.md, CHANGELOG.md, THIRD_PARTY_NOTICES.md
 ```
 
 ### Dependency rules (checked by `eslint-plugin-boundaries`)
@@ -233,7 +241,11 @@ prisma/seed -> core, ai, ingest, db (including the vector helpers), config
   `switch-exhaustiveness-check`, `consistent-type-imports`, `no-unnecessary-condition`,
   `restrict-template-expressions`, `no-restricted-imports` (section 3) and `no-console` (use the
   `pino` logger).
-- CI runs lint with `--max-warnings=0`. Prettier owns formatting.
+- CI runs lint with `--max-warnings=0`. Prettier owns the formatting of code and configuration
+  files with its default options (`.prettierrc.json`), and CI runs `pnpm format:check`. Markdown
+  is formatted by hand, with prose wrapped at 100 columns (`.prettierignore`). `.gitattributes`
+  keeps every file LF on every operating system, and `.git-blame-ignore-revs` lists
+  formatting-only commits.
 
 ## 6. Next.js rules
 
@@ -553,11 +565,19 @@ Shared caps live in Redis (`cap:<provider>:*`) and are enforced for web and work
   `TRUSTED_PROXY_COUNT` positions from the right is used.
 - When a CDN sits in front of the app, the origin accepts traffic only from that CDN. The AWS
   reference setup uses the CloudFront prefix list and a secret origin header.
-- Dependencies: lockfile committed, `pnpm audit --audit-level high` blocking in CI, Renovate for
-  updates, and install scripts allowed only for packages listed under `allowBuilds` in
-  `pnpm-workspace.yaml`. Fix a transitive advisory with a targeted `overrides` range there (only
-  the vulnerable versions, staying in a compatible major), with a comment naming the advisory and
-  the dependency path. Remove the override once the parent package ships the fix.
+- Dependencies: lockfile committed, `pnpm audit --audit-level high` blocking in CI, dependency
+  review on pull requests, Renovate for updates (`renovate.json`; majors of the pinned stack wait
+  for approval on the Dependency Dashboard), and install scripts allowed only for packages listed
+  under `allowBuilds` in `pnpm-workspace.yaml`. Fix a transitive advisory with a targeted
+  `overrides` range there (only the vulnerable versions, staying in a compatible major), with a
+  comment naming the advisory and the dependency path. Remove the override once the parent
+  package ships the fix.
+- GitHub Actions: pin every action to a full commit SHA with its version in a comment, and pin
+  service images by digest. Workflows default to read-only or empty `permissions` and grant more
+  per job; checkout uses `persist-credentials: false`; untrusted event data (titles, branch
+  names, bodies) reaches a script only through `env`. zizmor and CodeQL check the workflows.
+- Vulnerability reports follow [`SECURITY.md`](SECURITY.md): GitHub private vulnerability
+  reporting first, email second, never a public issue.
 
 ## 12. Testing rules
 
@@ -588,7 +608,7 @@ Shared caps live in Redis (`cap:<provider>:*`) and are enforced for web and work
 These pass locally and in CI:
 
 ```bash
-pnpm typecheck && pnpm lint && pnpm test && pnpm test:int && pnpm evals && pnpm db:validate
+pnpm format:check && pnpm typecheck && pnpm lint && pnpm test && pnpm test:int && pnpm evals && pnpm db:validate
 ```
 
 Also: migration SQL reviewed (section 8), no new `process.env` reads outside `packages/config`,
@@ -612,6 +632,9 @@ Available now:
 | `pnpm evals --live` | The same suites against the configured providers (needs keys, prices and `DATABASE_URL`) |
 | `pnpm db:seed` | Idempotent offline flagship catalog (`prisma db seed`) |
 | `pnpm db:publish:flagships` | Publish the same offline catalog with optional batch selection and preflight |
+| `pnpm format` | Format code and configuration files with Prettier |
+| `pnpm format:check` | Check formatting without writing, as CI does |
+| `pnpm check:keys` | Live probes of every configured provider key and both data stores |
 
 The workspace also provides `pnpm dev`, `pnpm build`, `pnpm typecheck`, `pnpm lint`, `pnpm test`
 and `pnpm compose:up`. Add `pnpm e2e` when the learner flows are implemented.
