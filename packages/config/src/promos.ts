@@ -12,7 +12,10 @@ export const promoCodePattern = /^[A-Za-z0-9_-]{4,64}$/;
 const code = z
   .string()
   .trim()
-  .refine((value) => value === "" || promoCodePattern.test(value), "Invalid promo code")
+  .refine(
+    (value) => value === "" || promoCodePattern.test(value),
+    "Invalid promo code",
+  )
   .default("");
 const schema = z
   .object({

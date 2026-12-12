@@ -12,10 +12,7 @@
       "Defend a mitigation scenario"
     ],
     "elective": "Classify historical instruments",
-    "resources": [
-      "Trace a carbon reservoir",
-      "Defend a mitigation scenario"
-    ],
+    "resources": ["Trace a carbon reservoir", "Defend a mitigation scenario"],
     "expectedIssues": [],
     "primaryCount": 2
   },
@@ -32,13 +29,8 @@
       "Defend a query plan"
     ],
     "elective": null,
-    "resources": [
-      "Interpret a cost estimate",
-      "Defend a query plan"
-    ],
-    "expectedIssues": [
-      "UNSUPPORTED_VERSION"
-    ],
+    "resources": ["Interpret a cost estimate", "Defend a query plan"],
+    "expectedIssues": ["UNSUPPORTED_VERSION"],
     "primaryCount": 2
   },
   {
@@ -47,14 +39,9 @@
     "maxTopics": 2,
     "edition": null,
     "evidenceEdition": null,
-    "steps": [
-      "Identify a watermark",
-      "Date a watermark by provenance"
-    ],
+    "steps": ["Identify a watermark", "Date a watermark by provenance"],
     "elective": null,
-    "resources": [
-      "Identify a watermark and date a watermark by provenance"
-    ],
+    "resources": ["Identify a watermark and date a watermark by provenance"],
     "expectedIssues": [],
     "primaryCount": 1
   },
@@ -64,14 +51,9 @@
     "maxTopics": 1,
     "edition": null,
     "evidenceEdition": null,
-    "steps": [
-      "Read a clef",
-      "Transpose a melody"
-    ],
+    "steps": ["Read a clef", "Transpose a melody"],
     "elective": null,
-    "resources": [
-      "Read a clef and transpose a melody"
-    ],
+    "resources": ["Read a clef and transpose a melody"],
     "expectedIssues": [],
     "primaryCount": 1
   }

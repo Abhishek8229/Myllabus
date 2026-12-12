@@ -321,7 +321,9 @@ describe("persistent build queue", () => {
     });
     expect(fresh.generationJob?.status).toBe("QUEUED");
     expect(fresh.chargedCourseCredit).toBe(true);
-    expect(await db.user.findUniqueOrThrow({ where: { id: "cy" } })).toMatchObject({ courseCredits: before.courseCredits - 1 });
+    expect(
+      await db.user.findUniqueOrThrow({ where: { id: "cy" } }),
+    ).toMatchObject({ courseCredits: before.courseCredits - 1 });
     expect((await banner("cy")).queue).toMatchObject({
       status: "STARTED",
       startedRequestId: fresh.id,

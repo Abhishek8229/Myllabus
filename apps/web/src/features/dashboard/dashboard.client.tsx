@@ -77,10 +77,30 @@ export function Dashboard() {
             value={tab}
             onChange={setTab}
             items={[
-              { key: "learning", label: "Learning", icon: <BookOpen />, badge: count(recent.length) },
-              { key: "forks", label: "My forks", icon: <GitFork />, badge: count(forks.length) },
-              { key: "requests", label: "Requests", icon: <Clock />, badge: count(requests.length) },
-              { key: "upvoted", label: "Upvoted", icon: <ThumbsUp />, badge: count(upvotes.length) },
+              {
+                key: "learning",
+                label: "Learning",
+                icon: <BookOpen />,
+                badge: count(recent.length),
+              },
+              {
+                key: "forks",
+                label: "My forks",
+                icon: <GitFork />,
+                badge: count(forks.length),
+              },
+              {
+                key: "requests",
+                label: "Requests",
+                icon: <Clock />,
+                badge: count(requests.length),
+              },
+              {
+                key: "upvoted",
+                label: "Upvoted",
+                icon: <ThumbsUp />,
+                badge: count(upvotes.length),
+              },
             ]}
           />
         </div>
@@ -101,36 +121,67 @@ function Stats({ data }: { data: DashboardData }) {
   return (
     <div className="grid gap-4 lg:grid-cols-[320px_1fr]">
       <div className="relative overflow-hidden rounded-3xl bg-ink-950 p-6 text-white shadow-lift">
-        <div aria-hidden="true" className="absolute -top-16 -right-10 size-48 rounded-full bg-ember-500/30 blur-3xl" />
+        <div
+          aria-hidden="true"
+          className="absolute -top-16 -right-10 size-48 rounded-full bg-ember-500/30 blur-3xl"
+        />
         <div className="relative flex items-center gap-4">
-          <span className={cn("grid size-14 place-items-center rounded-2xl", streak.current ? "bg-ember-500" : "bg-white/10")}>
-            <Flame className={cn("size-7", streak.current ? "fill-ember-200 text-white" : "text-stone-400")} />
+          <span
+            className={cn(
+              "grid size-14 place-items-center rounded-2xl",
+              streak.current ? "bg-ember-500" : "bg-white/10",
+            )}
+          >
+            <Flame
+              className={cn(
+                "size-7",
+                streak.current ? "fill-ember-200 text-white" : "text-stone-400",
+              )}
+            />
           </span>
           <div>
-            <p className="font-display text-4xl font-bold tabular-nums">{streak.current}</p>
+            <p className="font-display text-4xl font-bold tabular-nums">
+              {streak.current}
+            </p>
             <p className="text-sm text-stone-300">day streak</p>
           </div>
         </div>
         <dl className="relative mt-6 grid grid-cols-3 gap-3 border-t border-white/10 pt-5 text-center">
           <div>
             <dt className="text-[11px] text-stone-400">Longest</dt>
-            <dd className="mt-0.5 font-display text-lg font-semibold tabular-nums">{streak.longest}</dd>
+            <dd className="mt-0.5 font-display text-lg font-semibold tabular-nums">
+              {streak.longest}
+            </dd>
           </div>
           <div>
             <dt className="text-[11px] text-stone-400">Lessons</dt>
-            <dd className="mt-0.5 font-display text-lg font-semibold tabular-nums">{total}</dd>
+            <dd className="mt-0.5 font-display text-lg font-semibold tabular-nums">
+              {total}
+            </dd>
           </div>
           <div>
             <dt className="text-[11px] text-stone-400">Today</dt>
-            <dd className="mt-0.5 font-display text-lg font-semibold tabular-nums">{today}</dd>
+            <dd className="mt-0.5 font-display text-lg font-semibold tabular-nums">
+              {today}
+            </dd>
           </div>
         </dl>
-        <p className="relative mt-4 text-xs text-stone-400">{streak.current ? (today ? "You've studied today. Nice." : "Finish a lesson today to keep it going.") : "Finish a lesson to start a streak."}</p>
+        <p className="relative mt-4 text-xs text-stone-400">
+          {streak.current
+            ? today
+              ? "You've studied today. Nice."
+              : "Finish a lesson today to keep it going."
+            : "Finish a lesson to start a streak."}
+        </p>
       </div>
       <div className="rounded-3xl bg-white p-6 shadow-card">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="font-display text-[15px] font-semibold text-stone-900">Study activity</p>
-          <p className="text-xs text-stone-500">{streak.activeDays} active days in the last 20 weeks</p>
+          <p className="font-display text-[15px] font-semibold text-stone-900">
+            Study activity
+          </p>
+          <p className="text-xs text-stone-500">
+            {streak.activeDays} active days in the last 20 weeks
+          </p>
         </div>
         <Heatmap activity={activity} />
       </div>
@@ -138,7 +189,13 @@ function Stats({ data }: { data: DashboardData }) {
   );
 }
 
-const heatClass = ["fill-stone-100", "fill-ember-200", "fill-ember-300", "fill-ember-500", "fill-ember-700"];
+const heatClass = [
+  "fill-stone-100",
+  "fill-ember-200",
+  "fill-ember-300",
+  "fill-ember-500",
+  "fill-ember-700",
+];
 
 function Heatmap({ activity }: { activity: Record<string, number> }) {
   const weeks = 20;
@@ -147,20 +204,49 @@ function Heatmap({ activity }: { activity: Record<string, number> }) {
     const end = new Date(today);
     const start = new Date(end);
     start.setDate(end.getDate() + (6 - end.getDay()) - (weeks * 7 - 1));
-    const out: { x: number; y: number; key: string; n: number; future: boolean }[] = [];
+    const out: {
+      x: number;
+      y: number;
+      key: string;
+      n: number;
+      future: boolean;
+    }[] = [];
     for (let i = 0; i < weeks * 7; i++) {
       const d = new Date(start);
       d.setDate(start.getDate() + i);
       const key = todayKey(d);
-      out.push({ x: Math.floor(i / 7), y: d.getDay(), key, n: activity[key] ?? 0, future: d > end });
+      out.push({
+        x: Math.floor(i / 7),
+        y: d.getDay(),
+        key,
+        n: activity[key] ?? 0,
+        future: d > end,
+      });
     }
     return out;
   }, [activity, today]);
   return (
     <div className="mt-4 overflow-x-auto">
-      <svg viewBox={`0 0 ${weeks * 14} ${7 * 14}`} className="h-auto w-full min-w-[420px]" role="img" aria-label="Lessons completed per day over the last 20 weeks">
+      <svg
+        viewBox={`0 0 ${weeks * 14} ${7 * 14}`}
+        className="h-auto w-full min-w-[420px]"
+        role="img"
+        aria-label="Lessons completed per day over the last 20 weeks"
+      >
         {cells.map((c) => (
-          <rect key={c.key} x={c.x * 14} y={c.y * 14} width="11" height="11" rx="2.5" className={c.future ? "fill-transparent" : (heatClass[Math.min(4, c.n)] ?? "fill-stone-100")}>
+          <rect
+            key={c.key}
+            x={c.x * 14}
+            y={c.y * 14}
+            width="11"
+            height="11"
+            rx="2.5"
+            className={
+              c.future
+                ? "fill-transparent"
+                : (heatClass[Math.min(4, c.n)] ?? "fill-stone-100")
+            }
+          >
             <title>{`${c.key}: ${c.n} lesson${c.n === 1 ? "" : "s"}`}</title>
           </rect>
         ))}
@@ -168,7 +254,12 @@ function Heatmap({ activity }: { activity: Record<string, number> }) {
       <div className="mt-3 flex items-center justify-end gap-1.5 text-[11px] text-stone-500">
         Less
         {heatClass.map((h) => (
-          <svg key={h} viewBox="0 0 11 11" className="size-2.5" aria-hidden="true">
+          <svg
+            key={h}
+            viewBox="0 0 11 11"
+            className="size-2.5"
+            aria-hidden="true"
+          >
             <rect width="11" height="11" rx="2.5" className={h} />
           </svg>
         ))}
@@ -203,16 +294,29 @@ function LearningTab({ recent }: { recent: DashboardData["learning"] }) {
     <ul className="divide-y divide-stone-100">
       {recent.map((r) => (
         <li key={r.id} className="group flex flex-wrap items-center gap-4 py-4">
-          <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-ember-50 font-display text-base font-bold text-ember-700 ring-1 ring-ember-100 transition-[rotate,scale] duration-500 ease-spring group-hover:-rotate-6 group-hover:scale-105">{r.title.slice(0, 1).toUpperCase()}</span>
+          <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-ember-50 font-display text-base font-bold text-ember-700 ring-1 ring-ember-100 transition-[rotate,scale] duration-500 ease-spring group-hover:-rotate-6 group-hover:scale-105">
+            {r.title.slice(0, 1).toUpperCase()}
+          </span>
           <div className="min-w-0 flex-1">
-            <Link href={coursePath(r.id, r.title)} className="block truncate font-medium text-stone-900 hover:text-ember-700">
+            <Link
+              href={coursePath(r.id, r.title)}
+              className="block truncate font-medium text-stone-900 hover:text-ember-700"
+            >
               {r.title}
             </Link>
             <p className="text-xs text-stone-500">
               {r.lessonCount} lessons, opened {relative(r.visitedAt, now)}
             </p>
           </div>
-          <LinkButton href={r.lessonId ? lessonPath(r.id, r.lessonId) : coursePath(r.id, r.title)} size="sm" variant="dark">
+          <LinkButton
+            href={
+              r.lessonId
+                ? lessonPath(r.id, r.lessonId)
+                : coursePath(r.id, r.title)
+            }
+            size="sm"
+            variant="dark"
+          >
             Continue <ArrowRight />
           </LinkButton>
         </li>
@@ -256,9 +360,16 @@ function ForksTab({ forks }: { forks: DashboardData["forks"] }) {
     };
   }, [ids]);
 
-  async function setVisibility(c: CourseSummary, visibility: CourseSummary["visibility"]) {
+  async function setVisibility(
+    c: CourseSummary,
+    visibility: CourseSummary["visibility"],
+  ) {
     setBusy(c.id);
-    const r = await editCourseAction(c.id, { action: "update", version: c.version, visibility });
+    const r = await editCourseAction(c.id, {
+      action: "update",
+      version: c.version,
+      visibility,
+    });
     setBusy(null);
     if (!r.ok) {
       handle(r, { action: "edit" });
@@ -266,7 +377,15 @@ function ForksTab({ forks }: { forks: DashboardData["forks"] }) {
     }
     setRows((all) => {
       const row = all[c.id];
-      return row?.data ? { ...all, [c.id]: { ...row, data: { ...row.data, visibility, version: r.value.version } } } : all;
+      return row?.data
+        ? {
+            ...all,
+            [c.id]: {
+              ...row,
+              data: { ...row.data, visibility, version: r.value.version },
+            },
+          }
+        : all;
     });
     toast({ tone: "success", title: "Visibility updated" });
   }
@@ -288,8 +407,13 @@ function ForksTab({ forks }: { forks: DashboardData["forks"] }) {
 
   if (!forks.length)
     return (
-      <EmptyState icon={<GitFork />} title="You haven't forked anything yet" action={<LinkButton href="/explore">Find a course to fork</LinkButton>}>
-        Fork any course to get a private copy you can rename, reorder and trim, then publish as your own.
+      <EmptyState
+        icon={<GitFork />}
+        title="You haven't forked anything yet"
+        action={<LinkButton href="/explore">Find a course to fork</LinkButton>}
+      >
+        Fork any course to get a private copy you can rename, reorder and trim,
+        then publish as your own.
       </EmptyState>
     );
 
@@ -305,7 +429,10 @@ function ForksTab({ forks }: { forks: DashboardData["forks"] }) {
                 <GitFork className="size-5" />
               </span>
               <div className="min-w-0 flex-1">
-                <Link href={coursePath(f.id, c?.title ?? f.title)} className="block truncate font-medium text-stone-900 hover:text-ember-700">
+                <Link
+                  href={coursePath(f.id, c?.title ?? f.title)}
+                  className="block truncate font-medium text-stone-900 hover:text-ember-700"
+                >
                   {c?.title ?? f.title}
                 </Link>
                 <div className="mt-1 flex flex-wrap items-center gap-1.5">
@@ -313,17 +440,34 @@ function ForksTab({ forks }: { forks: DashboardData["forks"] }) {
                     <Skeleton className="h-5 w-32 rounded-full" />
                   ) : c ? (
                     <>
-                      <Badge tone={c.status === "PUBLISHED" ? "success" : "neutral"}>{c.status === "PUBLISHED" ? "Published" : "Draft"}</Badge>
+                      <Badge
+                        tone={c.status === "PUBLISHED" ? "success" : "neutral"}
+                      >
+                        {c.status === "PUBLISHED" ? "Published" : "Draft"}
+                      </Badge>
                       <Badge>
-                        {c.visibility === "PUBLIC" ? <Globe /> : c.visibility === "UNLISTED" ? <Eye /> : <Lock />}
-                        {c.visibility.charAt(0) + c.visibility.slice(1).toLowerCase()}
+                        {c.visibility === "PUBLIC" ? (
+                          <Globe />
+                        ) : c.visibility === "UNLISTED" ? (
+                          <Eye />
+                        ) : (
+                          <Lock />
+                        )}
+                        {c.visibility.charAt(0) +
+                          c.visibility.slice(1).toLowerCase()}
                       </Badge>
                       <span className="text-xs text-stone-500">
-                        {c.modules.reduce((n, m) => n + m.lessons.length, 0)} lessons, forked {relative(f.createdAt, now)}
+                        {c.modules.reduce((n, m) => n + m.lessons.length, 0)}{" "}
+                        lessons, forked {relative(f.createdAt, now)}
                       </span>
                     </>
                   ) : (
-                    <span className="text-xs text-danger">{describeError(row.failure?.error, row.failure?.status).title}</span>
+                    <span className="text-xs text-danger">
+                      {
+                        describeError(row.failure?.error, row.failure?.status)
+                          .title
+                      }
+                    </span>
                   )}
                 </div>
               </div>
@@ -336,14 +480,23 @@ function ForksTab({ forks }: { forks: DashboardData["forks"] }) {
                     id={`vis-${f.id}`}
                     value={c.visibility}
                     disabled={busy === f.id}
-                    onChange={(e) => void setVisibility(c, e.target.value as CourseSummary["visibility"])}
+                    onChange={(e) =>
+                      void setVisibility(
+                        c,
+                        e.target.value as CourseSummary["visibility"],
+                      )
+                    }
                     className="h-8 rounded-lg bg-white px-2 text-[13px] text-stone-700 ring-1 ring-stone-500/80 focus:ring-2 focus:ring-ember-700 focus:outline-none"
                   >
                     <option value="PUBLIC">Public</option>
                     <option value="UNLISTED">Unlisted</option>
                     <option value="PRIVATE">Private</option>
                   </select>
-                  <LinkButton href={coursePath(f.id, c.title)} size="sm" variant="outline">
+                  <LinkButton
+                    href={coursePath(f.id, c.title)}
+                    size="sm"
+                    variant="outline"
+                  >
                     Edit
                   </LinkButton>
                   <Button
@@ -368,7 +521,11 @@ function ForksTab({ forks }: { forks: DashboardData["forks"] }) {
           setDeleting(null);
         }}
         title="Delete this fork?"
-        description={deleting ? `“${deleting.title}” will be removed for everyone, including anyone you shared it with. The original course isn't affected.` : undefined}
+        description={
+          deleting
+            ? `“${deleting.title}” will be removed for everyone, including anyone you shared it with. The original course isn't affected.`
+            : undefined
+        }
         footer={
           <>
             <Button
@@ -379,7 +536,11 @@ function ForksTab({ forks }: { forks: DashboardData["forks"] }) {
             >
               Keep it
             </Button>
-            <Button variant="danger" disabled={busy !== null} onClick={() => void confirmDelete()}>
+            <Button
+              variant="danger"
+              disabled={busy !== null}
+              onClick={() => void confirmDelete()}
+            >
               {busy ? <Spinner /> : <Trash />} Delete fork
             </Button>
           </>
@@ -411,7 +572,8 @@ function RequestsTab({ requests }: { requests: DashboardData["requests"] }) {
           </LinkButton>
         }
       >
-        Every course you ask for appears here with its status, so you can leave the progress screen and come back.
+        Every course you ask for appears here with its status, so you can leave
+        the progress screen and come back.
       </EmptyState>
     );
 
@@ -485,17 +647,27 @@ function RequestsTab({ requests }: { requests: DashboardData["requests"] }) {
 function UpvotedTab({ upvotes }: { upvotes: DashboardData["upvoted"] }) {
   if (!upvotes.length)
     return (
-      <EmptyState icon={<Trophy />} title="Nothing upvoted yet" action={<LinkButton href="/explore">Explore courses</LinkButton>}>
-        Upvote courses that taught you something. It helps the next learner find them.
+      <EmptyState
+        icon={<Trophy />}
+        title="Nothing upvoted yet"
+        action={<LinkButton href="/explore">Explore courses</LinkButton>}
+      >
+        Upvote courses that taught you something. It helps the next learner find
+        them.
       </EmptyState>
     );
   return (
     <ul className="grid gap-3 sm:grid-cols-2">
       {upvotes.map((u) => (
         <li key={u.id}>
-          <Link href={coursePath(u.id, u.title)} className="lift-spring flex items-center gap-3 rounded-2xl p-4 ring-1 ring-stone-200 hover:bg-ember-50/40 hover:ring-ember-200">
+          <Link
+            href={coursePath(u.id, u.title)}
+            className="lift-spring flex items-center gap-3 rounded-2xl p-4 ring-1 ring-stone-200 hover:bg-ember-50/40 hover:ring-ember-200"
+          >
             <ThumbsUp className="size-4 fill-ember-500 text-ember-600" />
-            <span className="min-w-0 flex-1 truncate text-sm font-medium text-stone-900">{u.title}</span>
+            <span className="min-w-0 flex-1 truncate text-sm font-medium text-stone-900">
+              {u.title}
+            </span>
             <ArrowRight className="size-4 text-stone-400" />
           </Link>
         </li>

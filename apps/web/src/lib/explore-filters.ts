@@ -7,7 +7,13 @@ export interface FilterOption {
 }
 
 /** URL keys for the filters, in the order the bar shows them. */
-export const filterKeys = ["by", "category", "track", "level", "source"] as const;
+export const filterKeys = [
+  "by",
+  "category",
+  "track",
+  "level",
+  "source",
+] as const;
 export type FilterKey = (typeof filterKeys)[number];
 
 export const builtByOptions: readonly FilterOption[] = [
@@ -67,7 +73,10 @@ export const sourceOptions: readonly FilterOption[] = [
   { key: "other", label: "Other" },
 ];
 
-export const filterOptions: Record<FilterKey, { label: string; options: readonly FilterOption[] }> = {
+export const filterOptions: Record<
+  FilterKey,
+  { label: string; options: readonly FilterOption[] }
+> = {
   by: { label: "Built by", options: builtByOptions },
   category: { label: "Topics", options: topicOptions },
   track: { label: "Track", options: trackOptions },
@@ -75,7 +84,10 @@ export const filterOptions: Record<FilterKey, { label: string; options: readonly
   source: { label: "Source", options: sourceOptions },
 };
 
-export const trackLabels: Record<"DEEP_MASTERY" | "ESSENTIALS" | "CRASH_COURSE", string> = {
+export const trackLabels: Record<
+  "DEEP_MASTERY" | "ESSENTIALS" | "CRASH_COURSE",
+  string
+> = {
   DEEP_MASTERY: "Deep Mastery",
   ESSENTIALS: "Essentials",
   CRASH_COURSE: "Crash Course",

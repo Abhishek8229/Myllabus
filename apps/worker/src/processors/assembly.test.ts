@@ -20,7 +20,10 @@ function recordingTx() {
       const text = strings.join("$").replace(/\s+/g, " ");
       if (text.includes("pg_advisory_xact_lock(hashtextextended($,5))"))
         recorded.events.push("learner-lock:" + String(values[0]));
-      else if (text.includes("FROM course_builds") && text.includes("FOR UPDATE"))
+      else if (
+        text.includes("FROM course_builds") &&
+        text.includes("FOR UPDATE")
+      )
         recorded.events.push("course-build-lock");
       else recorded.events.push(kind + ":" + text);
       return Promise.resolve(kind === "$executeRaw" ? 1 : []);
@@ -52,7 +55,8 @@ function recordingTx() {
 vi.mock("@myllabus/db", async (original) => ({
   ...(await original<typeof Db>()),
   getDatabase: () => ({
-    $transaction: (run: (tx: unknown) => Promise<unknown>) => run(recordingTx()),
+    $transaction: (run: (tx: unknown) => Promise<unknown>) =>
+      run(recordingTx()),
   }),
   indexLesson: () => {
     recorded.events.push("index-lesson");
@@ -81,7 +85,12 @@ const primary = {
   contentCompleteness: "FULL_TEXT",
   contentHash: "hash",
   contentTokenCount: 6,
-  metadata: { minutes: 12, license: null, externalId: null, durationSeconds: null },
+  metadata: {
+    minutes: 12,
+    license: null,
+    externalId: null,
+    durationSeconds: null,
+  },
 } as VerifiedSource;
 const built: LessonBuild = {
   primary,
@@ -92,7 +101,10 @@ const built: LessonBuild = {
   chunks: [],
 };
 
-function respond(requests: { userId: string; priorKnowledge: string }[], enrolled: string[]) {
+function respond(
+  requests: { userId: string; priorKnowledge: string }[],
+  enrolled: string[],
+) {
   recorded.responses.set("courseBuildTopic.findUniqueOrThrow", {
     id: "topic-1",
     courseId,
@@ -156,7 +168,9 @@ describe("topic assembly lock order", () => {
   it("takes no learner lock when no enrolled requester shared prior knowledge", async () => {
     respond([], []);
     await persistTopicLesson("topic-1", {} as Plan, built);
-    expect(recorded.events.some((e) => e.startsWith("learner-lock:"))).toBe(false);
+    expect(recorded.events.some((e) => e.startsWith("learner-lock:"))).toBe(
+      false,
+    );
     expect(recorded.events).toContain("course.update");
   });
 

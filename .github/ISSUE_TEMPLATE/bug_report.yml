@@ -1,0 +1,97 @@
+name: Bug report
+description: Something in Myllabus does not work as documented.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug. Please search [existing issues](https://github.com/Abhishek8229/Myllabus/issues?q=is%3Aissue) first.
+
+        **Do not report security vulnerabilities here.** Follow [SECURITY.md](https://github.com/Abhishek8229/Myllabus/blob/main/SECURITY.md) instead.
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Describe the bug. Screenshots help for UI problems.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect to happen?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: The smallest set of steps that shows the problem.
+      placeholder: |
+        1. Run `pnpm dev` with GENERATION_MODE=fixture
+        2. Open http://localhost:3000/new and submit "PostgreSQL basics"
+        3. ...
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Course intake and generation
+        - Progress screen and build tracker
+        - Roadmap and study room
+        - Tutor
+        - Notes and quizzes
+        - Library, forks and exports
+        - Sign-in and account
+        - Credits, billing and promo codes
+        - Self-hosting, configuration and deployment
+        - Developer tooling (tests, evals, CI)
+        - Other or not sure
+    validations:
+      required: true
+  - type: dropdown
+    id: generation-mode
+    attributes:
+      label: Generation mode
+      description: The `GENERATION_MODE` value in your environment.
+      options:
+        - live
+        - fixture
+        - Not relevant or not sure
+    validations:
+      required: true
+  - type: input
+    id: commit
+    attributes:
+      label: Commit
+      description: Output of `git rev-parse --short HEAD`, or "hosted" if you saw this on a hosted instance.
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Include what applies.
+      placeholder: |
+        OS: Windows 11 / macOS 15 / Ubuntu 24.04
+        Node.js: 24.x
+        pnpm: 12.x
+        Browser: Firefox 140
+        LLM_PROVIDER / EMBEDDING_PROVIDER: openai-compatible / openai-compatible
+        PostgreSQL and Redis: local Compose / managed (which host)
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant log output
+      description: Paste web or worker log lines. They are rendered as code, so no backticks are needed. Remove API keys, cookies, tokens and personal data first.
+      render: shell
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checks
+      options:
+        - label: I searched existing issues and this is not a duplicate.
+          required: true
+        - label: I removed secrets and personal data from this report.
+          required: true

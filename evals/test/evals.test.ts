@@ -320,7 +320,10 @@ describe("live mode", () => {
     const services = /\n {4}services:\n([\s\S]*?)\n {4}env:\n/.exec(
       job ?? "",
     )?.[1];
-    expect(services).toMatch(/\n {6}valkey:\n {8}image: valkey\/valkey:8\n/);
+    // The image may carry a pinned digest (valkey/valkey:8@sha256:...).
+    expect(services).toMatch(
+      /\n {6}valkey:\n {8}image: valkey\/valkey:8(@sha256:[0-9a-f]{64})?\n/,
+    );
     expect(services).toMatch(/- 6379:6379/);
     expect(job).toMatch(/\n {6}REDIS_URL: redis:\/\/localhost:6379\n/);
     expect(job).toMatch(/pnpm evals --live/);

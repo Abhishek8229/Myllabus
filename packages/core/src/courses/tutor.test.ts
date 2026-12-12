@@ -23,8 +23,16 @@ const fake = vi.hoisted(() => {
     learner,
     updates: [] as string[],
     embedding: (): Promise<number[]> => Promise.resolve([0.1, 0.2]),
-    reply: (): Promise<{ onTopic: boolean; answer: string; citations: string[] }> =>
-      Promise.resolve({ onTopic: true, answer: "B-trees keep keys sorted.", citations: [] }),
+    reply: (): Promise<{
+      onTopic: boolean;
+      answer: string;
+      citations: string[];
+    }> =>
+      Promise.resolve({
+        onTopic: true,
+        answer: "B-trees keep keys sorted.",
+        citations: [],
+      }),
     store: (): Promise<{ count: number }> => Promise.resolve({ count: 2 }),
   };
 });
@@ -45,9 +53,12 @@ function fakeDatabase() {
         const l = fake.learner;
         const matches =
           (where.unlimited === undefined || where.unlimited === l.unlimited) &&
-          (where.tutorMessages === undefined || l.tutorMessages > where.tutorMessages.gt);
+          (where.tutorMessages === undefined ||
+            l.tutorMessages > where.tutorMessages.gt);
         if (!matches) return Promise.resolve({ count: 0 });
-        const change = (data.tutorMessages.increment ?? 0) - (data.tutorMessages.decrement ?? 0);
+        const change =
+          (data.tutorMessages.increment ?? 0) -
+          (data.tutorMessages.decrement ?? 0);
         l.tutorMessages += change;
         fake.updates.push(change > 0 ? "refund" : "spend");
         return Promise.resolve({ count: 1 });
@@ -68,7 +79,8 @@ function fakeDatabase() {
 vi.mock("@myllabus/db", async (original) => ({
   ...(await original<typeof Db>()),
   getDatabase: () => fakeDatabase(),
-  tutorChunks: () => Promise.resolve([{ id: "chunk-1", text: "B-trees keep keys sorted." }]),
+  tutorChunks: () =>
+    Promise.resolve([{ id: "chunk-1", text: "B-trees keep keys sorted." }]),
 }));
 vi.mock("@myllabus/ai", async (original) => ({
   ...(await original<typeof Ai>()),
@@ -79,21 +91,33 @@ vi.mock("@myllabus/queue", async (original) => ({
   ...(await original<typeof Queue>()),
   admit: () => Promise.resolve("ip-key"),
 }));
-vi.mock("../intake/generate.ts", () => ({ cachedEmbedding: () => fake.embedding() }));
+vi.mock("../intake/generate.ts", () => ({
+  cachedEmbedding: () => fake.embedding(),
+}));
 vi.mock("../guard/screen.ts", () => ({
   assertNoAbuseCooldown: () => Promise.resolve(),
   guardField: () => Promise.resolve(),
 }));
 
 const lesson = "0190a000-0000-7000-8000-000000000101";
-const turn = () => prepareTutor("ada", lesson, { message: "How do B-trees stay balanced?" }, "203.0.113.5");
+const turn = () =>
+  prepareTutor(
+    "ada",
+    lesson,
+    { message: "How do B-trees stay balanced?" },
+    "203.0.113.5",
+  );
 
 beforeEach(() => {
   fake.learner = { tutorMessages: 3, unlimited: false };
   fake.updates = [];
   fake.embedding = () => Promise.resolve([0.1, 0.2]);
   fake.reply = () =>
-    Promise.resolve({ onTopic: true, answer: "B-trees keep keys sorted.", citations: [] });
+    Promise.resolve({
+      onTopic: true,
+      answer: "B-trees keep keys sorted.",
+      citations: [],
+    });
   fake.store = () => Promise.resolve({ count: 2 });
 });
 
@@ -101,7 +125,10 @@ describe("tutor message refunds", () => {
   it("keeps the spent message when the reply is delivered", async () => {
     const run = await turn();
     expect(fake.learner.tutorMessages).toBe(2);
-    expect(await run()).toMatchObject({ onTopic: true, answer: "B-trees keep keys sorted." });
+    expect(await run()).toMatchObject({
+      onTopic: true,
+      answer: "B-trees keep keys sorted.",
+    });
     expect(fake.learner.tutorMessages).toBe(2);
     expect(fake.updates).toEqual(["spend"]);
   });
@@ -128,14 +155,17 @@ describe("tutor message refunds", () => {
       },
       "DATABASE_DOWN",
     ],
-  ])("returns the message when %s fails and rethrows the error", async (_stage, fail, message) => {
-    fail();
-    const run = await turn();
-    expect(fake.learner.tutorMessages).toBe(2);
-    await expect(run()).rejects.toThrow(message);
-    expect(fake.learner.tutorMessages).toBe(3);
-    expect(fake.updates).toEqual(["spend", "refund"]);
-  });
+  ])(
+    "returns the message when %s fails and rethrows the error",
+    async (_stage, fail, message) => {
+      fail();
+      const run = await turn();
+      expect(fake.learner.tutorMessages).toBe(2);
+      await expect(run()).rejects.toThrow(message);
+      expect(fake.learner.tutorMessages).toBe(3);
+      expect(fake.updates).toEqual(["spend", "refund"]);
+    },
+  );
 
   it("never credits an Unlimited learner, who spent nothing", async () => {
     fake.learner = { tutorMessages: 0, unlimited: true };
@@ -148,7 +178,10 @@ describe("tutor message refunds", () => {
 
   it("refuses a learner with no messages left before anything is spent", async () => {
     fake.learner = { tutorMessages: 0, unlimited: false };
-    await expect(turn()).rejects.toMatchObject({ status: 429, message: "NO_TUTOR_MESSAGES" });
+    await expect(turn()).rejects.toMatchObject({
+      status: 429,
+      message: "NO_TUTOR_MESSAGES",
+    });
     expect(fake.updates).toEqual([]);
   });
 });
@@ -171,10 +204,15 @@ describe("refundTutorOnFailure", () => {
 
   it("refunds once, only for a charged learner who is still on a finite balance", async () => {
     const { db: charged, calls } = db();
-    const run = refundTutorOnFailure(charged, "ada", true, () => Promise.reject(new Error("boom")));
+    const run = refundTutorOnFailure(charged, "ada", true, () =>
+      Promise.reject(new Error("boom")),
+    );
     await expect(run()).rejects.toThrow("boom");
     expect(calls).toEqual([
-      { where: { id: "ada", unlimited: false }, data: { tutorMessages: { increment: 1 } } },
+      {
+        where: { id: "ada", unlimited: false },
+        data: { tutorMessages: { increment: 1 } },
+      },
     ]);
     // A second call cannot refund the same message again.
     await expect(run()).rejects.toThrow("A tutor turn runs once");
@@ -184,9 +222,15 @@ describe("refundTutorOnFailure", () => {
   it("does nothing for an uncharged turn or a successful one", async () => {
     const { db: free, calls } = db();
     await expect(
-      refundTutorOnFailure(free, "ada", false, () => Promise.reject(new Error("boom")))(),
+      refundTutorOnFailure(free, "ada", false, () =>
+        Promise.reject(new Error("boom")),
+      )(),
     ).rejects.toThrow("boom");
-    expect(await refundTutorOnFailure(free, "ada", true, () => Promise.resolve("ok"))()).toBe("ok");
+    expect(
+      await refundTutorOnFailure(free, "ada", true, () =>
+        Promise.resolve("ok"),
+      )(),
+    ).toBe("ok");
     expect(calls).toEqual([]);
   });
 });

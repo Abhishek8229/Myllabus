@@ -33,8 +33,16 @@ export interface LearnerHistory {
  * Otherwise brand-new learners (nothing enrolled, nothing built) explore the free library first,
  * and returning learners go to their courses.
  */
-export function postAuthPath(returnTo: string | string[] | undefined, history: LearnerHistory) {
+export function postAuthPath(
+  returnTo: string | string[] | undefined,
+  history: LearnerHistory,
+) {
   const explicit = safeReturnTo(returnTo, "");
-  if (explicit && explicit !== welcomePath && !explicit.startsWith(welcomePath + "?")) return explicit;
+  if (
+    explicit &&
+    explicit !== welcomePath &&
+    !explicit.startsWith(welcomePath + "?")
+  )
+    return explicit;
   return history.enrolled > 0 || history.built > 0 ? "/me" : "/explore";
 }

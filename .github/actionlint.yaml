@@ -1,0 +1,7 @@
+# actionlint configuration (https://github.com/rhysd/actionlint).
+paths:
+  .github/workflows/scorecard.yml:
+    ignore:
+      # GitHub Actions added the workflow-level `cache-mode` key in September 2026. actionlint
+      # 1.7.12 and earlier do not know it yet (see the scorecard-action README).
+      - 'unexpected key "cache-mode" for "workflow" section'

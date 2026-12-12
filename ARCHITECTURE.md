@@ -1902,15 +1902,33 @@ budget and usage ledger apply.
 | `quiz-grounding` | Quizzes pass the production verifier; a reading oracle confirms each key is the choice its evidence supports; seeded defects, including a swapped key that the verifier alone accepts, are caught |
 
 **CI** (`.github/workflows/ci.yml`) runs on every push and pull request. The `checks` job runs
-schema validation, the `x_` migration guard, typecheck, lint, unit tests and offline evals. The
-`integration` job starts `pgvector/pgvector:pg17` and `valkey/valkey:8` service containers with
-health checks, confirms `noeviction`, applies the migrations, fails on schema drift other than the
-SQL-owned `x_` objects and runs the integration tests. The `audit` job fails on any high or
-critical advisory. Transitive fixes are targeted ranges under `overrides` in `pnpm-workspace.yaml`.
+schema validation, the `x_` migration guard, the Prettier format check, typecheck, lint, unit
+tests and offline evals. The `integration` job starts `pgvector/pgvector:pg17` and
+`valkey/valkey:8` service containers with health checks, confirms `noeviction`, applies the
+migrations, fails on schema drift other than the SQL-owned `x_` objects and runs the integration
+tests. The `audit` job fails on any high or critical advisory. Transitive fixes are targeted
+ranges under `overrides` in `pnpm-workspace.yaml`.
 A manual run with `live-evals` enabled runs the evals against the providers configured in
 the repository variables and secrets. That job starts `pgvector/pgvector:pg17` for the usage
 ledger and `valkey/valkey:8` (with `noeviction`) for the shared provider caps, and passes
 `DATABASE_URL` and `REDIS_URL`, which `liveRequirements()` checks before any provider call.
+
+**Supply-chain and security checks** run in separate workflows, so each has only the permissions
+it needs:
+
+| Workflow | Runs on | What it checks |
+| --- | --- | --- |
+| `codeql.yml` | pushes and pull requests to `main`, weekly | CodeQL `security-extended` queries for TypeScript and for the workflows; results in Security > Code scanning. `.github/codeql/codeql-config.yml` skips the vendored `.agents/` skills |
+| `dependency-review.yml` | pull requests to `main` | Fails when a pull request adds a dependency with a high or critical advisory, matching the `audit` job |
+| `zizmor.yml` | changes under `.github/` | Static analysis of the workflows: template injection, excessive permissions, persisted credentials, unpinned actions |
+| `scorecard.yml` | pushes to `main`, weekly, branch protection changes | OpenSSF Scorecard, published to scorecard.dev for the README badge and to code scanning |
+| `pr-title.yml` | pull request title edits and pushes | The title is a Conventional Commit, because squash merges make it the commit message |
+
+Every action is pinned to a full commit SHA with its version in a comment, service images are
+pinned by digest, and checkout never persists credentials. Workflows start from read-only or
+empty `permissions` and grant more per job. Renovate (`renovate.json`) updates the pins, the
+npm dependencies and the lockfile; majors of the stack pinned in AGENTS.md section 2 wait for
+approval on its Dependency Dashboard.
 
 ## 15. Known limitations and next steps
 

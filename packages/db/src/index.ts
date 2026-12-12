@@ -2,7 +2,11 @@ import { getDatabaseUrl } from "@myllabus/config";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "./generated/prisma/client.ts";
 
-export type { PaymentOrder, Prisma, SourceType } from "./generated/prisma/client.ts";
+export type {
+  PaymentOrder,
+  Prisma,
+  SourceType,
+} from "./generated/prisma/client.ts";
 export {
   findPersonalNote,
   putPersonalNote,

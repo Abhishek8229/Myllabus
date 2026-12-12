@@ -22,7 +22,8 @@ describe("library topic families", () => {
         "humanities",
       ]),
     );
-    for (const topic of libraryTopics) expect(topic.keywords.length).toBeGreaterThan(0);
+    for (const topic of libraryTopics)
+      expect(topic.keywords.length).toBeGreaterThan(0);
   });
 
   it("builds a whole-word PostgreSQL pattern with regex symbols escaped", () => {

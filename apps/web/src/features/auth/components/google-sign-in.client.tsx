@@ -33,7 +33,10 @@ export function GoogleSignInButton({
       const result = await authClient.signIn.social({
         provider: "google",
         callbackURL: returnTo,
-        errorCallbackURL: returnTo === welcomePath ? "/login" : `/login?returnTo=${encodeURIComponent(returnTo)}`,
+        errorCallbackURL:
+          returnTo === welcomePath
+            ? "/login"
+            : `/login?returnTo=${encodeURIComponent(returnTo)}`,
       });
       if (result.error) setStatus("error");
     } catch {
@@ -52,11 +55,17 @@ export function GoogleSignInButton({
           className,
         )}
       >
-        {status === "pending" ? <Spinner className="size-[18px]" /> : <GoogleIcon />}
+        {status === "pending" ? (
+          <Spinner className="size-[18px]" />
+        ) : (
+          <GoogleIcon />
+        )}
         {status === "pending" ? "Opening Google…" : label}
       </button>
       {!available ? (
-        <p className="mt-3 text-center text-sm text-stone-500">Sign-in is offline on this server until Google OAuth is configured.</p>
+        <p className="mt-3 text-center text-sm text-stone-500">
+          Sign-in is offline on this server until Google OAuth is configured.
+        </p>
       ) : null}
       {status === "error" ? (
         <p role="alert" className="mt-3 text-center text-sm text-danger">

@@ -1016,22 +1016,25 @@ export async function refundFailedGeneration(id: string) {
     "gen:refund:" + id,
     id,
   );
-  await db.$transaction(async (tx) => {
-    const data = { resolution: "FAILED", resolvedAt: new Date() } as const;
-    const claimed = await tx.courseRequest.updateMany({
-      where: { id: owner.id, resolution: null },
-      data,
-    });
-    if (!claimed.count) return;
-    if (owner.chargedCourseCredit)
-      await tx.user.update({
-        where: { id: owner.userId },
-        data: { courseCredits: { increment: 1 } },
+  await db.$transaction(
+    async (tx) => {
+      const data = { resolution: "FAILED", resolvedAt: new Date() } as const;
+      const claimed = await tx.courseRequest.updateMany({
+        where: { id: owner.id, resolution: null },
+        data,
       });
-    await tx.courseRequest.updateMany({
-      where: { generationJobId: id, id: { not: owner.id } },
-      data,
-    });
-  }, { isolationLevel: "ReadCommitted" });
+      if (!claimed.count) return;
+      if (owner.chargedCourseCredit)
+        await tx.user.update({
+          where: { id: owner.userId },
+          data: { courseCredits: { increment: 1 } },
+        });
+      await tx.courseRequest.updateMany({
+        where: { generationJobId: id, id: { not: owner.id } },
+        data,
+      });
+    },
+    { isolationLevel: "ReadCommitted" },
+  );
   await getRedis().publish("progress:" + id, "failed");
 }

@@ -15,7 +15,12 @@ export default async function Page() {
       <PageHero
         eyebrow={
           <span className="inline-flex items-center gap-2">
-            <Avatar name={viewer.name} image={viewer.image} className="size-5 text-[9px]" /> {viewer.email}
+            <Avatar
+              name={viewer.name}
+              image={viewer.image}
+              className="size-5 text-[9px]"
+            />{" "}
+            {viewer.email}
           </span>
         }
         title="My courses"

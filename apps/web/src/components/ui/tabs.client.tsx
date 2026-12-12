@@ -18,7 +18,11 @@ const motionQuery = "(prefers-reduced-motion: reduce)";
  * the indicator is positioned through the CSSOM. It moves FLIP-style: it jumps to the new tab's
  * size, is transformed back over the old one, then springs into place with transform only.
  */
-function useIndicator(listRef: { current: HTMLDivElement | null }, indicatorRef: { current: HTMLSpanElement | null }, selected: number) {
+function useIndicator(
+  listRef: { current: HTMLDivElement | null },
+  indicatorRef: { current: HTMLSpanElement | null },
+  selected: number,
+) {
   const last = useRef<{ x: number; width: number } | null>(null);
   useLayoutEffect(() => {
     const list = listRef.current;
@@ -85,7 +89,20 @@ export function Tabs<K extends string>({
 
   function onKey(event: KeyboardEvent, index: number) {
     const last = items.length - 1;
-    const next = event.key === "ArrowRight" ? (index === last ? 0 : index + 1) : event.key === "ArrowLeft" ? (index === 0 ? last : index - 1) : event.key === "Home" ? 0 : event.key === "End" ? last : null;
+    const next =
+      event.key === "ArrowRight"
+        ? index === last
+          ? 0
+          : index + 1
+        : event.key === "ArrowLeft"
+          ? index === 0
+            ? last
+            : index - 1
+          : event.key === "Home"
+            ? 0
+            : event.key === "End"
+              ? last
+              : null;
     if (next === null) return;
     event.preventDefault();
     const item = items[next];
@@ -113,7 +130,8 @@ export function Tabs<K extends string>({
         aria-hidden="true"
         className={cn(
           "pointer-events-none absolute left-0 -z-10 origin-left opacity-0 group-data-[ready=true]/tabs:opacity-100",
-          variant === "pill" && "top-1 bottom-1 rounded-lg bg-white shadow-card",
+          variant === "pill" &&
+            "top-1 bottom-1 rounded-lg bg-white shadow-card",
           variant === "underline" && "bottom-0 h-0.5 rounded-full bg-ember-600",
         )}
       />
@@ -140,10 +158,14 @@ export function Tabs<K extends string>({
               "press-spring inline-flex shrink-0 items-center gap-1.5 text-sm font-medium whitespace-nowrap focus-visible:-outline-offset-2 [&_svg]:size-4",
               variant === "pill" && "h-8 rounded-lg px-3",
               variant === "pill" &&
-                (selected ? "bg-white text-stone-900 shadow-card group-data-[ready=true]/tabs:bg-transparent group-data-[ready=true]/tabs:shadow-none" : "text-stone-600 hover:text-stone-900"),
+                (selected
+                  ? "bg-white text-stone-900 shadow-card group-data-[ready=true]/tabs:bg-transparent group-data-[ready=true]/tabs:shadow-none"
+                  : "text-stone-600 hover:text-stone-900"),
               variant === "underline" && "-mb-px h-11 border-b-2 px-3",
               variant === "underline" &&
-                (selected ? "border-ember-600 text-stone-900 group-data-[ready=true]/tabs:border-transparent" : "border-transparent text-stone-600 hover:text-stone-900"),
+                (selected
+                  ? "border-ember-600 text-stone-900 group-data-[ready=true]/tabs:border-transparent"
+                  : "border-transparent text-stone-600 hover:text-stone-900"),
             )}
           >
             {item.icon}

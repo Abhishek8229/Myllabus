@@ -7,7 +7,11 @@ import { postAuthPath } from "../../../lib/post-auth.ts";
 export const metadata: Metadata = { title: "Welcome" };
 
 /** Google sign-in returns here when the flow named no page; it forwards to the right home. */
-export default async function Page({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+export default async function Page({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
   const params = await searchParams;
   const viewer = await getViewer();
   if (!viewer) redirect("/login");

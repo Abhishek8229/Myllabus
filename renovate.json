@@ -1,0 +1,80 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "Dependency updates for Myllabus. AGENTS.md section 2 pins majors; section 11 names Renovate.",
+  "extends": [
+    "config:recommended",
+    ":semanticCommits",
+    "helpers:pinGitHubActionDigests"
+  ],
+  "timezone": "Asia/Kolkata",
+  "schedule": ["before 6am on monday"],
+  "labels": ["dependencies"],
+  "minimumReleaseAge": "3 days",
+  "postUpdateOptions": ["pnpmDedupe"],
+  "lockFileMaintenance": {
+    "enabled": true,
+    "schedule": ["before 6am on the first day of the month"]
+  },
+  "vulnerabilityAlerts": {
+    "labels": ["dependencies", "security"]
+  },
+  "packageRules": [
+    {
+      "description": "Group GitHub Actions updates. The SHA and the version comment move together.",
+      "matchManagers": ["github-actions"],
+      "groupName": "GitHub Actions"
+    },
+    {
+      "description": "Group non-major development dependency updates into one pull request.",
+      "matchDepTypes": ["devDependencies"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "development dependencies (non-major)"
+    },
+    {
+      "description": "Majors of the pinned stack need a pull request that also updates AGENTS.md section 2, so they wait for approval on the Dependency Dashboard.",
+      "matchUpdateTypes": ["major"],
+      "matchPackageNames": [
+        "next",
+        "eslint-config-next",
+        "react",
+        "react-dom",
+        "@types/react",
+        "@types/react-dom",
+        "typescript",
+        "typescript-eslint",
+        "eslint",
+        "prisma",
+        "@prisma/**",
+        "bullmq",
+        "ioredis",
+        "better-auth",
+        "@better-auth/**",
+        "ai",
+        "@ai-sdk/**",
+        "zod",
+        "tailwindcss",
+        "@tailwindcss/**",
+        "vitest",
+        "testcontainers",
+        "@testcontainers/**",
+        "turbo",
+        "pino",
+        "pnpm"
+      ],
+      "dependencyDashboardApproval": true,
+      "addLabels": ["pinned-major"]
+    },
+    {
+      "description": "Node.js stays on the 24.x LTS line (AGENTS.md section 2).",
+      "matchPackageNames": ["node", "@types/node"],
+      "matchUpdateTypes": ["major"],
+      "enabled": false
+    },
+    {
+      "description": "PostgreSQL 17 and Valkey 8 are pinned majors; only digests and minor tags update.",
+      "matchDatasources": ["docker"],
+      "matchUpdateTypes": ["major"],
+      "enabled": false
+    }
+  ]
+}

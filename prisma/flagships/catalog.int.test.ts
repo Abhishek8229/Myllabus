@@ -309,9 +309,7 @@ it("includes the standalone lessons on a fresh flagship install", async () => {
     slug: "seed-flagship-dsa-fresh",
     topic: "Fresh flagship DSA fixture",
   };
-  expect((await seedCourse(db, fresh, new Date())).action).toBe(
-    "created",
-  );
+  expect((await seedCourse(db, fresh, new Date())).action).toBe("created");
   const row = await db.course.findUniqueOrThrow({
     where: { slug: fresh.slug },
     select: {
@@ -354,7 +352,12 @@ it("checks the full flagship size and applies the configurable boundary when for
       visibility: "PUBLIC",
       status: "PUBLISHED",
       publishedAt: new Date(),
-      cacheKey: courseCacheKey("fixture", "Course size boundary", "ADVANCED", ""),
+      cacheKey: courseCacheKey(
+        "fixture",
+        "Course size boundary",
+        "ADVANCED",
+        "",
+      ),
       estimatedMinutes: 1000,
     },
   });

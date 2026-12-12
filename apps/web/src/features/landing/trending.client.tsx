@@ -5,14 +5,22 @@ import Link from "next/link";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { fetchCourseList } from "../../lib/api.ts";
 import type { CourseCard as CourseCardData } from "../../lib/api.ts";
-import { CourseCard, CourseCardSkeleton } from "../courses/course-card.client.tsx";
+import {
+  CourseCard,
+  CourseCardSkeleton,
+} from "../courses/course-card.client.tsx";
 import { exampleTopics } from "../../lib/topics.ts";
 
-type State = { kind: "loading" } | { kind: "ready"; items: CourseCardData[] } | { kind: "fallback" };
+type State =
+  | { kind: "loading" }
+  | { kind: "ready"; items: CourseCardData[] }
+  | { kind: "fallback" };
 
 export function TrendingCourses() {
   const [state, setState] = useState<State>({ kind: "loading" });
-  const pricingScroll = useRef<{ target: HTMLElement; scrollY: number } | null>(null);
+  const pricingScroll = useRef<{ target: HTMLElement; scrollY: number } | null>(
+    null,
+  );
   useEffect(() => {
     let live = true;
     void fetchCourseList({ sort: "trending", limit: 6 }).then((r) => {
@@ -24,7 +32,11 @@ export function TrendingCourses() {
           pricingScroll.current = { target: pricing, scrollY: window.scrollY };
         }
       }
-      setState(r.ok && r.data.items.length ? { kind: "ready", items: r.data.items } : { kind: "fallback" });
+      setState(
+        r.ok && r.data.items.length
+          ? { kind: "ready", items: r.data.items }
+          : { kind: "fallback" },
+      );
     });
     return () => {
       live = false;
@@ -65,8 +77,12 @@ export function TrendingCourses() {
           className="lift-spring group flex items-center justify-between gap-3 rounded-2xl bg-white p-4 shadow-card hover:shadow-lift"
         >
           <span>
-            <span className="block text-xs font-medium text-stone-600">Starter {String(i + 1).padStart(2, "0")}</span>
-            <span className="mt-1 block text-[15px] font-medium text-stone-900">{topic}</span>
+            <span className="block text-xs font-medium text-stone-600">
+              Starter {String(i + 1).padStart(2, "0")}
+            </span>
+            <span className="mt-1 block text-[15px] font-medium text-stone-900">
+              {topic}
+            </span>
           </span>
           <ArrowUpRight className="size-4 shrink-0 text-stone-500 group-hover:text-ember-700" />
         </Link>

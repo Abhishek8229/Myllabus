@@ -17,8 +17,9 @@ Courses are built as long courses: the worker saves the whole syllabus first, bu
 topic in 20-minute sessions and pauses with a 24-hour "Resume Course Build"; every provider call
 passes shared Redis caps, and a fallback banner beside the build tracker offers recovery options
 when a cap or an error stops a build. Quiz generation is paused (`QUIZ_GENERATION_ENABLED`).
-Practice-link discovery, container images and production deployment below describe the target
-design.
+Practice-link discovery and production deployment below describe the target design.
+[Section 17](#17-planned--roadmap) lists the stack items and files that are planned but not built
+yet.
 
 ---
 
@@ -66,8 +67,6 @@ a pull request that updates this table.
 | Language | TypeScript, strict | `6.0.x` (typescript-eslint 8 supports `<6.1`, so TypeScript 7 waits) |
 | Web | Next.js App Router, React Server Components, `output: "standalone"` | `next 16.x`, `react 19.x` |
 | UI | Tailwind CSS + shadcn/ui (Radix primitives), lucide icons | `tailwindcss 4.x` |
-| Client data | TanStack Query (client mutations and polling fallbacks only) | `5.x` |
-| Skill-tree graph | React Flow (`@xyflow/react`) with the ELK layered layout (`elkjs`) | `13.x`, `0.12.x` |
 | Markdown | `react-markdown` + `rehype-sanitize` + our verified-link plugin | `10.x`, `6.x` |
 | Validation | Zod at every trust boundary | `4.x` |
 | Database | PostgreSQL with pgvector (HNSW, cosine), any host | PostgreSQL `17`, pgvector `0.8+` |
@@ -78,12 +77,14 @@ a pull request that updates this table.
 | Language models | Vercel AI SDK (`ai`); provider set by `LLM_PROVIDER`: `openai`, `anthropic`, `google`, `bedrock` or `openai-compatible` (Ollama, vLLM, OpenRouter, LM Studio) | `ai 7.x` |
 | Embeddings | 1024 dimensions from any provider that can produce them (see `.env.example`) | fixed by the schema |
 | Ingestion clients | `@mendable/firecrawl-js`, `@octokit/rest`, YouTube Data API v3 over `fetch`, pluggable transcript extractor | `firecrawl-js 4.x`, `octokit 22.x` |
-| Calendar export | `ics` (RFC 5545) | `3.x` |
 | Logs, metrics, traces | `pino` JSON to stdout; OpenTelemetry over OTLP (`bullmq-otel`, Next.js instrumentation) | `pino 10.x` |
 | Tests | Vitest, Testcontainers (Postgres + pgvector, Valkey), MSW, Playwright | `vitest 5.x`, `testcontainers 12.x`, `@playwright/test 1.x` |
 | Lint and format | ESLint flat config + typescript-eslint `strictTypeChecked`, Prettier | `eslint 10.x`, `typescript-eslint 8.x`, `prettier 3.x` |
-| Packaging | Multi-stage Docker images, multi-arch (`linux/amd64`, `linux/arm64`), `node:24-slim` base | |
 | Hosting | Any platform that runs containers or Next.js (Docker Compose, Railway, Render, Fly.io, Vercel for the web app, AWS). AWS is the documented production reference | see [ARCHITECTURE.md section 11](ARCHITECTURE.md#11-deployment) |
+
+TanStack Query, React Flow with ELK, the `ics` calendar library and the container images are
+planned additions to this stack, not dependencies yet. [Section 17](#17-planned--roadmap) lists
+them with their intended pins and what the code does today.
 
 **Deliberately not used:** backend-as-a-service platforms (Firebase, Convex, Supabase's API layer;
 their plain managed Postgres is fine), serverless functions for the worker (jobs need long-running
@@ -112,25 +113,23 @@ myllabus/
 │   │   ├── src/app/
 │   │   │   ├── (marketing)/      # landing, browse, public course pages (cacheable)
 │   │   │   ├── (learn)/          # intake, progress screen, roadmap, study room, profile
-│   │   │   └── api/              # Route Handlers: SSE progress, tutor stream, exports,
+│   │   │   └── api/              # Route Handlers: SSE progress, tutor stream,
 │   │   │                         #   auth, health and readiness
-│   │   ├── src/features/<name>/  # intake, progress, roadmap, study-room, tutor, forks, exports
+│   │   ├── src/features/<name>/  # intake, progress, roadmap, study-room, tutor, forks
 │   │   │   ├── components/       #   feature UI (client components end in .client.tsx)
 │   │   │   ├── actions.ts        #   Server Actions: parse, call packages/core, map the result
 │   │   │   └── queries.ts        #   server-only reads through packages/core
 │   │   ├── src/components/ui/    # shadcn/ui primitives
-│   │   ├── src/proxy.ts          # Next.js 16 request proxy (auth gate, security headers)
-│   │   └── Dockerfile
+│   │   └── src/proxy.ts          # Next.js 16 request proxy (auth gate, security headers)
 │   └── worker/                   # BullMQ processors (one process, many queues)
 │       ├── src/main.ts           # starts workers, handles SIGTERM
-│       ├── src/processors/       # one file per queue: parse payload, call core/ingest/ai
-│       └── Dockerfile
+│       └── src/processors/       # one file per queue: parse payload, call core/ingest/ai
 ├── packages/
 │   ├── config/                   # Zod env schema; the only code that reads process.env
 │   ├── db/                       # Prisma client, generated client, vector SQL helpers
 │   │   └── src/vector/           #   the only code that reads or writes vector columns
 │   ├── core/                     # domain logic and use cases (plain TypeScript, no framework)
-│   │   └── src/{intake,cache,courses,skill-tree,progress,forks,exports,streaks}/
+│   │   └── src/{intake,cache,courses,skill-tree,progress,forks,streaks}/
 │   ├── ai/                       # model gateway, versioned prompts, output schemas,
 │   │                             #   budget guard, usage ledger, embeddings, price table
 │   ├── ingest/                   # source adapters (youtube, transcript/*, firecrawl-pool, jina,
@@ -146,18 +145,26 @@ myllabus/
 │   ├── seed/                     # Offline validation and persistence
 │   └── flagships/                # Authored courses and verified source metadata
 ├── deploy/
-│   ├── compose/                  # docker-compose.yml (development) and compose.prod.yml (single host)
+│   ├── compose/                  # docker-compose.yml: the local PostgreSQL and Valkey stores
 │   ├── platforms/                # fly.toml, render.yaml, railway.json templates
 │   └── aws/                      # AWS reference setup: CLI scripts, task definitions, IAM policies
 ├── evals/                        # quality harness: recorded fixtures, scorers, offline and --live runs
 │   ├── fixtures/                 #   one JSON file per domain (plan, sources, quiz, learners)
 │   └── src/suites/               #   dag, attribution, prior-knowledge, quiz-grounding
 ├── test/                         # integration harness: isolated PostgreSQL and Redis per test file
-├── .github/workflows/ci.yml      # CI: checks, integration (service containers), audit, live evals
+├── .github/
+│   ├── workflows/                # ci.yml (definition of done), codeql.yml, scorecard.yml,
+│   │                             #   dependency-review.yml, zizmor.yml, pr-title.yml
+│   ├── ISSUE_TEMPLATE/           # issue forms; DISCUSSION_TEMPLATE/ holds the Discussions forms
+│   ├── CODEOWNERS
+│   └── VULNERABILITY_REPORT.yml  # private vulnerability report form (SECURITY.md)
 ├── docker-compose.yml            # root entry point for the local Compose services
 ├── prisma.config.ts
+├── renovate.json                 # dependency updates (section 11)
 ├── AGENTS.md
-└── ARCHITECTURE.md
+├── ARCHITECTURE.md
+└── CONTRIBUTING.md, SECURITY.md, SUPPORT.md, GOVERNANCE.md, CODE_OF_CONDUCT.md,
+    ACCESSIBILITY.md, CHANGELOG.md, THIRD_PARTY_NOTICES.md
 ```
 
 ### Dependency rules (checked by `eslint-plugin-boundaries`)
@@ -233,7 +240,11 @@ prisma/seed -> core, ai, ingest, db (including the vector helpers), config
   `switch-exhaustiveness-check`, `consistent-type-imports`, `no-unnecessary-condition`,
   `restrict-template-expressions`, `no-restricted-imports` (section 3) and `no-console` (use the
   `pino` logger).
-- CI runs lint with `--max-warnings=0`. Prettier owns formatting.
+- CI runs lint with `--max-warnings=0`. Prettier owns the formatting of code and configuration
+  files with its default options (`.prettierrc.json`), and CI runs `pnpm format:check`. Markdown
+  is formatted by hand, with prose wrapped at 100 columns (`.prettierignore`). `.gitattributes`
+  keeps every file LF on every operating system, and `.git-blame-ignore-revs` lists
+  formatting-only commits.
 
 ## 6. Next.js rules
 
@@ -251,8 +262,9 @@ prisma/seed -> core, ai, ingest, db (including the vector helpers), config
   (`GET /api/requests/[id]/fallback`, `POST`/`DELETE .../queue`, `POST .../promo`,
   `POST .../limited`), long-course builds (`GET /api/courses/[id]/build`,
   `POST /api/courses/[id]/build/resume`), tutor streaming
-  (`/api/tutor/[lessonId]`), the input-guard check (`POST /api/guard`), exports (`/api/courses/[id]/export.md` and `.../schedule.ics`), Better
-  Auth (`/api/auth/[...all]`), `/api/health` (liveness) and `/api/ready` (database and Redis).
+  (`/api/tutor/[lessonId]`), the input-guard check (`POST /api/guard`), Better Auth
+  (`/api/auth/[...all]`), `/api/health` (liveness) and `/api/ready` (database and Redis). The
+  Markdown and calendar export routes are planned ([section 17](#17-planned--roadmap)).
 - No Prisma calls in components or actions; data access goes through `packages/core`.
 - Streaming responses (SSE, tutor) send a heartbeat comment every 15 seconds so CDNs, load balancers
   and platform proxies do not close idle connections. The client reconnects SSE automatically, which
@@ -432,10 +444,22 @@ Defined in `prisma/migrations/20261202000100_db_invariants/migration.sql` unless
   the tutor as partial content.
 - Practice links come only from the providers in `PracticeProvider`, through their APIs or
   Firecrawl search with `site:` filters, and are HTTP-checked before insert.
-- **SSRF guard** for every URL we fetch directly or accept from a user (Fork & Improve): https (or
-  http upgraded) only; resolve DNS and reject private, loopback, link-local (`169.254.0.0/16`,
-  which includes cloud metadata endpoints), CGNAT and IPv6 ULA addresses; re-check on each
-  redirect; at most 3 redirects, 10 s timeout, 5 MB body limit.
+- **SSRF guard.** Today every outbound source fetch goes to a fixed provider host: the provider
+  APIs listed in section 1, YouTube's timed-text endpoint for transcripts, Jina Reader, and the
+  operator-configured `FIRECRAWL_API_URL`. Pages that providers return are fetched by Firecrawl
+  or Jina on Myllabus's behalf, and no code path fetches a URL that a learner typed (Fork &
+  Improve copies verified links and accepts no new ones). The current checks match that scope:
+  `normalizeUrl` allows only http or https (upgraded to https) without credentials or an explicit
+  port, strips tracking parameters, and rejects single-label, `.local` and `.localhost` hosts and
+  IP literals outside public unicast ranges; `request()` refuses redirects, times out after 10 s
+  and stops at a 5 MB body.
+- **Before Myllabus fetches any learner-supplied URL** (for example a source a learner adds in
+  Fork & Improve), add full SSRF validation in `packages/ingest` and cover it with unit tests:
+  https only; resolve DNS and reject private, loopback, link-local (`169.254.0.0/16`, which
+  includes cloud metadata endpoints), CGNAT and IPv6 ULA addresses, connecting only to the
+  addresses that were checked; follow at most 3 redirects and repeat every check on each hop;
+  keep the 10 s timeout and 5 MB body limit. That validation is planned
+  ([section 17](#17-planned--roadmap)).
 - Respect `robots.txt` for direct fetches. Store attribution (title, author, license) and always
   show "Open Original Source".
 
@@ -553,11 +577,19 @@ Shared caps live in Redis (`cap:<provider>:*`) and are enforced for web and work
   `TRUSTED_PROXY_COUNT` positions from the right is used.
 - When a CDN sits in front of the app, the origin accepts traffic only from that CDN. The AWS
   reference setup uses the CloudFront prefix list and a secret origin header.
-- Dependencies: lockfile committed, `pnpm audit --audit-level high` blocking in CI, Renovate for
-  updates, and install scripts allowed only for packages listed under `allowBuilds` in
-  `pnpm-workspace.yaml`. Fix a transitive advisory with a targeted `overrides` range there (only
-  the vulnerable versions, staying in a compatible major), with a comment naming the advisory and
-  the dependency path. Remove the override once the parent package ships the fix.
+- Dependencies: lockfile committed, `pnpm audit --audit-level high` blocking in CI, dependency
+  review on pull requests, Renovate for updates (`renovate.json`; majors of the pinned stack wait
+  for approval on the Dependency Dashboard), and install scripts allowed only for packages listed
+  under `allowBuilds` in `pnpm-workspace.yaml`. Fix a transitive advisory with a targeted
+  `overrides` range there (only the vulnerable versions, staying in a compatible major), with a
+  comment naming the advisory and the dependency path. Remove the override once the parent
+  package ships the fix.
+- GitHub Actions: pin every action to a full commit SHA with its version in a comment, and pin
+  service images by digest. Workflows default to read-only or empty `permissions` and grant more
+  per job; checkout uses `persist-credentials: false`; untrusted event data (titles, branch
+  names, bodies) reaches a script only through `env`. zizmor and CodeQL check the workflows.
+- Vulnerability reports follow [`SECURITY.md`](SECURITY.md): GitHub private vulnerability
+  reporting first, email second, never a public issue.
 
 ## 12. Testing rules
 
@@ -588,7 +620,7 @@ Shared caps live in Redis (`cap:<provider>:*`) and are enforced for web and work
 These pass locally and in CI:
 
 ```bash
-pnpm typecheck && pnpm lint && pnpm test && pnpm test:int && pnpm evals && pnpm db:validate
+pnpm format:check && pnpm typecheck && pnpm lint && pnpm test && pnpm test:int && pnpm evals && pnpm db:validate
 ```
 
 Also: migration SQL reviewed (section 8), no new `process.env` reads outside `packages/config`,
@@ -612,6 +644,9 @@ Available now:
 | `pnpm evals --live` | The same suites against the configured providers (needs keys, prices and `DATABASE_URL`) |
 | `pnpm db:seed` | Idempotent offline flagship catalog (`prisma db seed`) |
 | `pnpm db:publish:flagships` | Publish the same offline catalog with optional batch selection and preflight |
+| `pnpm format` | Format code and configuration files with Prettier |
+| `pnpm format:check` | Check formatting without writing, as CI does |
+| `pnpm check:keys` | Live probes of every configured provider key and both data stores |
 
 The workspace also provides `pnpm dev`, `pnpm build`, `pnpm typecheck`, `pnpm lint`, `pnpm test`
 and `pnpm compose:up`. Add `pnpm e2e` when the learner flows are implemented.
@@ -637,3 +672,18 @@ and `pnpm compose:up`. Add `pnpm e2e` when the learner flows are implemented.
 Open a pull request that edits this file and the matching `ARCHITECTURE.md` section together,
 describing the problem, the options considered, the decision and its cost. Changes to sections 1,
 2 and 8 need a maintainer's approval.
+
+## 17. Planned / Roadmap
+
+These items are part of the target design but are **not built yet**. They are kept here, rather
+than in the sections above, so that sections 1 to 16 describe the code as it is. When you build
+one, move its rules into the matching section in the same pull request and delete its row here.
+The pins are the intended versions; adding the dependency still follows section 15.
+
+| Item | Intended design | Today |
+| --- | --- | --- |
+| Client data: TanStack Query | `@tanstack/react-query` `5.x`, for client mutations and polling fallbacks only | Client components call the Route Handlers with `fetch` through `apps/web/src/lib/api.ts`. The progress screen uses `EventSource` and falls back to polling when SSE is unavailable |
+| Skill-tree graph: React Flow with ELK | `@xyflow/react` `13.x` with the ELK layered layout (`elkjs` `0.12.x`), left to right, modules as group nodes, layout in a Web Worker for large trees | The roadmap renders the skill tree as React components in `apps/web/src/features/roadmap/`, with no graph library |
+| Container images | Multi-stage, multi-arch (`linux/amd64`, `linux/arm64`) images on a `node:24-slim` base: `apps/web/Dockerfile`, `apps/worker/Dockerfile`, and `deploy/compose/compose.prod.yml` for a single host | No Dockerfiles. The processes run from `pnpm build` and `pnpm --filter @myllabus/<app> start`, and the Compose file starts only PostgreSQL and Valkey |
+| Export routes | `GET /api/courses/[id]/export.md` and `GET /api/courses/[id]/schedule.ics`, generated on request by Route Handlers through use cases in `packages/core/src/exports/`, with the calendar built by `ics` `3.x` (RFC 5545) | `apps/web/src/features/roadmap/export.ts` builds the Markdown and the RFC 5545 calendar in the browser from data the roadmap page already has |
+| Full SSRF validation | DNS resolution, address checks and redirect-chain re-checks as described in section 9 | Not needed while every fetch targets a fixed provider host. It must exist before any learner-supplied URL is fetched |

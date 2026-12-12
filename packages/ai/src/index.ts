@@ -1,7 +1,13 @@
 import { generate, generateWithLearner, boundedText } from "./gateway.ts";
 import type { Context } from "./gateway.ts";
 import { courseLessonLimit } from "@myllabus/config";
-import { moduleDraftLessonLimit, planSchema, normalizedSchema, plannedCourseModuleLimit, rankingSchema } from "./schemas.ts";
+import {
+  moduleDraftLessonLimit,
+  planSchema,
+  normalizedSchema,
+  plannedCourseModuleLimit,
+  rankingSchema,
+} from "./schemas.ts";
 import { z } from "zod";
 import { prompt as revisePrompt } from "./prompts/course-plan.fork-revision.v2.ts";
 /** The lesson title is owner-editable, so it travels as learner context, not as data. */
@@ -178,13 +184,19 @@ export function planCourse(
   const maxLessons = courseLessonLimit();
   return generate(
     "COURSE_PLAN",
-    planSchema.refine(({ modules }) =>
-      modules.reduce((total, module) => total + module.lessons.length, 0) <= maxLessons,
+    planSchema.refine(
+      ({ modules }) =>
+        modules.reduce((total, module) => total + module.lessons.length, 0) <=
+        maxLessons,
     ),
     planPrompt,
     {
-      topic: data.topic, level: data.level, focus: data.steerDirection,
-      maxLessons, maxModules: plannedCourseModuleLimit, maxLessonsPerModule: moduleDraftLessonLimit,
+      topic: data.topic,
+      level: data.level,
+      focus: data.steerDirection,
+      maxLessons,
+      maxModules: plannedCourseModuleLimit,
+      maxLessonsPerModule: moduleDraftLessonLimit,
     },
     () => fixturePlan(data.topic, maxLessons),
     ctx,

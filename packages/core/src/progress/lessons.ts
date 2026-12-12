@@ -317,7 +317,11 @@ export const getLessonQuiz = accessUseCase(
       version: quiz.version,
       questions: quiz.questions.map(({ id, prompt, choices }) => {
         const offset = curated ? randomInt(choices.length) : 0;
-        return { id, prompt, choices: [...choices.slice(offset), ...choices.slice(0, offset)] };
+        return {
+          id,
+          prompt,
+          choices: [...choices.slice(offset), ...choices.slice(0, offset)],
+        };
       }),
     };
   },

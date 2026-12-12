@@ -15,8 +15,14 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
   const { id, lessonId } = await params;
   const { result } = await loadCourse(id);
   if (!result.ok) return { title: "Lesson" };
-  const lesson = result.value.modules.flatMap((m) => m.lessons).find((l) => l.id === lessonId);
-  return { title: lesson ? `${lesson.title} · ${result.value.title}` : result.value.title };
+  const lesson = result.value.modules
+    .flatMap((m) => m.lessons)
+    .find((l) => l.id === lessonId);
+  return {
+    title: lesson
+      ? `${lesson.title} · ${result.value.title}`
+      : result.value.title,
+  };
 }
 
 export default async function Page({ params }: Params) {
@@ -28,18 +34,31 @@ export default async function Page({ params }: Params) {
       <>
         <PageHero compact title="Lesson" />
         <PageBody>
-          <StatusPanel status={result.status} error={result.error} retryAfter={"retryAfter" in result ? result.retryAfter : undefined} returnTo={`/c/${id}/learn/${lessonId}`} />
+          <StatusPanel
+            status={result.status}
+            error={result.error}
+            retryAfter={"retryAfter" in result ? result.retryAfter : undefined}
+            returnTo={`/c/${id}/learn/${lessonId}`}
+          />
         </PageBody>
       </>
     );
   }
-  const lesson = result.value.modules.flatMap((m) => m.lessons).find((l) => l.id === lessonId);
+  const lesson = result.value.modules
+    .flatMap((m) => m.lessons)
+    .find((l) => l.id === lessonId);
   if (!lesson) notFound();
   const quizzes = quizzesEnabled(lesson.curatedQuiz ?? false);
   return (
     <div className="bg-study-top pt-4 pb-10">
       {/* Keyed by lesson so every panel starts fresh when the learner moves to another lesson. */}
-      <StudyRoom key={lessonId} course={result.value} lessonId={lessonId} freeTutorMessages={lifetimePacks.free.tutorMessages} quizzes={quizzes} />
+      <StudyRoom
+        key={lessonId}
+        course={result.value}
+        lessonId={lessonId}
+        freeTutorMessages={lifetimePacks.free.tutorMessages}
+        quizzes={quizzes}
+      />
     </div>
   );
 }

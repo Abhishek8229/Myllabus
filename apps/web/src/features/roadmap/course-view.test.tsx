@@ -124,9 +124,14 @@ it("offers the syllabus once after a build and restores the fork flow on a regul
       });
     });
     expect(container.textContent).toContain("Start learning");
-    const prerequisites = container.querySelector('[aria-label="Prerequisites"]');
+    const prerequisites = container.querySelector(
+      '[aria-label="Prerequisites"]',
+    );
     expect(
-      Array.from(prerequisites?.querySelectorAll("li") ?? [], (item) => item.textContent),
+      Array.from(
+        prerequisites?.querySelectorAll("li") ?? [],
+        (item) => item.textContent,
+      ),
     ).toEqual(["Basic SQL", "PostgreSQL basics"]);
     expect(button("Fork & improve")).toBeUndefined();
     const syllabus = container.querySelector<HTMLElement>(
@@ -163,7 +168,10 @@ it("offers the syllabus once after a build and restores the fork flow on a regul
     session.viewer = null;
     act(() => {
       root.render(
-        <CourseView key="signed-out" course={{ ...course, prerequisites: [] }} />,
+        <CourseView
+          key="signed-out"
+          course={{ ...course, prerequisites: [] }}
+        />,
       );
     });
     expect(container.querySelector('[aria-label="Prerequisites"]')).toBeNull();

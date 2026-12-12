@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { safeReturnTo } from "./course.ts";
-import { authCallbackPath, landingSignInHref, landingSignUpHref, postAuthPath, topicSearchPath, welcomePath } from "./post-auth.ts";
+import {
+  authCallbackPath,
+  landingSignInHref,
+  landingSignUpHref,
+  postAuthPath,
+  topicSearchPath,
+  welcomePath,
+} from "./post-auth.ts";
 
 const brandNew = { enrolled: 0, built: 0 };
 
@@ -26,13 +33,19 @@ describe("post-auth destination", () => {
   it("opens the free library after landing-page Sign in and Start learning, even for returning learners", () => {
     expect(landingSignInHref).toBe("/login?returnTo=%2Fexplore");
     expect(landingSignUpHref).toBe("/signup?returnTo=%2Fexplore");
-    expect(postAuthPath("/explore", { enrolled: 3, built: 1 })).toBe("/explore");
+    expect(postAuthPath("/explore", { enrolled: 3, built: 1 })).toBe(
+      "/explore",
+    );
   });
 
   it("keeps deep links and refuses off-site return paths", () => {
-    expect(postAuthPath("/c/abc/rust", { enrolled: 1, built: 0 })).toBe("/c/abc/rust");
+    expect(postAuthPath("/c/abc/rust", { enrolled: 1, built: 0 })).toBe(
+      "/c/abc/rust",
+    );
     expect(postAuthPath("//evil.example", brandNew)).toBe("/explore");
-    expect(postAuthPath("https://evil.example", { enrolled: 1, built: 0 })).toBe("/me");
+    expect(
+      postAuthPath("https://evil.example", { enrolled: 1, built: 0 }),
+    ).toBe("/me");
   });
 
   it("asks Google to return to the welcome route when the flow named no page", () => {
@@ -68,18 +81,25 @@ describe("return path validation", () => {
   });
 
   it("accepts the URL-decoded ?returnTo=/%09/evil.example without redirecting off-site", () => {
-    const decoded = new URLSearchParams("returnTo=/%09/evil.example").get("returnTo") ?? "";
+    const decoded =
+      new URLSearchParams("returnTo=/%09/evil.example").get("returnTo") ?? "";
     expect(decoded).toBe("/\t/evil.example");
     expect(authCallbackPath(decoded)).toBe(welcomePath);
   });
 
   it("keeps same-origin paths with their query and hash", () => {
-    expect(safeReturnTo("/courses/intro?tab=notes")).toBe("/courses/intro?tab=notes");
-    expect(safeReturnTo("/c/abc/learn/def#notes")).toBe("/c/abc/learn/def#notes");
-    expect(postAuthPath("/courses/intro?tab=notes", { enrolled: 1, built: 0 })).toBe("/courses/intro?tab=notes");
-    expect(authCallbackPath(topicSearchPath("Rust ownership & borrowing"))).toBe(
-      "/new?topic=Rust%20ownership%20%26%20borrowing",
+    expect(safeReturnTo("/courses/intro?tab=notes")).toBe(
+      "/courses/intro?tab=notes",
     );
+    expect(safeReturnTo("/c/abc/learn/def#notes")).toBe(
+      "/c/abc/learn/def#notes",
+    );
+    expect(
+      postAuthPath("/courses/intro?tab=notes", { enrolled: 1, built: 0 }),
+    ).toBe("/courses/intro?tab=notes");
+    expect(
+      authCallbackPath(topicSearchPath("Rust ownership & borrowing")),
+    ).toBe("/new?topic=Rust%20ownership%20%26%20borrowing");
   });
 
   it("uses the first value of a repeated parameter", () => {

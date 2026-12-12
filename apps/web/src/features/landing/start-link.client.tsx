@@ -9,7 +9,10 @@ import { useSession } from "../app/providers.client.tsx";
  * A landing-page call to action. Signed-in learners go straight to `href`; signed-out visitors
  * create their account first and then land in the free library.
  */
-export function LandingStartLink({ href, ...props }: ComponentProps<typeof LinkButton>) {
+export function LandingStartLink({
+  href,
+  ...props
+}: ComponentProps<typeof LinkButton>) {
   const { viewer } = useSession();
   return <LinkButton href={viewer ? href : landingSignUpHref} {...props} />;
 }

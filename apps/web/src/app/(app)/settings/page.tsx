@@ -9,7 +9,12 @@ export default async function Page() {
   const viewer = await requireViewer("/settings");
   return (
     <>
-      <PageHero eyebrow="Account" title="Settings" description="Your profile, time zone and the data Myllabus keeps." compact />
+      <PageHero
+        eyebrow="Account"
+        title="Settings"
+        description="Your profile, time zone and the data Myllabus keeps."
+        compact
+      />
       <PageBody className="max-w-5xl">
         <SettingsView viewer={viewer} />
       </PageBody>

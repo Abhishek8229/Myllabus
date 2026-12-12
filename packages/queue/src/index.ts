@@ -50,11 +50,7 @@ export function closeRedis() {
   redis?.disconnect();
   redis = undefined;
 }
-export {
-  acquireFirecrawl,
-  releaseFirecrawl,
-  takeUnits,
-} from "./limits.ts";
+export { acquireFirecrawl, releaseFirecrawl, takeUnits } from "./limits.ts";
 export * from "./generation.ts";
 export { admit, RateLimited } from "./access-limits.ts";
 export {

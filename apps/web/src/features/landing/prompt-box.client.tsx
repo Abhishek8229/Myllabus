@@ -13,14 +13,14 @@ import { topicSearchPath } from "../../lib/post-auth.ts";
 import { exampleTopics } from "../../lib/topics.ts";
 import { useSession, useSignIn } from "../app/providers.client.tsx";
 
-
-
 /** Types the example topics into the placeholder, one character at a time, and deletes them. After one pass through the list it rests on the first topic, so nothing moves for good. */
 export function useTypedPlaceholder(enabled: boolean, items = exampleTopics) {
   const [text, setText] = useState("");
   useEffect(() => {
     if (!enabled) return;
-    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const reduce = window.matchMedia(
+      "(prefers-reduced-motion: reduce)",
+    ).matches;
     let item = 0;
     let char = 0;
     let deleting = false;
@@ -65,10 +65,22 @@ export function useTypedPlaceholder(enabled: boolean, items = exampleTopics) {
 }
 
 /** The orbiting light trace around the prompt surface. Pure SVG, so it needs no inline styles. */
-export function OrbitFrame({ className, radius = 18 }: { className?: string; radius?: number }) {
+export function OrbitFrame({
+  className,
+  radius = 18,
+}: {
+  className?: string;
+  radius?: number;
+}) {
   const id = useId().replace(/:/g, "");
   return (
-    <svg aria-hidden="true" className={cn("pointer-events-none absolute inset-0 size-full overflow-visible", className)}>
+    <svg
+      aria-hidden="true"
+      className={cn(
+        "pointer-events-none absolute inset-0 size-full overflow-visible",
+        className,
+      )}
+    >
       <defs>
         <linearGradient id={`orbit-${id}`} x1="0" x2="1" y1="0" y2="0">
           <stop offset="0" stopColor="#fff3ea" stopOpacity="0" />
@@ -77,7 +89,16 @@ export function OrbitFrame({ className, radius = 18 }: { className?: string; rad
           <stop offset="1" stopColor="#ea540b" stopOpacity="0" />
         </linearGradient>
       </defs>
-      <rect x="0" y="0" width="100%" height="100%" rx={radius} fill="none" strokeWidth="1.5" className="stroke-white/25" />
+      <rect
+        x="0"
+        y="0"
+        width="100%"
+        height="100%"
+        rx={radius}
+        fill="none"
+        strokeWidth="1.5"
+        className="stroke-white/25"
+      />
       <rect
         x="0"
         y="0"
@@ -132,7 +153,8 @@ export function HeroPromptBox() {
     if (viewer) router.push(target);
     else
       openSignIn({
-        reason: "Sign in with Google to build this course. Your first sign-in creates a free account.",
+        reason:
+          "Sign in with Google to build this course. Your first sign-in creates a free account.",
         returnTo: target,
       });
   }
@@ -151,7 +173,9 @@ export function HeroPromptBox() {
           <label htmlFor={inputId} className="sr-only">
             What do you want to learn?
           </label>
-          <span className="pl-3 text-sm font-semibold text-ember-700 max-sm:hidden">Learn</span>
+          <span className="pl-3 text-sm font-semibold text-ember-700 max-sm:hidden">
+            Learn
+          </span>
           <div className="relative min-w-0 flex-1">
             <input
               id={inputId}
@@ -173,13 +197,22 @@ export function HeroPromptBox() {
               placeholder="Any topic"
             />
             {topic === "" ? (
-              <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 left-2 flex items-center truncate text-base text-stone-500">
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-y-0 left-2 flex items-center truncate text-base text-stone-500"
+              >
                 {focused ? "Type any topic…" : typed}
-                {!focused ? <span className="ml-px inline-block h-5 w-[1.5px] animate-caret bg-ember-500" /> : null}
+                {!focused ? (
+                  <span className="ml-px inline-block h-5 w-[1.5px] animate-caret bg-ember-500" />
+                ) : null}
               </span>
             ) : null}
           </div>
-          <button type="submit" disabled={checking} className="press-spring btn-ember inline-flex h-11 shrink-0 items-center gap-2 rounded-[14px] px-4 text-sm font-semibold text-white disabled:opacity-70 sm:px-5">
+          <button
+            type="submit"
+            disabled={checking}
+            className="press-spring btn-ember inline-flex h-11 shrink-0 items-center gap-2 rounded-[14px] px-4 text-sm font-semibold text-white disabled:opacity-70 sm:px-5"
+          >
             <span className="max-sm:sr-only">Build my course</span>
             <ArrowRight className="size-4" />
           </button>
@@ -195,13 +228,23 @@ export function HeroPromptBox() {
           }}
         />
       ) : null}
-      {limited ? <p className="mt-3 rounded-2xl bg-white/95 p-3 text-left text-sm text-stone-700 shadow-card">{limited}</p> : null}
+      {limited ? (
+        <p className="mt-3 rounded-2xl bg-white/95 p-3 text-left text-sm text-stone-700 shadow-card">
+          {limited}
+        </p>
+      ) : null}
     </form>
   );
 }
 
 /** The guard notice on a white card, so it reads against the hero gradient. */
-function HeroGuardNotice({ notice, onPick }: { notice: GuardNotice; onPick: (topic: string) => void }) {
+function HeroGuardNotice({
+  notice,
+  onPick,
+}: {
+  notice: GuardNotice;
+  onPick: (topic: string) => void;
+}) {
   return (
     <div className="mt-3 rounded-[20px] bg-white/95 p-1.5 text-left shadow-card">
       <Notice notice={notice} onPick={onPick} />
@@ -223,14 +266,34 @@ const digitShift = [
 ];
 
 /** Odometer-style number: each digit is a 0-9 column moved with a static translate class. */
-export function RollingNumber({ value, className, prefix }: { value: number; className?: string; prefix?: ReactNode }) {
+export function RollingNumber({
+  value,
+  className,
+  prefix,
+}: {
+  value: number;
+  className?: string;
+  prefix?: ReactNode;
+}) {
   const digits = String(Math.max(0, Math.round(value))).split("");
   return (
-    <span className={cn("inline-flex items-baseline tabular-nums", className)} aria-label={`${typeof prefix === "string" ? prefix : ""}${value}`}>
+    <span
+      className={cn("inline-flex items-baseline tabular-nums", className)}
+      aria-label={`${typeof prefix === "string" ? prefix : ""}${value}`}
+    >
       {prefix ? <span aria-hidden="true">{prefix}</span> : null}
-      <span aria-hidden="true" className="inline-flex h-[1em] items-start overflow-hidden leading-none">
+      <span
+        aria-hidden="true"
+        className="inline-flex h-[1em] items-start overflow-hidden leading-none"
+      >
         {digits.map((d, i) => (
-          <span key={`${digits.length}-${i}`} className={cn("flex shrink-0 flex-col transition-transform duration-700 ease-[cubic-bezier(0.22,1,0.36,1)]", digitShift[Number(d)])}>
+          <span
+            key={`${digits.length}-${i}`}
+            className={cn(
+              "flex shrink-0 flex-col transition-transform duration-700 ease-[cubic-bezier(0.22,1,0.36,1)]",
+              digitShift[Number(d)],
+            )}
+          >
             {digitShift.map((_, n) => (
               <span key={n} className="block h-[1em] leading-none">
                 {n}

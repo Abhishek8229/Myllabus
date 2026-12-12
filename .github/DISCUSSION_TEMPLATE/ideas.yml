@@ -1,0 +1,24 @@
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Share an idea for Myllabus. Ideas that gain agreement here become issues with a concrete plan.
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: Who has this problem, and what happens today?
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: The idea
+      description: How could Myllabus solve it? Rough sketches are fine.
+    validations:
+      required: true
+  - type: textarea
+    id: tradeoffs
+    attributes:
+      label: Trade-offs and open questions
+      description: Costs, risks, or effects on the product invariants in AGENTS.md section 1, such as verified links only, cache first or budgets on every model call.

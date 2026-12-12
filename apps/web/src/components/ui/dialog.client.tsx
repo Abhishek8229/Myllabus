@@ -66,8 +66,14 @@ export function Dialog({
         <div className="flex items-start gap-3 px-6 pt-6">
           <div className="min-w-0 flex-1">
             {eyebrow ? <div className="mb-3">{eyebrow}</div> : null}
-            <h2 className="font-display text-lg font-semibold text-stone-900">{title}</h2>
-            {description ? <p className="mt-1 text-sm leading-6 text-stone-600">{description}</p> : null}
+            <h2 className="font-display text-lg font-semibold text-stone-900">
+              {title}
+            </h2>
+            {description ? (
+              <p className="mt-1 text-sm leading-6 text-stone-600">
+                {description}
+              </p>
+            ) : null}
           </div>
           <button
             type="button"
@@ -78,9 +84,17 @@ export function Dialog({
             <X className="size-4" />
           </button>
         </div>
-        {children ? <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">{children}</div> : <div className="h-5" />}
+        {children ? (
+          <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
+            {children}
+          </div>
+        ) : (
+          <div className="h-5" />
+        )}
         {footer ? (
-          <div className="flex flex-wrap items-center justify-end gap-2 border-t border-stone-100 px-6 py-4">{footer}</div>
+          <div className="flex flex-wrap items-center justify-end gap-2 border-t border-stone-100 px-6 py-4">
+            {footer}
+          </div>
         ) : null}
       </div>
     </dialog>

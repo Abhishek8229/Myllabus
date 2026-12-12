@@ -36,7 +36,10 @@ export function noteSavesSettled(key: string): Promise<void> {
 }
 
 function fitsKeepalive(text: string) {
-  return new TextEncoder().encode(JSON.stringify({ markdown: text })).length <= keepaliveBodyLimitBytes;
+  return (
+    new TextEncoder().encode(JSON.stringify({ markdown: text })).length <=
+    keepaliveBodyLimitBytes
+  );
 }
 
 /**
@@ -50,9 +53,14 @@ export function saveNoteDraft(
   text: string,
   options: { keepalive?: boolean; unloading?: boolean } = {},
 ): Promise<SaveResult> {
-  const keepalive = (options.keepalive === true || options.unloading === true) && fitsKeepalive(text);
-  const send = () => saveNotesRemote(lessonId, text, keepalive ? { keepalive: true } : {});
-  const save = (options.unloading ? send() : noteSavesSettled(key).then(send)).then((result) => {
+  const keepalive =
+    (options.keepalive === true || options.unloading === true) &&
+    fitsKeepalive(text);
+  const send = () =>
+    saveNotesRemote(lessonId, text, keepalive ? { keepalive: true } : {});
+  const save = (
+    options.unloading ? send() : noteSavesSettled(key).then(send)
+  ).then((result) => {
     if (result.ok && drafts.get(key) === text) drafts.delete(key);
     return result;
   });
@@ -65,7 +73,11 @@ export function saveNoteDraft(
 }
 
 /** Saves the unsaved draft, if any. Used when the panel unmounts and when the page hides. */
-export function flushNoteDraft(key: string, lessonId: string, options: { unloading?: boolean } = {}) {
+export function flushNoteDraft(
+  key: string,
+  lessonId: string,
+  options: { unloading?: boolean } = {},
+) {
   const text = drafts.get(key);
   if (text === undefined) return null;
   return saveNoteDraft(key, lessonId, text, { keepalive: true, ...options });

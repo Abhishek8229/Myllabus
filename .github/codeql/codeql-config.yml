@@ -1,0 +1,10 @@
+name: Myllabus CodeQL configuration
+
+# Vendored agent skills are development aids that no application code imports
+# (THIRD_PARTY_NOTICES.md). Generated and installed code is never scanned.
+paths-ignore:
+  - .agents
+  - "**/node_modules"
+  - "**/.next"
+  - "**/dist"
+  - packages/db/src/generated

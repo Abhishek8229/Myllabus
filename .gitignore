@@ -17,6 +17,10 @@ packages/db/src/generated/
 
 *.log
 .DS_Store
+Thumbs.db
+.idea/
+.eslintcache
+*.pem
 
 # Next.js-generated TypeScript declarations
 next-env.d.ts

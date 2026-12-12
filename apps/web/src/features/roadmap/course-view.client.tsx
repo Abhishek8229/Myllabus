@@ -138,21 +138,31 @@ export function CourseView({ course }: { course: CourseDetail }) {
   const owner = course.isOwner;
   const building = build !== null && build.status !== "COMPLETE";
 
-  const selectedEntry = modules.flatMap((module) => module.entries).find((entry) => entry.key === selected);
+  const selectedEntry = modules
+    .flatMap((module) => module.entries)
+    .find((entry) => entry.key === selected);
   const selectedLessonId = selectedEntry?.lesson?.id;
-  const selectedLesson = lessons.find((lesson) => lesson.id === selectedLessonId) ?? null;
+  const selectedLesson =
+    lessons.find((lesson) => lesson.id === selectedLessonId) ?? null;
   const selectedTopic = selectedEntry?.topic ?? null;
-  const topicPrerequisites = (selectedTopic?.prerequisiteKeys ?? []).flatMap((key) => {
-    const topic = build?.topics.find((item) => item.key === key);
-    return topic ? [topic.title] : [];
-  });
+  const topicPrerequisites = (selectedTopic?.prerequisiteKeys ?? []).flatMap(
+    (key) => {
+      const topic = build?.topics.find((item) => item.key === key);
+      return topic ? [topic.title] : [];
+    },
+  );
 
   const scrollToSyllabus = useCallback(() => {
     const syllabus = syllabusRef.current;
     if (!syllabus) return;
-    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const reducedMotion = window.matchMedia(
+      "(prefers-reduced-motion: reduce)",
+    ).matches;
     syllabus.focus({ preventScroll: true });
-    syllabus.scrollIntoView({ behavior: reducedMotion ? "auto" : "smooth", block: "start" });
+    syllabus.scrollIntoView({
+      behavior: reducedMotion ? "auto" : "smooth",
+      block: "start",
+    });
   }, []);
 
   useEffect(() => {
@@ -485,7 +495,11 @@ export function CourseView({ course }: { course: CourseDetail }) {
       ) : null}
 
       {build ? (
-        <BuildPanel courseId={course.id} build={build} onBuildChange={setBuild} />
+        <BuildPanel
+          courseId={course.id}
+          build={build}
+          onBuildChange={setBuild}
+        />
       ) : null}
 
       <section
@@ -511,19 +525,38 @@ export function CourseView({ course }: { course: CourseDetail }) {
             <p className="text-sm text-stone-500">
               Changes apply to your fork right away.
             </p>
-          ) : lessons.length ? <TreeLegend showLimited={lessons.some((lesson) => lesson.contentCompleteness === "METADATA_ONLY" && !lesson.curatedQuiz)} /> : null}
+          ) : lessons.length ? (
+            <TreeLegend
+              showLimited={lessons.some(
+                (lesson) =>
+                  lesson.contentCompleteness === "METADATA_ONLY" &&
+                  !lesson.curatedQuiz,
+              )}
+            />
+          ) : null}
         </div>
         <div className="mt-6">
           {view === "edit" ? (
             <CurriculumEditor course={course} busy={busy} onEdit={edit} />
           ) : !hasTopics ? (
-            <p className="text-sm text-stone-600">This syllabus has no topics yet.</p>
+            <p className="text-sm text-stone-600">
+              This syllabus has no topics yet.
+            </p>
           ) : view === "tree" ? (
             <div className="grid-dots rounded-2xl">
-              <SkillTree title={course.title} modules={modules} states={states} onOpen={setSelected} />
+              <SkillTree
+                title={course.title}
+                modules={modules}
+                states={states}
+                onOpen={setSelected}
+              />
             </div>
           ) : (
-            <OutlineView modules={modules} states={states} onOpen={setSelected} />
+            <OutlineView
+              modules={modules}
+              states={states}
+              onOpen={setSelected}
+            />
           )}
         </div>
       </section>
@@ -537,14 +570,15 @@ export function CourseView({ course }: { course: CourseDetail }) {
             ? (states.get(selectedLesson.id) ?? "available")
             : "available"
         }
-        prerequisites={(selectedLessonId ? (prereqs.get(selectedLessonId) ?? []) : []).flatMap(
-          (id) => {
-            const l = lessons.find((x) => x.id === id);
-            return l
-              ? [{ id, title: l.title, state: states.get(id) ?? "available" }]
-              : [];
-          },
-        )}
+        prerequisites={(selectedLessonId
+          ? (prereqs.get(selectedLessonId) ?? [])
+          : []
+        ).flatMap((id) => {
+          const l = lessons.find((x) => x.id === id);
+          return l
+            ? [{ id, title: l.title, state: states.get(id) ?? "available" }]
+            : [];
+        })}
         onClose={() => {
           setSelected(null);
         }}

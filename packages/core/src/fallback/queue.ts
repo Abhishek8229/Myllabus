@@ -5,7 +5,12 @@ import { fallbackConfig, generationConfig } from "@myllabus/config";
 import { getDatabase } from "@myllabus/db";
 import type { Prisma } from "@myllabus/db";
 import { RateLimited } from "@myllabus/queue";
-import { AccessError, accessUseCase, admit, hasUnlimitedAccess } from "../courses/access.ts";
+import {
+  AccessError,
+  accessUseCase,
+  admit,
+  hasUnlimitedAccess,
+} from "../courses/access.ts";
 import {
   requestProgressFields,
   requestSnapshot,
@@ -357,7 +362,13 @@ async function startQueued(entry: {
   if (job && (job.status === "QUEUED" || job.status === "RUNNING"))
     return request.id;
   if (job?.status === "PAUSED" && job.build) {
-    if (!resumeState(job.build, new Date(), await hasUnlimitedAccess(entry.userId)).canResume)
+    if (
+      !resumeState(
+        job.build,
+        new Date(),
+        await hasUnlimitedAccess(entry.userId),
+      ).canResume
+    )
       return undefined;
     const resumed = await resumeCourseBuild(
       entry.userId,
@@ -376,7 +387,10 @@ async function startQueued(entry: {
     );
     return result.ok ? result.requestId : null;
   } catch (error) {
-    if (error instanceof RateLimited || (error instanceof AccessError && error.message === "NO_COURSE_CREDITS"))
+    if (
+      error instanceof RateLimited ||
+      (error instanceof AccessError && error.message === "NO_COURSE_CREDITS")
+    )
       return undefined;
     throw error;
   }

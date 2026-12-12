@@ -2,23 +2,49 @@
 
 **Free courses. Built around you.**
 
+[![CI](https://github.com/Abhishek8229/Myllabus/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Abhishek8229/Myllabus/actions/workflows/ci.yml)
+[![CodeQL](https://github.com/Abhishek8229/Myllabus/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/Abhishek8229/Myllabus/actions/workflows/codeql.yml)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/Abhishek8229/Myllabus/badge)](https://scorecard.dev/viewer/?uri=github.com/Abhishek8229/Myllabus)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Node.js 24](https://img.shields.io/badge/node-24.x-339933?logo=nodedotjs&logoColor=white)](.nvmrc)
+
 Myllabus is an open-source course generator. Type a topic, say what you already know, and it
-builds a course only from real sources: YouTube videos, web articles and GitHub READMEs, each one
-fetched and verified before a learner sees it. It then adapts the course to each learner,
-skipping what they already know, and adds a quiz grounded in the source and a tutor that answers
-from the lesson.
+builds a course only from real sources: YouTube videos, web articles, GitHub READMEs, DEV
+articles, accepted Stack Exchange answers, OpenAlex and arXiv abstracts, and Wikipedia entries.
+Each source is fetched and verified before a learner sees it. The course then adapts to each
+learner by skipping what they already know, and a tutor answers questions from the lesson.
 
 - **No invented links.** Models choose among candidates returned by provider APIs; they never
-  write a URL. Every quiz answer quotes its source.
+  write a URL. Links in generated text are removed unless they are in the lesson's verified set.
 - **Cache first.** Ten people asking for "Rust basics" share one generated course. Cache hits
-  cost almost nothing.
+  cost almost nothing and never use a learner's course credits.
 - **Bring your own keys.** OpenAI, Anthropic, Gemini, Bedrock or any OpenAI-compatible server,
   including a local Ollama. Budgets are enforced on every call.
 - **Self-hostable.** Two Node.js processes, PostgreSQL with pgvector, and a Redis-compatible
   server. No hosted backend services.
 
-Status: pre-alpha. The learner flows, generation pipeline, forks, quizzes, progress and streaks
-work end to end; practice-link discovery and production container images are not built yet.
+<p align="center">
+  <img src="docs/images/landing.png" width="49%" alt="The Myllabus landing page: the headline 'Free courses. Built around you.' above a topic field that reads 'Rust for embedded systems' and a 'Build my course' button.">
+  <img src="docs/images/explore.png" width="49%" alt="The Explore page: a course library with search, sort and filter controls above cards for the official Deep Mastery courses, each showing its lesson count and study time.">
+</p>
+
+> [!NOTE]
+> Myllabus is **pre-alpha**. The learner flows, the long-course build pipeline, forks, progress,
+> streaks and the offline flagship catalog work end to end. Flagship courses include quizzes;
+> quiz generation for new courses is paused behind `QUIZ_GENERATION_ENABLED`. Practice-link
+> discovery and production container images are not built yet. Expect breaking changes.
+
+## Contents
+
+- [How it works](#how-it-works)
+- [Quickstart](#quickstart)
+- [Configuration](#configuration)
+- [Self-hosting](#self-hosting)
+- [Development](#development)
+- [Documentation](#documentation)
+- [Contributing](#contributing)
+- [Security](#security)
+- [License](#license)
 
 ## How it works
 
@@ -35,19 +61,22 @@ flowchart LR
   worker --> redis
   web -->|tutor| llm[Your model provider]
   worker --> llm
-  worker --> sources[YouTube Data API<br/>GitHub REST<br/>Firecrawl / Jina]
+  worker --> sources[YouTube, GitHub, Firecrawl / Jina,<br/>DEV, Stack Exchange, OpenAlex,<br/>arXiv, Wikipedia]
   web --> google[Google OAuth]
+  web -.->|optional| razorpay[Razorpay]
 ```
 
-1. **Intake.** The web app normalizes the topic and level, then looks for an existing course:
-   exact cache key, then vector similarity, then a generation already running. Only a miss
-   queues a new generation.
-2. **Generation.** The worker plans a prerequisite graph, searches YouTube, GitHub and the web
-   for each module, fetches and verifies every candidate under shared rate limits, removes
-   duplicates, lets the model rank candidates by ID, and publishes the course in one transaction.
+1. **Intake.** The web app screens and normalizes the topic and level, then looks for an existing
+   course: exact cache key, then vector similarity, then a generation already running. Only a
+   miss queues a new generation.
+2. **Generation.** The worker plans and saves the whole syllabus as a prerequisite graph, then
+   builds it topic by topic in 20-minute build sessions. For each topic it searches the
+   providers, fetches and verifies every candidate under shared rate limits, removes duplicates
+   and lets the model rank candidates by ID. When a session ends or a provider cap runs out, the
+   build pauses and the learner can resume it later.
 3. **Personalization.** "What have you learned so far?" is split into statements and matched
    against lesson embeddings; matching lessons start as skipped, and the learner can undo that.
-4. **Study.** A roadmap of the skill tree, a split-screen study room with the source, a quiz
+4. **Study.** A roadmap of the skill tree, a split-screen study room with the source, quizzes
    graded on the server, a rate-limited tutor, progress and streaks.
 
 [`ARCHITECTURE.md`](ARCHITECTURE.md) explains each decision. [`AGENTS.md`](AGENTS.md) lists the
@@ -55,13 +84,13 @@ conventions every change follows.
 
 ## Quickstart
 
-You need **Node.js 24**, **pnpm 12** (`corepack enable` installs the pinned version) and
-**Docker** for the local databases.
+You need **Node.js 24** (the version in [`.nvmrc`](.nvmrc)), **pnpm 12** (`corepack enable`
+installs the pinned version) and **Docker** for the local databases.
 
 ```bash
 git clone https://github.com/Abhishek8229/Myllabus.git
 cd Myllabus
-cp .env.example .env
+cp .env.example .env       # PowerShell: Copy-Item .env.example .env
 pnpm install
 pnpm compose:up            # PostgreSQL 17 + pgvector on :5432, Valkey 8 on :6379
 pnpm db:migrate:deploy
@@ -72,7 +101,7 @@ pnpm dev                   # web on http://localhost:3000, worker on :3001
 The seed is safe to run again; it only adds what is missing. Browsing `/` and `/explore` works
 right away. Signing in, generating a course and the tutor need the configuration below.
 
-The official Deep Mastery catalog includes six courses.
+The official Deep Mastery catalog includes six courses:
 
 - **Advanced DSA A–Z (C++)**
 - **System Design & Distributed Systems A–Z**
@@ -151,15 +180,18 @@ credential chain or `AWS_BEARER_TOKEN_BEDROCK`.
 
 ### Sources
 
-| Variable             | Needed for                  | Notes                                                                     |
-| -------------------- | --------------------------- | ------------------------------------------------------------------------- |
-| `YOUTUBE_API_KEY`    | video lessons               | YouTube Data API v3; 10,000 quota units a day by default                  |
-| `FIRECRAWL_API_KEYS` | web articles and web search | comma-separated keys you are entitled to use; requests rotate across them |
-| `JINA_API_KEY`       | optional                    | Jina Reader is the fallback when no Firecrawl key is available            |
-| `GITHUB_TOKEN`       | GitHub READMEs              | read-only public access; raises the limit to 5,000 requests an hour       |
+| Variable             | Needed for                         | Notes                                                                     |
+| -------------------- | ---------------------------------- | ------------------------------------------------------------------------- |
+| `YOUTUBE_API_KEY`    | video lessons                      | YouTube Data API v3; 10,000 quota units a day by default                  |
+| `FIRECRAWL_API_KEYS` | web articles and web search        | comma-separated keys you are entitled to use; requests rotate across them |
+| `JINA_API_KEY`       | optional                           | Jina Reader is the fallback when no Firecrawl key is available            |
+| `GITHUB_TOKEN`       | GitHub READMEs                     | read-only public access; raises the limit to 5,000 requests an hour       |
+| `OPENALEX_API_KEY`   | optional, OpenAlex abstracts       | works without a key; spend is capped by `OPENALEX_DAILY_BUDGET_USD`       |
+| `STACKEXCHANGE_KEY`  | optional, Stack Exchange answers   | raises the daily request quota                                            |
 
-Without a YouTube key, discovery skips videos. Without Firecrawl keys, web fetches fall back to
-Jina Reader at its free rate limit.
+DEV, arXiv and Wikipedia need no key. Without a YouTube key, discovery skips videos. Without
+Firecrawl keys, web fetches fall back to Jina Reader at its free rate limit. Every provider has
+per-minute and daily caps in `.env.example`, shared across processes through Redis.
 
 ### Check provider keys
 
@@ -174,8 +206,8 @@ variable in `.env` produces a nonzero exit code.
 ### Limits and personalization
 
 Free accounts receive 2 lifetime course credits and 3 lifetime tutor messages. One credit starts
-one new course build. The Starter and Builder packs add permanent balances through Razorpay or through
-`PROMO_CODE_TESTER` and `PROMO_CODE_RECRUITER`. `PROMO_CODE_DEVELOPER` grants Unlimited
+one new course build. The Starter and Builder packs add permanent balances through Razorpay or
+through `PROMO_CODE_TESTER` and `PROMO_CODE_RECRUITER`. `PROMO_CODE_DEVELOPER` grants Unlimited
 learner access. Configure private values for these variables on a hosted instance.
 
 To enable Razorpay checkout, set `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` and
@@ -240,30 +272,62 @@ AWS reference setup.
 | `pnpm dev`                            | Web and worker with reload                                                                |
 | `pnpm typecheck`                      | TypeScript across the workspace                                                           |
 | `pnpm lint`                           | ESLint, including package boundary rules                                                  |
+| `pnpm format` / `pnpm format:check`   | Format with Prettier, or check formatting as CI does                                      |
 | `pnpm test`                           | Unit tests                                                                                |
 | `pnpm test:int`                       | Integration tests on throwaway PostgreSQL + pgvector and Valkey containers (needs Docker) |
 | `pnpm evals`                          | Offline quality evals: prerequisite graphs, attribution, skip precision, quiz grounding   |
+| `pnpm check:keys`                     | Live probes of every configured provider key and both data stores                         |
 | `pnpm db:seed`                        | Idempotent offline flagship catalog                                                       |
 | `pnpm db:migrate:new --name <change>` | Create a migration to review before applying                                              |
 
+Each workspace has its own README:
+
 ```text
-apps/web        Next.js app: pages, Route Handlers, Server Actions
-apps/worker     BullMQ processors for the generation pipeline
-packages/core   use cases: intake, courses, forks, progress, personalization
-packages/ai     model gateway, prompts, schemas, budgets
-packages/ingest source adapters, URL normalization, Firecrawl key pool
-packages/db     Prisma client and the raw SQL for vectors
-packages/queue  queues, rate limits, Redis helpers
-prisma          schema, migrations, seed
-evals           quality harness with multi-domain fixtures
+apps/web          Next.js app: pages, Route Handlers, Server Actions        apps/web/README.md
+apps/worker       BullMQ processors for the build pipeline                  apps/worker/README.md
+packages/core     use cases: intake, builds, courses, forks, progress       packages/core/README.md
+packages/ai       model gateway, prompts, schemas, budgets                  packages/ai/README.md
+packages/ingest   source adapters, URL normalization, Firecrawl key pool    packages/ingest/README.md
+packages/db       Prisma client and the raw SQL for vectors                 packages/db/README.md
+packages/queue    queues, rate limits, provider caps, Redis helpers         packages/queue/README.md
+packages/config   Zod environment schema; the only reader of process.env    packages/config/README.md
+prisma            schema, migrations, seed and the flagship catalog         prisma/README.md
+evals             quality harness with multi-domain fixtures                evals/README.md
 ```
+
+## Documentation
+
+| Document | What it covers |
+| --- | --- |
+| [ARCHITECTURE.md](ARCHITECTURE.md) | Design decisions, data flows, data model, deployment and the AWS reference |
+| [AGENTS.md](AGENTS.md) | Conventions and constraints for every change, for humans and AI coding agents |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | Workflow, tests, commits and pull requests |
+| [CHANGELOG.md](CHANGELOG.md) | Notable changes |
+| [SECURITY.md](SECURITY.md) | How to report a vulnerability and what is in scope |
+| [SUPPORT.md](SUPPORT.md) | Where to ask questions and report problems |
+| [GOVERNANCE.md](GOVERNANCE.md) | Roles and how decisions are made |
+| [ACCESSIBILITY.md](ACCESSIBILITY.md) | Accessibility goals, known gaps and how to report a barrier |
+| [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) | Licenses of bundled third-party material |
 
 ## Contributing
 
-Contributions are welcome. Read [`CONTRIBUTING.md`](CONTRIBUTING.md) for the workflow and
-[`AGENTS.md`](AGENTS.md) for the rules every change follows.
+Contributions are welcome, from bug reports and course content fixes to code. Read
+[CONTRIBUTING.md](CONTRIBUTING.md) for the workflow and [AGENTS.md](AGENTS.md) for the rules every
+change follows. Good places to start are issues labeled
+[`good first issue`](https://github.com/Abhishek8229/Myllabus/labels/good%20first%20issue) and
+[`help wanted`](https://github.com/Abhishek8229/Myllabus/labels/help%20wanted). Questions go to
+[Discussions](https://github.com/Abhishek8229/Myllabus/discussions); [SUPPORT.md](SUPPORT.md) lists
+every channel.
+
+Everyone who takes part agrees to follow the [code of conduct](CODE_OF_CONDUCT.md).
+
+## Security
+
+Please do not open a public issue for a vulnerability. Report it privately as described in
+[SECURITY.md](SECURITY.md).
 
 ## License
 
-[MIT](LICENSE) © 2026 Abhishek Kumar Tiwari. Flagship lessons record their sources, authors,
-and license information.
+[MIT](LICENSE) © 2026 Abhishek Kumar Tiwari. Lessons record their sources, authors and license
+information, and the rights to each source stay with its author. Bundled third-party material is
+listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

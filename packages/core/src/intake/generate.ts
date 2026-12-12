@@ -261,7 +261,8 @@ export async function submitCourse(
           where: { id: existing.id },
           data: { limitedSources: true },
         });
-      const chargedCourseCredit = !existing && await spendBalance(tx, userId, "courseCredits");
+      const chargedCourseCredit =
+        !existing && (await spendBalance(tx, userId, "courseCredits"));
       if (chargedCourseCredit) await admit("gen", userId, ip, job.id);
       const request = await tx.courseRequest.create({
         data: {

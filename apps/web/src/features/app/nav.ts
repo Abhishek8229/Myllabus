@@ -1,4 +1,12 @@
-import { BookOpen, Compass, CreditCard, House, LayoutGrid, Settings, Sparkles } from "lucide-react";
+import {
+  BookOpen,
+  Compass,
+  CreditCard,
+  House,
+  LayoutGrid,
+  Settings,
+  Sparkles,
+} from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 
 export interface NavLink {

@@ -8,8 +8,14 @@ function Pointer() {
   return (
     <svg height="24" width="24" viewBox="0 0 32 32" fill="none">
       <g transform="translate(10 7)">
-        <path d="m6.148 18.473 1.863-1.003 1.615-.839-2.568-4.816h4.332l-11.379-11.408v16.015l3.316-3.221z" fill="#fff" />
-        <path d="m6.431 17 1.765-.941-2.775-5.202h3.604l-8.025-8.043v11.188l2.53-2.442z" fill="#000" />
+        <path
+          d="m6.148 18.473 1.863-1.003 1.615-.839-2.568-4.816h4.332l-11.379-11.408v16.015l3.316-3.221z"
+          fill="#fff"
+        />
+        <path
+          d="m6.431 17 1.765-.941-2.775-5.202h3.604l-8.025-8.043v11.188l2.53-2.442z"
+          fill="#000"
+        />
       </g>
     </svg>
   );
@@ -25,16 +31,37 @@ function Hand() {
         strokeWidth="1.1"
         strokeLinejoin="round"
       />
-      <path d="M14 12.6v3.6M16.6 13.3v3M19.2 14v2.6" stroke="#000" strokeWidth="1" strokeLinecap="round" />
+      <path
+        d="M14 12.6v3.6M16.6 13.3v3M19.2 14v2.6"
+        stroke="#000"
+        strokeWidth="1"
+        strokeLinecap="round"
+      />
     </svg>
   );
 }
 
 function Ibeam() {
   return (
-    <svg width="10" height="16" viewBox="0 0 10 16" fill="none" overflow="visible">
-      <path d="M3 1H7M3 15H7M5 1V15" stroke="#fff" strokeWidth="2.6" strokeLinecap="round" />
-      <path d="M3 1H7M3 15H7M5 1V15" stroke="#000" strokeWidth="1" strokeLinecap="round" />
+    <svg
+      width="10"
+      height="16"
+      viewBox="0 0 10 16"
+      fill="none"
+      overflow="visible"
+    >
+      <path
+        d="M3 1H7M3 15H7M5 1V15"
+        stroke="#fff"
+        strokeWidth="2.6"
+        strokeLinecap="round"
+      />
+      <path
+        d="M3 1H7M3 15H7M5 1V15"
+        stroke="#000"
+        strokeWidth="1"
+        strokeLinecap="round"
+      />
     </svg>
   );
 }
@@ -48,7 +75,12 @@ const glyphs: { kind: CursorKind; draw: () => ReactNode }[] = [
 /** The cursor element. The stage moves it with a transform and marks it pressed; act.ts sets its kind. */
 export function Cursor({ cursorRef }: { cursorRef: Ref<HTMLDivElement> }) {
   return (
-    <div ref={cursorRef} className="ss-cursor" data-kind="pointer" aria-hidden="true">
+    <div
+      ref={cursorRef}
+      className="ss-cursor"
+      data-kind="pointer"
+      aria-hidden="true"
+    >
       <div className="ss-cursor__press">
         {glyphs.map((g) => (
           <div key={g.kind} className="ss-cursor__glyph" data-glyph={g.kind}>

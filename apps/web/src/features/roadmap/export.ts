@@ -7,22 +7,33 @@ import type { NodeState } from "./node-state.ts";
  * /schedule.ics routes, built from data the page already has, so they work before those routes
  * ship.
  */
-export function courseMarkdown(course: CourseDetail, states: Map<string, NodeState>, origin: string) {
+export function courseMarkdown(
+  course: CourseDetail,
+  states: Map<string, NodeState>,
+  origin: string,
+) {
   const lines = [`# ${course.title}`, "", course.summary, ""];
   for (const m of course.modules) {
     lines.push(`## ${m.title}`, "");
     for (const l of m.lessons) {
       const s = states.get(l.id);
       const done = s === "completed" || s === "known" || s === "prior-match";
-      lines.push(`- [${done ? "x" : " "}] **${l.title}** (${l.estimatedMinutes} min)`);
+      lines.push(
+        `- [${done ? "x" : " "}] **${l.title}** (${l.estimatedMinutes} min)`,
+      );
       if (l.summary) lines.push(`  ${l.summary.replace(/\s+/g, " ")}`);
       lines.push(`  Source: [${l.sourceTitle}](${l.sourceUrl})`);
       for (const source of l.alternates)
-        lines.push(`  Supplement: [${source.sourceTitle}](${source.sourceUrl})`);
+        lines.push(
+          `  Supplement: [${source.sourceTitle}](${source.sourceUrl})`,
+        );
       lines.push(`  Study: ${origin}${lessonPath(course.id, l.id)}`, "");
     }
   }
-  lines.push(`---`, `Exported from Myllabus: ${origin}/c/${course.id}/${slugify(course.title)}`);
+  lines.push(
+    `---`,
+    `Exported from Myllabus: ${origin}/c/${course.id}/${slugify(course.title)}`,
+  );
   return lines.join("\n");
 }
 
@@ -33,11 +44,18 @@ export interface Schedule {
 }
 
 const pad = (n: number) => String(n).padStart(2, "0");
-const stamp = (d: Date) => `${d.getUTCFullYear()}${pad(d.getUTCMonth() + 1)}${pad(d.getUTCDate())}T${pad(d.getUTCHours())}${pad(d.getUTCMinutes())}00Z`;
-const escape = (s: string) => s.replace(/[\\;,]/g, (c) => `\\${c}`).replace(/\n/g, "\\n");
+const stamp = (d: Date) =>
+  `${d.getUTCFullYear()}${pad(d.getUTCMonth() + 1)}${pad(d.getUTCDate())}T${pad(d.getUTCHours())}${pad(d.getUTCMinutes())}00Z`;
+const escape = (s: string) =>
+  s.replace(/[\\;,]/g, (c) => `\\${c}`).replace(/\n/g, "\\n");
 
 /** RFC 5545 calendar of the lessons not yet done, packed into study slots in course order. */
-export function courseCalendar(course: CourseDetail, states: Map<string, NodeState>, schedule: Schedule, origin: string) {
+export function courseCalendar(
+  course: CourseDetail,
+  states: Map<string, NodeState>,
+  schedule: Schedule,
+  origin: string,
+) {
   const pending = course.modules.flatMap((m) =>
     m.lessons.filter((l) => {
       const s = states.get(l.id);
@@ -59,7 +77,8 @@ export function courseCalendar(course: CourseDetail, states: Map<string, NodeSta
       while (queue.length) {
         const next = queue[0];
         if (!next) break;
-        if (next.estimatedMinutes > budget && budget < schedule.minutesPerDay) break;
+        if (next.estimatedMinutes > budget && budget < schedule.minutesPerDay)
+          break;
         queue = queue.slice(1);
         const end = new Date(start.getTime() + next.estimatedMinutes * 60000);
         events.push(
@@ -82,5 +101,12 @@ export function courseCalendar(course: CourseDetail, states: Map<string, NodeSta
     }
     cursor.setDate(cursor.getDate() + 1);
   }
-  return ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Myllabus//Study plan//EN", "CALSCALE:GREGORIAN", ...events, "END:VCALENDAR"].join("\r\n");
+  return [
+    "BEGIN:VCALENDAR",
+    "VERSION:2.0",
+    "PRODID:-//Myllabus//Study plan//EN",
+    "CALSCALE:GREGORIAN",
+    ...events,
+    "END:VCALENDAR",
+  ].join("\r\n");
 }

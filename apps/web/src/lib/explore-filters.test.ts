@@ -1,8 +1,20 @@
 import { describe, expect, it } from "vitest";
-import { builtByFilters, courseTracks, libraryTopicKeys, sourceFilters } from "@myllabus/core";
-import { builtByOptions, courseCount, sourceOptions, topicOptions, trackOptions } from "./explore-filters.ts";
+import {
+  builtByFilters,
+  courseTracks,
+  libraryTopicKeys,
+  sourceFilters,
+} from "@myllabus/core";
+import {
+  builtByOptions,
+  courseCount,
+  sourceOptions,
+  topicOptions,
+  trackOptions,
+} from "./explore-filters.ts";
 
-const keys = (options: readonly { key: string }[]) => options.map((o) => o.key).filter(Boolean);
+const keys = (options: readonly { key: string }[]) =>
+  options.map((o) => o.key).filter(Boolean);
 
 describe("explore filter options", () => {
   it("send only values the library search accepts, in the server's order", () => {
@@ -12,9 +24,19 @@ describe("explore filter options", () => {
   });
 
   it("offers Any source and every server source filter in order, including Other", () => {
-    expect(sourceOptions.map((option) => option.key)).toEqual(["", ...sourceFilters]);
+    expect(sourceOptions.map((option) => option.key)).toEqual([
+      "",
+      ...sourceFilters,
+    ]);
     expect(sourceOptions.map((option) => option.label)).toEqual([
-      "Any source", "Video", "Articles", "Papers", "Q&A", "Wiki", "GitHub Repos", "Other",
+      "Any source",
+      "Video",
+      "Articles",
+      "Papers",
+      "Q&A",
+      "Wiki",
+      "GitHub Repos",
+      "Other",
     ]);
   });
 
