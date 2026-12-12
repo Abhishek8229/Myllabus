@@ -2,20 +2,24 @@ import { parseArgs } from "node:util";
 import { getDatabase } from "@myllabus/db";
 import { advancedDsaCpp } from "./flagships/advanced-dsa-cpp/course.ts";
 import { aiEngineering } from "./flagships/ai-engineering/course.ts";
+import { appSecDevSecOps } from "./flagships/appsec-devsecops/course.ts";
 import { validateFlagship } from "./flagships/catalog.ts";
 import { cloudEngineering } from "./flagships/cloud-engineering/course.ts";
+import { contextEngineering } from "./flagships/context-engineering/course.ts";
 import { coreCs } from "./flagships/core-cs/course.ts";
 import { fullStackTypeScript } from "./flagships/full-stack-typescript/course.ts";
 import { systemDesign } from "./flagships/system-design/course.ts";
 import { seedCourse } from "./seed/seed.ts";
 
-const catalog = [
+export const catalog = [
   advancedDsaCpp,
   systemDesign,
   aiEngineering,
   fullStackTypeScript,
   coreCs,
   cloudEngineering,
+  contextEngineering,
+  appSecDevSecOps,
 ];
 
 export async function publishFlagships(args: string[]) {
