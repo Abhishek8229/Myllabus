@@ -41,7 +41,10 @@ folder as vendored, so GitHub leaves it out of the language statistics.
 Additional terms inside these folders:
 
 - `ui-styling/LICENSE.txt` contains the Apache License 2.0, and each font family in
-  `ui-styling/canvas-fonts/` ships with its SIL Open Font License (`*-OFL.txt`).
+  `ui-styling/canvas-fonts/` ships with its SIL Open Font License (`*-OFL.txt`). Myllabus changed
+  one line in each of `ui-styling/scripts/requirements.txt` and
+  `ui-styling/scripts/tests/requirements.txt`, raising the pytest minimum to 9.0.3 for
+  PYSEC-2026-1845; a comment in each file marks the change.
 - `stageshow/kit/brands/` includes artwork under MIT, Apache 2.0 and CC0 1.0 terms, with one
   license file per source and per-file details in `kit/brands/SOURCES.md`. Product names and
   marks shown in Stageshow examples belong to their owners.
