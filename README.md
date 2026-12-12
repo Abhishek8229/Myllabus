@@ -101,7 +101,7 @@ pnpm dev                   # web on http://localhost:3000, worker on :3001
 The seed is safe to run again; it only adds what is missing. Browsing `/` and `/explore` works
 right away. Signing in, generating a course and the tutor need the configuration below.
 
-The official Deep Mastery catalog includes six courses:
+The official Deep Mastery catalog includes eight courses:
 
 - **Advanced DSA A–Z (C++)**
 - **System Design & Distributed Systems A–Z**
@@ -109,6 +109,8 @@ The official Deep Mastery catalog includes six courses:
 - **Modern Full-Stack Web Development A–Z**
 - **Core CS Fundamentals & Tech Interview Mastery A–Z**
 - **Cloud, DevOps & Kubernetes Engineering A–Z**
+- **Context Engineering, LLM Evals & Production Observability A–Z**
+- **Application Security & DevSecOps Engineering A–Z**
 
 **Try it without any API keys.** Set `GENERATION_MODE=fixture` in `.env` (on both processes,
 which share the file). Generation then uses deterministic model outputs and recorded provider

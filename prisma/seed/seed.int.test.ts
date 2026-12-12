@@ -26,6 +26,7 @@ import { cloudEngineering } from "../flagships/cloud-engineering/course.ts";
 import { coreCs } from "../flagships/core-cs/course.ts";
 import { fullStackTypeScript } from "../flagships/full-stack-typescript/course.ts";
 import { systemDesign } from "../flagships/system-design/course.ts";
+import { catalog } from "../publish-flagships.ts";
 import { buildQuiz } from "./seed.ts";
 
 const root = resolve(import.meta.dirname, "../..");
@@ -48,6 +49,8 @@ function seed(...args: string[]) {
         DATABASE_URL: process.env["DATABASE_URL"] ?? "",
         GENERATION_MODE: "fixture",
         MAX_COURSE_LESSONS: "100",
+        // No Prisma update check: the test makes no external network calls.
+        CHECKPOINT_DISABLE: "1",
       },
     },
   );
@@ -142,14 +145,19 @@ it("publishes selected and full flagship batches without rewriting published cou
   const protectedCatalog = await snapshot();
   expect(protectedCatalog.courses).toHaveLength(5);
 
+  // The full run publishes every registered flagship that is not published yet.
+  const pinned = new Set(protectedCatalog.courses.map(({ slug }) => slug));
+  const added = catalog.filter(({ slug }) => !pinned.has(slug));
+  expect(added.map(({ slug }) => slug)).toContain(cloudEngineering.slug);
   const fullCatalog = seed();
-  expect(fullCatalog).toContain("unchanged " + advancedDsaCpp.slug);
-  expect(fullCatalog).toContain("unchanged " + systemDesign.slug);
-  expect(fullCatalog).toContain("unchanged " + aiEngineering.slug);
-  expect(fullCatalog).toContain("unchanged " + fullStackTypeScript.slug);
-  expect(fullCatalog).toContain("unchanged " + coreCs.slug);
-  expect(fullCatalog).toContain("created   " + cloudEngineering.slug);
+  for (const slug of pinned) expect(fullCatalog).toContain("unchanged " + slug);
+  for (const { slug } of added)
+    expect(fullCatalog).toContain("created   " + slug);
   const complete = await snapshot();
+  expect(complete.courses).toHaveLength(catalog.length);
+  expect(new Set(complete.courses.map(({ slug }) => slug))).toEqual(
+    new Set(catalog.map(({ slug }) => slug)),
+  );
   const ai = complete.courses.find(({ slug }) => slug === aiEngineering.slug);
   const fullStack = complete.courses.find(
     ({ slug }) => slug === fullStackTypeScript.slug,
@@ -160,17 +168,21 @@ it("publishes selected and full flagship batches without rewriting published cou
   );
   if (!ai || !fullStack || !cs || !cloud)
     throw new Error("Published catalog is incomplete");
-  expect(complete.courses.filter(({ id }) => id !== cloud.id)).toEqual(
+  expect(complete.courses.filter(({ slug }) => pinned.has(slug))).toEqual(
     protectedCatalog.courses,
   );
   expect(complete.usage).toBe(0);
-  expect(
-    seed("--", "--flagships", "--course", cloudEngineering.slug),
-  ).toContain("unchanged " + cloudEngineering.slug);
+  const rerun = seed(
+    "--",
+    "--flagships",
+    ...added.flatMap(({ slug }) => ["--course", slug]),
+  );
+  for (const { slug } of added) expect(rerun).toContain("unchanged " + slug);
   expect(await snapshot()).toEqual(complete);
 
   for (const source of ["", ...sourceFilters, "readme"]) {
     const url = new URL("http://localhost:3000/api/courses");
+    url.searchParams.set("limit", "50");
     if (source) url.searchParams.set("source", source);
     const response = await browse(
       new Request(url, {
@@ -179,7 +191,14 @@ it("publishes selected and full flagship batches without rewriting published cou
     );
     expect(response.status).toBe(200);
     const { items } = libraryPage.parse(await response.json());
-    expect(items).toHaveLength(6);
+    expect(items).toHaveLength(catalog.length);
+    expect(items).toEqual(
+      expect.arrayContaining(
+        complete.courses.map(({ id, title, lessons }): unknown =>
+          expect.objectContaining({ id, title, lessonCount: lessons.length }),
+        ),
+      ),
+    );
     expect(items).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
