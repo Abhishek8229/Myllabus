@@ -286,8 +286,12 @@ client never reveals the course before it, whatever the cache outcome.
   server applies the prior-knowledge skips and queues notes for the first two lessons, so they are
   usually ready when the roadmap opens.
 - Response time no longer reveals whether someone else already asked for a topic.
-- If SSE is blocked (some corporate proxies), TanStack Query polls `GET /api/requests/{id}` every
-  2 seconds. EventSource reconnects on its own if a platform closes long connections.
+- Live updates come from an `EventSource` on `GET /api/requests/{id}/events`. When the browser
+  has no `EventSource`, or the stream errors (some corporate proxies block SSE, and some platforms
+  close long connections), the client closes the stream and polls `GET /api/requests/{id}` every
+  2 seconds with plain `fetch` (`fetchProgress` in `apps/web/src/lib/api.ts`) until the request
+  is ready or failed. It does not reopen the stream. TanStack Query for this fallback is planned
+  ([AGENTS.md section 17](AGENTS.md#17-planned--roadmap)).
 
 **Prior-knowledge skips.** On enrollment, "What Have You Learned So Far?" is split into up to 20
 statements (`splitPriorKnowledge`) and embedded in one batch call, reusing cached vectors. Each
@@ -671,15 +675,25 @@ Every URL is HTTP-checked before insert, and `PracticeLink.provider` picks the i
   a prerequisite of to". Composite foreign keys on `(course_id, lesson_id)` make cross-course edges
   impossible. A trigger with a per-course advisory lock rejects cycles, including cycles created
   within one bulk insert or by two concurrent transactions.
-- **Learner state** is computed in TypeScript in O(V + E) from two queries (lessons and edges) plus
-  the learner's `lesson_progress`:
-  - a node is `done` when COMPLETED or SKIPPED;
-  - it is `AVAILABLE` when every prerequisite is done, otherwise `LOCKED`.
+- **Learner state** is computed in the browser by `computeStates`
+  (`apps/web/src/features/roadmap/node-state.ts`) in O(V + E) from the course's lessons and edges
+  plus the learner's `lesson_progress`:
+  - a node is done when COMPLETED or SKIPPED;
+  - it is `available` when every prerequisite is done, otherwise `locked`;
+  - a course without edges unlocks module by module: every lesson up to the first unfinished
+    module is `available`.
 - **Checking off known nodes.** Marking a node "I know this" writes `SKIPPED` with
   `USER_MARKED_KNOWN` and unlocks its dependents. The UI offers to mark its prerequisites known as
   well but does not force it. Undo restores `NOT_STARTED`.
-- **Rendering.** React Flow with ELK's layered layout, left to right, with modules as group nodes.
-  Layout runs in a Web Worker for large trees.
+- **Rendering.** The roadmap page (`apps/web/src/features/roadmap/`) draws the tree with plain
+  React components and Tailwind CSS, without a graph library or layout engine. The **Skill tree**
+  view is a vertical spine with one node per module, showing a done count, and the module's
+  lessons grouped in a box that alternates sides of the spine. The **Outline** view lists the
+  modules with numbered lessons. Topics a running build has not reached yet appear as
+  placeholders with their build status. Selecting a lesson opens a drawer that lists the lessons
+  it builds on. The owner of a fork also gets an **Edit** view. React Flow with ELK's layered
+  layout (left to right, modules as group nodes, layout in a Web Worker for large trees) is
+  planned ([AGENTS.md section 17](AGENTS.md#17-planned--roadmap)).
 
 ### 5.6 Fork & Improve, upvotes and ranking
 
@@ -741,16 +755,27 @@ heartbeats while it waits.
 
 ### 5.7 Exports
 
-Both exports are generated on request by Route Handlers and streamed; nothing is stored.
+Both exports are built in the browser by `apps/web/src/features/roadmap/export.ts`, from the
+course and progress data the roadmap page has already loaded, and downloaded as a file. No server
+route is involved and nothing is stored. The roadmap's **Export** button opens a dialog with both.
 
-- **Markdown** (`/api/courses/[id]/export.md`): title and summary, then for each module and lesson
-  the objectives, the verified source link, the AI notes when they exist, and the learner's progress
-  as `- [x]` and `- [ ]`.
-- **Calendar** (`/api/courses/[id]/schedule.ics`, RFC 5545 via `ics`): the lessons not yet done,
-  in topological order with module position breaking ties, packed into `daily_minutes` slots on
-  `study_days` at `study_time` in the learner's time zone. Each event has a stable
-  `UID = {lessonId}@myllabus`, so importing again updates events instead of duplicating them, and
-  links back to the lesson.
+- **Markdown** (`<course-slug>.md`): the title and summary, then for each module and lesson a
+  checkbox (`- [x]` when the lesson is completed or skipped as known, `- [ ]` otherwise), the
+  estimated minutes, the summary, the verified source link, any supplementary sources and a link
+  to study the lesson. It ends with a link back to the course.
+- **Calendar** (`<course-slug>-study-plan.ics`, RFC 5545 written directly, without a library):
+  the lessons not yet done, in course order, packed into study slots. The learner picks the study
+  days, minutes per day and start time in the dialog (weekdays, 30 minutes and 19:00 by default),
+  in the browser's time zone. Each event has a stable `UID = {lessonId}@myllabus`, so importing
+  again updates events instead of duplicating them, and links back to the lesson.
+
+**Planned** ([AGENTS.md section 17](AGENTS.md#17-planned--roadmap)): the Route Handlers
+`GET /api/courses/[id]/export.md` and `GET /api/courses/[id]/schedule.ics`, generating each file
+on request through use cases in `packages/core/src/exports/`, with the calendar built by `ics`.
+The server Markdown would add each lesson's objectives and its AI notes when they exist. The
+server calendar would order lessons topologically, with module position breaking ties, and use
+the enrollment's saved `study_days`, `daily_minutes` and `study_time` in `users.timezone`. Those
+enrollment columns exist in the schema, but no application code uses them yet.
 
 ### 5.8 Streaks
 
@@ -1945,6 +1970,7 @@ approval on its Dependency Dashboard.
 | The reader view stores article text | Attribution, `robots.txt`, the `BLOCKED` takedown path; a per-domain excerpt-only policy can be added |
 | The offline flagship catalog uses source metadata and authored lessons | Verified links and attribution accompany the pinned study notes. Live generation uses ingestion for source snapshots |
 | No container images yet | `apps/web/Dockerfile`, `apps/worker/Dockerfile` and `deploy/compose/compose.prod.yml` are described in section 11 but not written; the README documents running the built processes directly |
+| TanStack Query, React Flow with ELK and the export routes are not built | Today the client calls the Route Handlers with plain `fetch` (section 5.1), the roadmap uses plain React components (section 5.5) and the exports are built in the browser (section 5.7). [AGENTS.md section 17](AGENTS.md#17-planned--roadmap) records the intended design of each |
 | The offline evals use a lexical embedder | `fixture/hash-v1` has its own operating threshold (0.6), so offline skip metrics check the matcher, not a neural model; `pnpm evals --live` measures the configured model at `PRIOR_KNOWLEDGE_SKIP_MAX_DISTANCE` |
 
 ## 16. Design FAQ
