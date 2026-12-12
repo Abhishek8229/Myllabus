@@ -47,11 +47,12 @@ function render(node: ReactNode, viewer: Viewer | null, pathname = "/") {
   );
   return /<output>(.*)<\/output>/s.exec(html)?.[1] ?? "";
 }
+// `&amp;` is decoded last, so an escaped entity such as `&amp;quot;` stays `&quot;`.
 const decode = (s: string) =>
   s
-    .replaceAll("&amp;", "&")
     .replaceAll("&#x27;", "'")
-    .replaceAll("&quot;", '"');
+    .replaceAll("&quot;", '"')
+    .replaceAll("&amp;", "&");
 const text = (html: string) =>
   decode(html.replace(/<[^>]+>/g, " "))
     .replace(/\s+/g, " ")
