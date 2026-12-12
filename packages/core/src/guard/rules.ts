@@ -1,6 +1,7 @@
 // Step 1 of the input guard: deterministic rules, no I/O, well under 5 ms per input. A rule
 // either decides a verdict or leaves the text undecided for the step-2 classifier.
 import type { InputCategory } from "@myllabus/ai";
+import { trimEndOf } from "../text.ts";
 
 export type Verdict = InputCategory;
 /** Every learner text field the guard screens. Each has its own rule set (see `fieldRules`). */
@@ -441,9 +442,7 @@ const lead =
 const trail =
   /(?:\s+(?:degree|curriculum|syllabus|from\s+scratch|from\s+zero(?:\s+to\s+hero)?|a\s*(?:to|-)\s*z|end\s+to\s+end|complete\s+course|full\s+course|course|masterclass|bootcamp))+$/;
 function core(text: string) {
-  return text
-    .replace(/&/g, " and ")
-    .replace(/[\s!?.,;:]+$/g, "")
+  return trimEndOf(text.replace(/&/g, " and "), "!?.,;:")
     .replace(/\s+/g, " ")
     .trim()
     .replace(lead, "")

@@ -4,10 +4,68 @@ import type { Context } from "./gateway.ts";
 import { lessonArtifactSchema, verifyLessonArtifact } from "./schemas.ts";
 import { prompt } from "./prompts/lesson-quiz.v3.ts";
 
+const isSpace = (char: string) => /\s/u.test(char);
+/**
+ * First index at or after `from` whose character is in `stops`, or the text length. Calls must
+ * not go backwards; a scan is reused while `from` stays inside it, so all calls together are
+ * linear in the text length.
+ */
+function stopScanner(text: string, stops: string) {
+  let found = -1;
+  return (from: number) => {
+    if (from > found) {
+      found = from;
+      while (found < text.length && !stops.includes(text.charAt(found)))
+        found++;
+    }
+    return found;
+  };
+}
+/**
+ * Splits exactly like `text.split(/\r?\n|(?<=[.!?])\s+|\[[^\]\n]*\]\([^\n)]*\)/u)`: at line
+ * breaks, at whitespace after a sentence end and around Markdown links. Written out because that
+ * expression rescans the text from every "[" when a link never closes (CodeQL
+ * js/polynomial-redos). A link attempt fails or succeeds by the first "]" (then the first ")")
+ * after it, so the scans are shared.
+ */
+export function splitPassages(text: string) {
+  const parts: string[] = [];
+  const linkText = stopScanner(text, "]\n");
+  const linkUrl = stopScanner(text, ")\n");
+  const linkEnd = (at: number) => {
+    const close = linkText(at + 1);
+    if (text.charAt(close) !== "]" || text.charAt(close + 1) !== "(") return -1;
+    const end = linkUrl(close + 2);
+    return text.charAt(end) === ")" ? end + 1 : -1;
+  };
+  const separatorEnd = (at: number) => {
+    const char = text.charAt(at);
+    if (char === "\n") return at + 1;
+    if (char === "\r" && text.charAt(at + 1) === "\n") return at + 2;
+    if (at > 0 && ".!?".includes(text.charAt(at - 1)) && isSpace(char)) {
+      let end = at + 1;
+      while (end < text.length && isSpace(text.charAt(end))) end++;
+      return end;
+    }
+    return char === "[" ? linkEnd(at) : -1;
+  };
+  let start = 0;
+  for (let at = 0; at < text.length;) {
+    const end = separatorEnd(at);
+    if (end === -1) {
+      at++;
+      continue;
+    }
+    parts.push(text.slice(start, at));
+    start = at = end;
+  }
+  parts.push(text.slice(start));
+  return parts;
+}
+
 export function evidencePassages(source: string) {
   // Each selectable passage remains a literal substring of chunk zero.
-  return boundedText(source, 8500)
-    .split(/\r?\n|(?<=[.!?])\s+|\[[^\]\n]*\]\([^\n)]*\)/u)
+  return splitPassages(boundedText(source, 8500))
     .map((part) => part.trim().slice(0, 500))
     .filter((part) => {
       if (part.split(/\s+/u).length < 3) return false;

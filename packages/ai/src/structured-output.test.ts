@@ -50,6 +50,27 @@ describe("JSON in a model answer", () => {
     expect(jsonFromText("No issues found.")).toBeUndefined();
     expect(jsonFromText("")).toBeUndefined();
   });
+
+  it("reads the first fence, without its json tag or leading whitespace", () => {
+    // Text after the fence holds a stray "}", so only the fence itself parses.
+    expect(jsonFromText('Answer:\n```json\n{"a":1}\n```\nThen {oops}')).toEqual(
+      { a: 1 },
+    );
+    expect(jsonFromText("```JSON\n[3]\n```")).toEqual([3]);
+    expect(jsonFromText("```json\n1\n``` then ```json\n2\n```")).toBe(1);
+    // A no-break space is whitespace to the fence, though not to JSON.parse.
+    expect(jsonFromText("```\u00a0[1, 2]``` and {")).toEqual([1, 2]);
+    expect(jsonFromText('```json\n{"a":1}')).toEqual({ a: 1 });
+  });
+
+  // The previous expression backtracked quadratically on a long unclosed fence (CodeQL
+  // js/polynomial-redos): seconds at this size, against milliseconds for the indexOf scan.
+  it("stays linear on a long unclosed fence", () => {
+    const text = "```" + " ".repeat(300_000);
+    const start = performance.now();
+    expect(jsonFromText(text)).toBeUndefined();
+    expect(performance.now() - start).toBeLessThan(1000);
+  });
 });
 
 describe("recovering a rejected structured answer", () => {

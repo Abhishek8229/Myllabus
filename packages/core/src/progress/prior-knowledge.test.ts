@@ -4,6 +4,7 @@ import {
   matchPriorKnowledge,
   maxPriorKnowledgeStatements,
   splitPriorKnowledge,
+  splitPriorKnowledgeText,
 } from "./prior-knowledge.ts";
 
 describe("prior-knowledge statements", () => {
@@ -28,6 +29,40 @@ describe("prior-knowledge statements", () => {
     expect(splitPriorKnowledge(many.join("\n"))).toHaveLength(
       maxPriorKnowledgeStatements,
     );
+  });
+
+  it("splits on 'and' or '&' only between whitespace, in any case", () => {
+    expect(splitPriorKnowledgeText("SQL  and  Python")).toEqual([
+      "SQL",
+      "Python",
+    ]);
+    expect(splitPriorKnowledgeText("Go &\tRust")).toEqual(["Go", "Rust"]);
+    expect(splitPriorKnowledgeText("React AND Vue")).toEqual(["React", "Vue"]);
+    expect(splitPriorKnowledgeText("Pandas and\nNumPy")).toEqual([
+      "Pandas",
+      "NumPy",
+    ]);
+    // The line break is a list break first; the conjunction after it still splits.
+    expect(splitPriorKnowledgeText("Git\n and Docker")).toEqual([
+      "Git",
+      "",
+      "Docker",
+    ]);
+    expect(splitPriorKnowledgeText("salt andpepper")).toEqual([
+      "salt andpepper",
+    ]);
+    expect(splitPriorKnowledgeText("C and")).toEqual(["C and"]);
+  });
+
+  // The conjunction's leading `\s+` used to rescan a whitespace run from each of its positions
+  // (CodeQL js/polynomial-redos): seconds at this size, against milliseconds now.
+  it("stays linear on long whitespace runs", () => {
+    const spaces = "a" + " ".repeat(300_000) + "b";
+    const lines = "x" + "\n ".repeat(150_000) + "y";
+    const started = performance.now();
+    expect(splitPriorKnowledge(spaces)).toEqual(["a b"]);
+    expect(splitPriorKnowledgeText(lines)).toHaveLength(150_001);
+    expect(performance.now() - started).toBeLessThan(1000);
   });
 });
 
