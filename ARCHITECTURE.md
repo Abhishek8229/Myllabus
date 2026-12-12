@@ -1185,9 +1185,12 @@ Platform notes:
   For `x-forwarded-for`, set `TRUSTED_PROXY_COUNT` to the number of proxies you control in front
   of the app.
 - **Vercel.** Functions have a maximum duration (300 seconds by default). SSE connections are
-  closed at that point and EventSource reconnects on its own; tutor replies (600 output tokens at
-  most) finish well within it. The web app only enqueues jobs and subscribes to progress, so it
-  needs no long-running consumer. Use the platform cache, not the Redis cache handler.
+  closed at that point; the progress screen then closes its `EventSource` and polls
+  `GET /api/requests/{id}` every 2 seconds until the request is ready or failed
+  ([section 5.1](#51-intake-cache-lookup-and-the-progress-screen)). Tutor replies (600 output
+  tokens at most) finish well within it. The web app only enqueues jobs and subscribes to
+  progress, so it needs no long-running consumer. Use the platform cache, not the Redis cache
+  handler.
 - **Connection pooling.** Serverless or heavily scaled web tiers should connect through a pooler.
   Prisma's `pg` driver adapter works with transaction pooling. Migrations always use the direct URL.
 - **Spot and preemptible capacity** suits the worker (idempotent jobs, stalled-job recovery) as

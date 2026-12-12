@@ -82,7 +82,9 @@ Sign-in needs the Google OAuth and Better Auth variables described in the root
   `https://www.youtube-nocookie.com/embed/{id}` only.
 - The progress screen never reveals a course before the server-set `min_reveal_at`. The client
   never computes that timestamp. See [AGENTS.md section 1](../../AGENTS.md#1-product-invariants).
-- SSE and tutor streams send a heartbeat comment every 15 seconds, and the client reconnects SSE.
+- SSE and tutor streams send a heartbeat comment every 15 seconds. When the progress screen's SSE
+  stream errors or is closed, the client polls `GET /api/requests/[id]` every 2 seconds instead
+  of reopening it. See [AGENTS.md section 6](../../AGENTS.md#6-nextjs-rules).
 - Read configuration only through `@myllabus/config`, and never prefix a secret with
   `NEXT_PUBLIC_`. See [AGENTS.md section 3](../../AGENTS.md#3-repository-layout) and
   [section 11](../../AGENTS.md#11-security-rules).

@@ -267,8 +267,10 @@ prisma/seed -> core, ai, ingest, db (including the vector helpers), config
   Markdown and calendar export routes are planned ([section 17](#17-planned--roadmap)).
 - No Prisma calls in components or actions; data access goes through `packages/core`.
 - Streaming responses (SSE, tutor) send a heartbeat comment every 15 seconds so CDNs, load balancers
-  and platform proxies do not close idle connections. The client reconnects SSE automatically, which
-  also covers platforms that cap function duration.
+  and platform proxies do not close idle connections. When the progress screen's SSE stream errors
+  or a platform closes it (for example at a function duration cap), the client closes the stream
+  and polls `GET /api/requests/[id]` every 2 seconds until the request is ready or failed. It does
+  not reopen the stream, so a duration cap only switches the screen to polling.
 - YouTube embeds use `https://www.youtube-nocookie.com/embed/{id}` only. The CSP `frame-src`
   allows YouTube's privacy-enhanced host and the Razorpay API hosts used by Standard Checkout.
 - When more than one self-hosted instance serves the app, the Next.js cache handler is backed by
