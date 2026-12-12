@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type * as Ai from "@myllabus/ai";
 import type * as Db from "@myllabus/db";
 import type * as Queue from "@myllabus/queue";
-import { prepareTutor, refundTutorOnFailure } from "./tutor.ts";
+import { offTopicReply, prepareTutor, refundTutorOnFailure } from "./tutor.ts";
 
 interface Learner {
   tutorMessages: number;
@@ -232,5 +232,29 @@ describe("refundTutorOnFailure", () => {
       )(),
     ).toBe("ok");
     expect(calls).toEqual([]);
+  });
+});
+
+describe("offTopicReply", () => {
+  const tail = ". Ask about its ideas, examples or source.";
+  it("names the lesson's first objective without its trailing dots and whitespace", () => {
+    expect(offTopicReply(["Explain joins. . \t", "Ignored"])).toBe(
+      "I can only help with this lesson: Explain joins" + tail,
+    );
+    expect(offTopicReply(["Use Node.js streams"])).toBe(
+      "I can only help with this lesson: Use Node.js streams" + tail,
+    );
+    expect(offTopicReply([])).toBe("I can only help with this lesson" + tail);
+  });
+
+  // `[.\s]+$` used to rescan a long whitespace run from each of its positions when another
+  // character ended the objective (CodeQL js/polynomial-redos).
+  it("stays linear when a long whitespace run is not at the end", () => {
+    const objective = "x" + "\t".repeat(300_000) + "y";
+    const started = performance.now();
+    expect(offTopicReply([objective])).toBe(
+      "I can only help with this lesson: " + objective + tail,
+    );
+    expect(performance.now() - started).toBeLessThan(1000);
   });
 });

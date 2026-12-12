@@ -3,11 +3,67 @@
 // by an exact scan. No model call is involved, so the decision is deterministic for given vectors.
 export const maxPriorKnowledgeStatements = 20;
 
+const listBreaks = "\n;,•";
+const isSpace = (char: string) => /\s/.test(char);
+/**
+ * Splits exactly like `text.split(/[\n;,•]+|[.!?](?=\s|$)|\s+(?:and|&)\s+/i)`. Written out
+ * because the leading `\s+` rescans a whitespace run from each of its positions (CodeQL
+ * js/polynomial-redos). Whether a run separates "and" or "&" depends only on where it ends, so
+ * each run is scanned once.
+ */
+export function splitPriorKnowledgeText(text: string) {
+  const parts: string[] = [];
+  let runEnd = -1;
+  let conjunctionEnd = -1;
+  const spaceEnd = (from: number) => {
+    let end = from;
+    while (end < text.length && isSpace(text.charAt(end))) end++;
+    return end;
+  };
+  const separatorEnd = (at: number) => {
+    const char = text.charAt(at);
+    if (listBreaks.includes(char)) {
+      let end = at + 1;
+      while (end < text.length && listBreaks.includes(text.charAt(end))) end++;
+      return end;
+    }
+    if (".!?".includes(char))
+      return at + 1 === text.length || isSpace(text.charAt(at + 1))
+        ? at + 1
+        : -1;
+    if (!isSpace(char)) return -1;
+    if (at >= runEnd) {
+      runEnd = spaceEnd(at);
+      const word = /^and$/i.test(text.slice(runEnd, runEnd + 3))
+        ? 3
+        : text.charAt(runEnd) === "&"
+          ? 1
+          : 0;
+      const after = runEnd + word;
+      conjunctionEnd =
+        word && isSpace(text.charAt(after)) ? spaceEnd(after) : -1;
+    }
+    return conjunctionEnd;
+  };
+  let start = 0;
+  for (let at = 0; at < text.length;) {
+    const end = separatorEnd(at);
+    if (end === -1) {
+      at++;
+      continue;
+    }
+    parts.push(text.slice(start, at));
+    start = at = end;
+  }
+  parts.push(text.slice(start));
+  return parts;
+}
+
 export function splitPriorKnowledge(text: string) {
   const statements: string[] = [];
   const seen = new Set<string>();
   // Sentence ends need trailing whitespace so names such as "Node.js" stay whole.
-  for (const part of text.split(/[\n;,•]+|[.!?](?=\s|$)|\s+(?:and|&)\s+/i)) {
+  for (const part of splitPriorKnowledgeText(text)) {
     const statement = part
       .replace(/^\s*(?:[-*+]|\d+[.)])\s+/, "")
       .replace(/\s+/g, " ")

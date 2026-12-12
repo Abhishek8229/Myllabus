@@ -4,7 +4,8 @@
 # No Python package dependencies - uses only standard library
 
 # Testing dependencies (dev)
-pytest>=8.0.0
+# Myllabus: minimum raised from >=8.0.0 to 9.0.3 for PYSEC-2026-1845 (pytest tmpdir handling).
+pytest>=9.0.3
 pytest-cov>=4.1.0
 pytest-mock>=3.12.0
 

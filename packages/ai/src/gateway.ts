@@ -143,11 +143,24 @@ export interface LenientSchema<T> {
 }
 export type OutputSchema<T> = z.ZodType<T> | LenientSchema<T>;
 /**
+ * The body of the first ``` fence, without an optional `json` tag or leading whitespace: what
+ * /```(?:json)?\s*([\s\S]*?)```/i captures. Found with indexOf, because that expression
+ * backtracks quadratically on a long unclosed fence (CodeQL js/polynomial-redos).
+ */
+function fencedBody(text: string) {
+  const open = text.indexOf("```");
+  if (open === -1) return undefined;
+  let start = open + 3;
+  if (/^json$/i.test(text.slice(start, start + 4))) start += 4;
+  const close = text.indexOf("```", start);
+  return close === -1 ? undefined : text.slice(start, close).trimStart();
+}
+/**
  * The JSON value in a model answer: the whole text, else a fenced code block, else the span
  * from the first `{` to the last `}`. Undefined when none of them parses.
  */
 export function jsonFromText(text: string): unknown {
-  const fenced = /```(?:json)?\s*([\s\S]*?)```/i.exec(text)?.[1];
+  const fenced = fencedBody(text);
   const braces = text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1);
   for (const candidate of [text, fenced, braces]) {
     if (!candidate?.trim()) continue;
@@ -175,12 +188,30 @@ export function recoveredAnswer<T>(
   if (value === undefined) throw error;
   return schema.parse(salvage ? salvage(value) : value);
 }
+// Link syntax in model output: URL schemes, mailto/javascript/data, "www." and Markdown links.
+// A scheme is a letter followed by [a-z\d+.-]* before "://"; `[a-z][\d+.-]*` matches the same
+// strings (the run before "://" ends in its last letter) without rescanning long letter runs
+// (CodeQL js/polynomial-redos).
+const linkSyntax =
+  /(?:https?:|[a-z][\d+.-]*:\/\/|(?:mailto|javascript|data):|www\.|\]\(\s*[^\s)])/i;
+/**
+ * Whether `text` contains an HTML anchor with an href, as /<a\s[^>]*href\s*=/i matches it. That
+ * expression rescans the rest of the text from every "<a "; checking each ">"-free segment from
+ * its first "<a " gives the same answer in linear time.
+ */
+function hasAnchorHref(text: string) {
+  return text.split(">").some((segment) => {
+    const open = /<a\s/i.exec(segment);
+    return open !== null && /href\s*=/i.test(segment.slice(open.index + 3));
+  });
+}
+/** JSON.stringify with its runtime result type: undefined for undefined, functions and symbols. */
+const toJson = (value: unknown): string | undefined => JSON.stringify(value);
 export function rejectLinks(value: unknown) {
-  if (
-    /(?:https?:|[a-z][a-z\d+.-]*:\/\/|(?:mailto|javascript|data):|www\.|\]\(\s*[^\s)]|<a\s[^>]*href\s*=)/i.test(
-      JSON.stringify(value),
-    )
-  )
+  // JSON.stringify returns undefined for undefined, though its declared type is string; the old
+  // RegExp#test read that as the text "undefined".
+  const text = toJson(value) ?? "undefined";
+  if (linkSyntax.test(text) || hasAnchorHref(text))
     throw new Error("MODEL_OUTPUT_LINK");
 }
 export function generate<T>(

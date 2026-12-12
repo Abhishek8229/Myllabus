@@ -213,3 +213,21 @@ it("decides each input in well under 5 ms", () => {
     expect((performance.now() - started) / 50).toBeLessThan(5);
   }
 });
+
+describe("step 1: trailing punctuation", () => {
+  it("ignores trailing punctuation and whitespace when it matches a subject", () => {
+    expect(screenByRules("topic", "Complete DSA!!! \t")).toEqual(
+      screenByRules("topic", "Complete DSA"),
+    );
+    expect(verdict("Learn physics?!")).toBe("TOO_BROAD");
+  });
+
+  // The trailing-run expression used to rescan a long run of punctuation from each of its
+  // positions when another character ended the text (CodeQL js/polynomial-redos).
+  it("stays linear when a long punctuation run is not at the end", () => {
+    const started = performance.now();
+    screenByRules("topic", "x" + "!".repeat(200_000) + "y");
+    screenByRules("topic", "x" + "\t".repeat(200_000) + "y");
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
+});

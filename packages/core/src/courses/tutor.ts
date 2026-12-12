@@ -7,6 +7,7 @@ import { assertNoAbuseCooldown, guardField } from "../guard/screen.ts";
 import { AccessError, readable, lessonId } from "./access.ts";
 import { spendBalance } from "../progress/balances.ts";
 import { curatedArtifactModel } from "./curated.ts";
+import { trimEndOf } from "../text.ts";
 
 async function lessonContext(
   id: string,
@@ -29,7 +30,7 @@ export function offTopicReply(objectives: string[]) {
   const focus = objectives[0];
   return (
     "I can only help with this lesson" +
-    (focus ? ": " + focus.replace(/[.\s]+$/, "") : "") +
+    (focus ? ": " + trimEndOf(focus, ".") : "") +
     ". Ask about its ideas, examples or source."
   );
 }
